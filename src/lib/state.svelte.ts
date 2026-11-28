@@ -2,6 +2,7 @@ import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry,
 import type { Food } from './food/search';
 import { dayKey, addDays } from './time';
 
+export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
 export interface Identity { k: string; name: string; colour: string; world: string | null; line: string }
 export const IDENTITIES: Identity[] = [
   { k: 'hero', name: 'The hero', colour: '#d9a441', world: null, line: 'Stands up when it counts.' },
@@ -33,7 +34,9 @@ class App {
   streak = $state(0);
   dayNumber = $state(1);
   wonToday = $state(false);
-  songName = $state<string | null>(null);
+  name = $state('');
+  motionBlur = $state<boolean | null>(null); // null: the device default
+  best = $state(0);
   speed = $state(1);
   muted = $state(false);
   entries = $state<Entry[]>([]);
@@ -67,8 +70,8 @@ class App {
     let started = await getSetting<string | null>('startedOn', null);
     if (!started) { started = this.today; await setSetting('startedOn', started); }
     this.dayNumber = Math.round((Date.parse(this.today) - Date.parse(started)) / 864e5) + 1;
-    const song = await db.songs.orderBy('addedAt').last();
-    this.songName = song?.name ?? null;
+    this.name = await getSetting('name', '');
+    this.motionBlur = await getSetting<boolean | null>('motionBlur', null);
     await this.refresh();
     const d = await db.days.get(this.today);
     this.revealPending = !!(d?.sealedAt && !d.revealedAt);
@@ -167,7 +170,7 @@ class App {
     return won && !wasWon;
   }
   async removeEntry(e: Entry) {
-    this.entries = this.entries.filter((x) => x !== e);
+    this.entries = this.entries.filter((x) => x.uid !== e.uid);
     this.wonToday = this.computeWon();
     if (e.id) await db.entries.delete(e.id);
     await this.saveWon(this.wonToday);
@@ -219,24 +222,71 @@ class App {
     this.streak = await this.computeStreak();
   }
   private async computeStreak() {
-    const resetOn = await getSetting<string | null>('streakResetOn', null);
+    const h = await this.history();
+    this.best = h.best;
+    return h.current;
+  }
+
+  /**
+   * Every day since the start, oldest first, with what happened. A won day extends the run; a missed day
+   * the user kept is bridged; a missed day they reset on ends the run (marked as a reset). Today never
+   * breaks the run while it is still in play.
+   */
+  async history(): Promise<{ days: DayRecord[]; current: number; best: number }> {
     const started = await getSetting<string>('startedOn', this.today);
-    let n = 0;
-    for (let k = this.today; k >= started && (!resetOn || k >= resetOn); k = addDays(k, -1)) {
-      const d = await db.days.get(k);
-      if (d?.wonAt) n++;
+    const [days, tasks, entries] = await Promise.all([
+      db.days.where('date').between(started, this.today, true, true).toArray(),
+      db.tasks.where('date').between(started, this.today, true, true).toArray(),
+      db.entries.where('date').between(started, this.today, true, true).toArray()
+    ]);
+    const dayBy = new Map(days.map((d) => [d.date, d]));
+    const group = <T extends { date: string }>(xs: T[]) => { const m = new Map<string, T[]>(); for (const x of xs) { const l = m.get(x.date); if (l) l.push(x); else m.set(x.date, [x]); } return m; };
+    const taskBy = group(tasks), entryBy = group(entries);
+    const out: DayRecord[] = [];
+    let run = 0, best = 0;
+    for (let k = started; k <= this.today; k = addDays(k, 1)) {
+      const d = dayBy.get(k), ts = taskBy.get(k) ?? [], musts = ts.filter((t) => t.kind === 'must');
+      const es = entryBy.get(k) ?? [];
+      const kcal = es.reduce((a, e) => a + e.kcal, 0), p = es.reduce((a, e) => a + e.p, 0);
+      const won = !!d?.wonAt, planned = musts.length > 0;
+      const isToday = k === this.today;
+      const status: DayRecord['status'] = won ? 'won' : isToday ? 'today' : !planned ? 'empty' : musts.some((t) => t.done) ? 'partial' : 'missed';
+      // the run ends only where the user chose to start fresh; kept misses are bridged
+      const reset = !won && !isToday && d?.missDecision === 'reset';
+      if (won) run++; else if (reset) run = 0;
+      best = Math.max(best, run);
+      out.push({ date: k, status, reset, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
+        extrasDone: ts.filter((t) => t.kind === 'extra' && t.done).length, extras: ts.filter((t) => t.kind === 'extra').length, kcal, p });
     }
-    return n;
+    return { days: out, current: run, best };
+  }
+  async dayDetail(date: string) {
+    const tasks = (await db.tasks.where('date').equals(date).sortBy('order'));
+    const entries = await db.entries.where('date').equals(date).sortBy('at');
+    return { tasks, entries };
+  }
+
+  /* ---------- food on any day ---------- */
+  async entriesOn(date: string) {
+    if (date === this.today) return this.entries;
+    return (await db.entries.where('date').equals(date).sortBy('at')).map((e) => ({ ...e, uid: e.uid ?? 'db' + e.id }));
+  }
+  /** Change a logged portion: macros scale with the new weight. Optimistic for today. */
+  async regram(e: Entry, grams: number) {
+    const g = Math.max(1, Math.round(grams)), r = g / e.grams;
+    const next = { grams: g, kcal: e.kcal * r, p: e.p * r, c: e.c * r, f: e.f * r };
+    const live = this.entries.find((x) => x.uid === e.uid);
+    if (live) { Object.assign(live, next); this.wonToday = this.computeWon(); }
+    if (e.id) await db.entries.update(e.id, next);
+    if (e.date === this.today) await this.saveWon(this.wonToday);
+    return { ...e, ...next };
   }
 
   async choose(identity: string) { this.identity = identity; this.chosen = true; await setSetting('identity', identity); await setSetting('identityChosen', true); }
   async setFeeling(f: string) { this.feeling = f; await setSetting('feeling', f); }
   async finishOnboarding() { this.onboarded = true; await setSetting('onboarded', true); }
-  async saveSong(file: File) {
-    await db.songs.add({ name: file.name.replace(/\.[^.]+$/, ''), blob: file, addedAt: Date.now() });
-    this.songName = file.name.replace(/\.[^.]+$/, '');
-  }
-  async latestSong() { return db.songs.orderBy('addedAt').last(); }
+  async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
+  async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
   async setSpeed(s: number) { this.speed = s; await setSetting('speed', s); }
   async setMuted(m: boolean) { this.muted = m; await setSetting('muted', m); }
 }

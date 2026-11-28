@@ -56,32 +56,63 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     const b = bones[name]; if (!b || !ang) return;
     root.getWorldQuaternion(_hq); _ax.set(ax, ay, az).normalize().applyQuaternion(_hq);
     b.parent!.getWorldQuaternion(_pq); b.getWorldQuaternion(_bq);
-    _q.setFromAxisAngle(_ax, ang).multiply(_bq); b.quaternion.copy(_pq.invert().multiply(_q)); b.updateMatrixWorld(true);
+    _q.setFromAxisAngle(_ax, ang).multiply(_bq); b.quaternion.copy(_pq.invert().multiply(_q));
   }
-  function twist(name: string, ang: number) { const b = bones[name]; if (!b || !ang) return; b.quaternion.multiply(_tw.setFromAxisAngle(_Y, ang)); b.updateMatrixWorld(true); }
+  function twist(name: string, ang: number) { const b = bones[name]; if (!b || !ang) return; b.quaternion.multiply(_tw.setFromAxisAngle(_Y, ang)); }
+  const _X = new THREE.Vector3(1, 0, 0), _Z = new THREE.Vector3(0, 0, 1);
+  /** close the hands into fists (0..1): each finger joint bends about its own axis */
+  function fist(k: number, s: string) {
+    if (!k) return;
+    for (let f = 2; f <= 5; f++) [1.1, 1.4, 0.9].forEach((a, j) => { const b = bones[`finger${f}-${j + 1}${s}`]; if (b) b.quaternion.multiply(_tw.setFromAxisAngle(_X, a * k)); });
+    const t = bones[`finger1-2${s}`]; if (t) t.quaternion.multiply(_tw.setFromAxisAngle(_Z, (s === 'L' ? -0.6 : 0.6) * k));
+  }
 
   const wings: ReturnType<typeof makeWing>[] = [];
   if (id === 'phoenix' && bones['spine01'] && wingMat) [1, -1].forEach((sg) => wings.push(makeWing(root, bones['spine01'], wingMat!, sg)));
 
+  /*
+   * Signature poses from the reference sheets, blended in by `open` (the won day and the chosen moment)
+   * and by `dark` (the start of the day). Generic for anyone without one.
+   *   monk: palms together at the chest in the dark; arms open low, palms up, when it's won
+   *   hero: victory stance, chest up, fists at the sides
+   *   machine: power stance, arms out, elbows bent, fists
+   *   underdog: both fists up over the head
+   *   silent warrior: stays with the staff, chest open, gaze to the horizon
+   *   phoenix: arms open and the wings rise (unchanged)
+   */
+  const SIG = id;
   function pose(p: Pose) {
     for (const k in rest) bones[k].quaternion.copy(rest[k]);
-    root.updateMatrixWorld(true);
     const br = p.reduce ? 0 : Math.sin(p.time * 1.55), sway = p.reduce ? 0 : Math.sin(p.time * 0.43);
     const { dark, rise, open, headUp } = p;
     turn('spine04', 1, 0, 0, 0.05 * dark - 0.04 * open);
     turn('spine02', 1, 0, 0, 0.07 * dark - 0.012 * br - 0.07 * open);
     turn('spine01', 1, 0, 0, 0.05 * dark - 0.015 * br - 0.08 * open);
     turn('spine01', 0, 0, 1, 0.012 * sway);
-    const down = 0.42 * (1 - headUp) * (1 - open) - 0.38 * open;
+    const down = 0.42 * (1 - headUp) * (1 - open) - (SIG === 'warrior' ? 0.12 : 0.38) * open;
     turn('neck01', 1, 0, 0, down * 0.45); turn('head', 1, 0, 0, down * 0.55);
-    turn('head', 0, 1, 0, 0.04 * sway * (1 - open) + (p.look ?? 0));
+    turn('head', 0, 1, 0, 0.04 * sway * (1 - open) + (p.look ?? 0) + (SIG === 'warrior' ? 0.38 * open : 0));
+    const pray = SIG === 'monk' ? dark * (1 - open) : 0;
     for (const [s, sg] of [['L', 1], ['R', -1]] as [string, number][]) {
       turn('clavicle' + s, 0, 0, 1, -sg * 0.06 * dark + sg * 0.05 * open);
-      turn('upperarm01' + s, 0, 0, 1, sg * (0.04 + 0.16 * rise * (1 - open) + 0.72 * open) + sg * 0.02 * br);
-      turn('upperarm01' + s, 1, 0, 0, -0.12 * rise - 0.32 * open);
-      turn('lowerarm01' + s, 0, 0, 1, sg * (0.1 * rise + 0.28 * open));
-      twist('lowerarm01' + s, -sg * (0.5 * rise + 1.25 * open));
-      turn('wrist' + s, 0, 0, 1, sg * (0.1 * rise + 0.3 * open));
+      // how far each arm lifts out to the side, forward, and how much the elbow bends, when the day is won
+      const [out, fwd, elbow, palm, fistK] =
+        SIG === 'hero' ? [0.22, -0.05, 0.25, 0, 1]
+        : SIG === 'machine' ? [0.42, -0.12, 0.7, 0.4, 1]
+        : SIG === 'underdog' ? [2.35, -0.25, 0.55, 0.3, 1]
+        : SIG === 'warrior' ? [0.06, 0, 0, 0, 0]
+        : SIG === 'monk' ? [0.5, -0.3, 0.2, 1.25, 0]
+        : [0.72, -0.32, 0.28, 1.25, 0];
+      turn('clavicle' + s, 0, 0, 1, sg * (SIG === 'underdog' ? 0.25 : 0) * open);
+      turn('upperarm01' + s, 0, 0, 1, sg * (0.04 + 0.16 * rise * (1 - open) + out * open) + sg * 0.02 * br);
+      turn('upperarm01' + s, 1, 0, 0, -0.12 * rise + fwd * open - 0.32 * pray);
+      turn('upperarm01' + s, 0, 0, 1, sg * 0.12 * pray);
+      turn('lowerarm01' + s, 0, 0, 1, sg * (0.1 * rise + elbow * open));
+      turn('lowerarm01' + s, 1, 0, 0, -1.45 * pray);
+      turn('lowerarm01' + s, 0, 1, 0, -sg * 1.0 * pray);
+      twist('lowerarm01' + s, -sg * (0.5 * rise + palm * open + 0.9 * pray));
+      turn('wrist' + s, 0, 0, 1, sg * (0.1 * rise + 0.3 * open * (fistK ? 0 : 1)));
+      fist(fistK * open, s);
     }
     const beat = p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0;
     wings.forEach((w) => w.update(p.wings, p.time, beat));

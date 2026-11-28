@@ -2,23 +2,34 @@
   import { onMount } from 'svelte';
   import { fly, fade } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
-  import { createWorld, type World } from './lib/world/world';
+  import { createWorld, type World, type Mark } from './lib/world/world';
   import type { CharacterId } from './lib/world/characters';
-  import { Band } from './lib/audio/band';
+  import { renderPrefs, isPhone } from './lib/world/render';
+  import { library } from './lib/audio/library.svelte';
+  import { wall } from './lib/wall/wall.svelte';
+  import { getSetting, setSetting } from './lib/db';
   import { prettyDay, isEvening } from './lib/time';
-  import { attack, dur } from './lib/motion';
+  import { attack, release, dur } from './lib/motion';
+  import { perfMode } from './lib/perf';
   import TaskBand from './lib/ui/TaskBand.svelte';
   import AddTask from './lib/ui/AddTask.svelte';
   import Onboarding from './lib/ui/Onboarding.svelte';
   import SealSheet from './lib/ui/SealSheet.svelte';
   import FoodPanel from './lib/ui/FoodPanel.svelte';
   import CharacterSelect from './lib/ui/CharacterSelect.svelte';
+  import Intro from './lib/ui/Intro.svelte';
+  import DaysView from './lib/ui/DaysView.svelte';
+  import MusicSheet from './lib/ui/MusicSheet.svelte';
+  import SettingsSheet from './lib/ui/SettingsSheet.svelte';
+  import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
   let world: World | null = null, worldOf = '';
-  const band = new Band();
-  let tab = $state<'day' | 'food'>('day');
-  let worldReady = $state(false), soundBlocked = $state(false), sealOpen = $state(false), verdict = $state(false), revealing = $state(false), reselect = $state(false);
+  const band = library.band;
+  let tab = $state<'day' | 'food' | 'days'>('day'), foodDay = $state(app.today);
+  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false);
+  let verdict = $state(false), revealing = $state(false), reselect = $state(false);
+  let moment = $state<string | null>(null);
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
   const statement = $derived(
@@ -28,63 +39,128 @@
     : left === 1 ? 'One left. The last light is yours to switch on.'
     : `${left} left to win it.`);
   const showSelect = $derived(app.ready && (!app.chosen || reselect));
+  const songName = $derived(library.tracks.find((t) => t.id === library.current)?.name ?? null);
 
-  async function startSong() {
-    const s = await app.latestSong(); if (!s) return;
-    await band.load(s.blob); band.setSpeed(app.speed); band.setMuted(app.muted);
-    soundBlocked = !(await band.play());
-    pushDay(true);
+  /* ---------- intro: once per open, after the character is chosen and set up ---------- */
+  let intro = $state<'pending' | 'on' | 'opening' | 'done'>(perfMode ? 'done' : 'pending'), introShort = $state(false), needsTap = $state(false);
+  let worldIsReady: () => void = () => {};
+  const worldReadyP = new Promise<void>((r) => { worldIsReady = r; setTimeout(r, 7000); /* never trap anyone behind the door */ });
+  const partOfDay = () => { const h = new Date().getHours(); return h < 4 ? 'Late night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
+  const introLabel = $derived(`${partOfDay()} · Day ${app.dayNumber}${app.streak > 1 ? ` · ${app.streak} won in a row` : ''}${app.revealPending ? ' · your sealed day is waiting' : app.wonToday ? ' · today is won' : ''}`);
+  async function startIntro() {
+    if (perfMode || !app.onboarded || !app.chosen) { intro = 'done'; return; }
+    introShort = (await getSetting<string | null>('introOn', null)) === app.today;
+    void setSetting('introOn', app.today);
+    intro = 'on';
+    if (library.current != null) needsTap = !(await library.canAutoplay());
   }
+  function introOpen() { intro = 'opening'; if (library.current != null && !library.playing) void library.start(); }
+
+  /* ---------- the day pushed into the world and the band ---------- */
   function pushDay(instant = false) {
     const m = app.mustsTotalAll ? app.mustsDoneAll / app.mustsTotalAll : 0, e = app.extras.length ? app.extrasDone / app.extras.length : 0;
     const t = app.targets, fuel = t ? Math.min(1, (Math.min(1, app.totals.p / t.p) + Math.min(1, app.totals.kcal / t.kcal)) / 2) : 0;
     band.setProgress(m, e, app.wonToday, instant);
     world?.setDay({ musts: app.mustsDoneAll, mustsTotal: app.mustsTotalAll, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday, fuel });
+    const marks: Mark[] = app.tasks.filter((x) => x.done).map((x) => ({ key: x.uid!, kind: x.kind }));
+    if (app.foodCounts && app.foodDone) marks.push({ key: 'food-' + app.today, kind: 'food' });
+    world?.setMarks(marks);
   }
-  function after(wonNow: boolean) { pushDay(); if (wonNow) { verdict = true; setTimeout(() => (verdict = false), 2600); } }
+  function after(wonNow: boolean) {
+    pushDay();
+    if (!wonNow) return;
+    verdict = true; setTimeout(() => (verdict = false), 2600);
+    // the end of a won day is a moment for one picture from the wall (at most once a day)
+    wall.moment().then((m) => { if (!m) return; moment = m.url; setTimeout(() => { moment = null; setTimeout(() => URL.revokeObjectURL(m.url), 1200); }, 4200); });
+  }
   function toggle(t: (typeof app.tasks)[number]) { after(app.toggle(t)); }
-  async function onSong(f: File) { await app.saveSong(f); await startSong(); }
+  async function onSong(f: File) {
+    const id = await library.add([f]); if (id == null) return;
+    if (library.current == null) { await library.cue(id); band.setSpeed(app.speed); band.setMuted(app.muted); await library.start(); }
+    else await library.play(id);
+    pushDay(true);
+  }
   function finishOnboarding() { app.finishOnboarding(); world?.setPhase('day'); pushDay(); }
   async function reveal() {
     revealing = true; world?.setPhase('day'); pushDay();
     setTimeout(async () => { await app.markRevealed(); revealing = false; }, dur(400 + app.tasks.length * 260 + 1400));
   }
   async function chosen(id: string) { await app.choose(id); reselect = false; }
+  function play() { void library.start(); }
 
   /* the world follows the chosen character; it is built after the select so only one 3D scene runs at a time */
   $effect(() => {
     if (!app.ready || !app.chosen || reselect || !host) return;
     if (worldOf === app.identity && world) return;
     world?.dispose(); worldReady = false; worldOf = app.identity;
-    const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, level: () => band.level() });
+    const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
     world = w;
     w.frame(1.1);
     w.onReady(() => {
       if (world !== w) return;
-      worldReady = true;
+      worldReady = true; worldIsReady();
       if (app.onboarded && !app.revealPending) { w.setPhase('day'); pushDay(); }
     });
   });
   $effect(() => { if (reselect && world) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
+  $effect(() => { world?.pause(wallOpen); });
+  $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); });
+
+  if (perfMode) (window as unknown as Record<string, unknown>).__auraApp = {
+    intro: () => { introShort = false; needsTap = false; intro = 'on'; },
+    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'days') => (tab = t), song: onSong
+  };
 
   onMount(() => {
-    app.load().then(startSong);
-    const unlock = () => { if (soundBlocked) band.play().then((ok) => (soundBlocked = !ok)); };
+    app.load().then(async () => {
+      await library.load();
+      band.setSpeed(app.speed); band.setMuted(app.muted);
+      const id = library.openingTrack(); if (id != null) await library.cue(id);
+      void wall.load();
+      await startIntro();
+      if (intro === 'done' && id != null && !perfMode) void library.start();
+    });
+    // a tap anywhere starts the music if the platform held it back
+    const unlock = () => { if (library.blocked && library.current != null) void library.start(); };
     addEventListener('pointerdown', unlock);
-    return () => { removeEventListener('pointerdown', unlock); world?.dispose(); };
+    // silence when the app isn't in front; back with a fade when it is
+    let resume = false;
+    const vis = () => {
+      if (document.hidden) { resume = library.playing; if (resume) void library.pause(); }
+      else if (resume) { resume = false; void library.start(); }
+    };
+    document.addEventListener('visibilitychange', vis);
+    // Windows app: fade the music out before the window closes
+    let unlisten: (() => void) | undefined;
+    if ('__TAURI_INTERNALS__' in window) {
+      import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
+        const win = getCurrentWindow();
+        unlisten = await win.onCloseRequested(async (e) => {
+          e.preventDefault();
+          if (library.playing) await library.pause(library.fades.close);
+          await win.destroy();
+        });
+      }).catch(() => {});
+    }
+    return () => { removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
   });
 </script>
 
 <div bind:this={host} class="world" class:on={worldReady && !showSelect} aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect}></div>
+{#if moment}<div class="moment" style:background-image={`url(${moment})`} transition:fade={{ duration: dur(1200), easing: release }} aria-hidden="true"></div>{/if}
 
 <div class="root" style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if showSelect}
     <CharacterSelect start={app.identity} onchosen={chosen} />
-  {:else if !worldReady}
+  {:else if intro === 'pending'}
+    <span></span>
+  {:else if !worldReady && intro !== 'on'}
     <p class="loading" in:fade={{ duration: dur(400), delay: dur(300) }}>Lighting the set…</p>
+  {:else if !worldReady}
+    <span></span>
   {:else if !app.onboarded}
     <Onboarding onsong={onSong} ondone={finishOnboarding} />
   {:else if app.revealPending}
@@ -98,7 +174,7 @@
       </div>
       {#if !revealing}<button class="primary" onclick={reveal}>Reveal today</button>{/if}
     </section>
-  {:else}
+  {:else if intro !== 'on'}
     <header class="head" in:fly={{ y: 14, duration: dur(1000), delay: dur(200), easing: attack }}>
       <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.mustsTotalAll ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
       <h1 class="title">{statement}</h1>
@@ -114,42 +190,54 @@
       {/if}
       <div class="tabs" role="tablist" aria-label="Today">
         <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
-        <button role="tab" aria-selected={tab === 'food'} onclick={() => (tab = 'food')}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'food'} onclick={() => { foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'days'} onclick={() => (tab = 'days')}>Days{#if app.streak}<small> · {app.streak}</small>{/if}</button>
       </div>
       {#key tab}
-        <div class="pane" in:fly={{ x: tab === 'food' ? 16 : -16, duration: dur(520), easing: attack }}>
+        <div class="pane" in:fly={{ x: tab === 'day' ? -16 : 16, duration: dur(520), easing: attack }}>
           {#if tab === 'day'}
             <div class="list">
-              {#each app.musts as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => app.removeTask(t)} /></div>{/each}
+              {#each app.musts as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
               {#if app.foodCounts && app.targets}
-                <button class="foodband" aria-pressed={app.foodDone} onclick={() => (tab = 'food')}>
+                <button class="foodband" aria-pressed={app.foodDone} onclick={() => { foodDay = app.today; tab = 'food'; }}>
                   <span>Eat to target</span><small>{Math.round(app.totals.p)} / {app.targets.p} g protein · {Math.round(app.totals.kcal)} / {app.targets.kcal} kcal</small>
                 </button>
               {/if}
-              {#each app.extras as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => app.removeTask(t)} /></div>{/each}
+              {#each app.extras as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
               <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); pushDay(); }} />
             </div>
+          {:else if tab === 'food'}
+            <FoodPanel onlogged={after} bind:day={foodDay} />
           {:else}
-            <FoodPanel onlogged={after} />
+            <DaysView onfood={(d) => { foodDay = d; tab = 'food'; }} />
           {/if}
         </div>
       {/key}
+      {#if !app.name && !perfMode}
+        <form class="askname" in:fade={{ duration: dur(400) }} onsubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get('n'); if (v) app.setName(String(v)); }}>
+          <label for="askn">What should Aura call you when it opens?</label>
+          <div class="row"><input id="askn" name="n" maxlength="40" autocomplete="given-name" placeholder="Your first name" /><button type="submit">Save</button></div>
+        </form>
+      {/if}
       <div class="tools">
-        <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sealOpen = true)}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
-        <label class="song">{app.songName ? '♪ ' + app.songName : '♪ Add your song'}<input type="file" accept="audio/*" onchange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) onSong(f); }} /></label>
-        {#if app.songName}
-          <select aria-label="Song speed" value={app.speed} onchange={(e) => { const v = +(e.target as HTMLSelectElement).value; app.setSpeed(v); band.setSpeed(v); }}>
-            {#each [0.8, 0.9, 1, 1.1, 1.2] as s}<option value={s}>{s}×</option>{/each}
-          </select>
-          <button aria-pressed={app.muted} onclick={() => { app.setMuted(!app.muted); band.setMuted(app.muted); }}>{app.muted ? 'Sound off' : 'Sound on'}</button>
-        {/if}
+        <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sheet = 'seal')}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
+        <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add your songs'}</span></button>
+        <button onclick={() => (wallOpen = true)}>Wall</button>
+        <button aria-label="Settings" onclick={() => (sheet = 'settings')}>Settings</button>
       </div>
-      {#if soundBlocked}<p class="hint">Click anywhere to start your song.</p>{/if}
+      {#if library.blocked}<p class="hint">Tap anywhere to start your song.</p>{/if}
     </section>
-    {#if sealOpen}<SealSheet onclose={() => (sealOpen = false)} />{/if}
+    {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} />{/if}
+    {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
+    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} />{/if}
   {/if}
   <p class="verdict" class:on={verdict} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small></p>
 </div>
+
+{#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
+{#if intro === 'on' || intro === 'opening'}
+  <Intro name={app.name} label={introLabel} colour={app.colour} short={introShort} ready={worldReadyP} {needsTap} onopen={introOpen} ondone={() => (intro = 'done')} />
+{/if}
 
 <style>
   .world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1600ms var(--ease-release); }
@@ -157,6 +245,9 @@
   .scrim { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1600ms var(--ease-release);
     background: linear-gradient(270deg, rgba(7,7,6,.82) 0 24%, rgba(7,7,6,0) 52%), linear-gradient(0deg, rgba(7,7,6,.7), rgba(7,7,6,0) 40%); }
   .scrim.on { opacity: 1; }
+  .moment { position: fixed; inset: 0; background-size: cover; background-position: center; pointer-events: none; animation: push 5.4s var(--ease-camera) both;
+    -webkit-mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); filter: brightness(.6) saturate(.9); }
+  @keyframes push { from { transform: scale(1); } to { transform: scale(1.06); } }
   .root { position: fixed; inset: 0; pointer-events: none; }
   .root > :global(*) { pointer-events: auto; }
   .loading { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; color: var(--text-muted); }
@@ -166,7 +257,7 @@
   .ident { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
   .ident i { width: 8px; height: 8px; border-radius: 50%; }
   .change { border: 0; background: none; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13px; padding: 4px; }
-  .day { position: fixed; right: max(3vw, 20px); top: 50%; transform: translateY(-50%); width: min(420px, 44vw); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: 2px; }
+  .day { position: fixed; right: max(3vw, 20px); top: 50%; transform: translateY(-50%); width: min(420px, 44vw); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: 2px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .list { display: flex; flex-direction: column; gap: var(--space-2); }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
   .tabs button { min-height: 38px; padding: 0 var(--space-3); border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--text-muted); cursor: pointer; font: 600 17px var(--display);
@@ -174,15 +265,23 @@
   .tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--id); }
   .tabs small { font: 400 12px var(--body); color: var(--text-muted); }
   .foodband { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 46px; padding: 6px var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--text-secondary); text-align: left; cursor: pointer;
-    background: linear-gradient(100deg, var(--id) 0 48%, rgba(13,12,11,.62) 52% 100%) 100% 0 / 220% 100% no-repeat; transition: background-position 520ms var(--ease-attack), color 320ms; }
+    background: linear-gradient(100deg, var(--id) 0 48%, rgba(13,12,11,.62) 52% 100%) 100% 0 / 220% 100% no-repeat; transition: background-position 520ms var(--ease-attack), color 320ms, border-color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack); }
   .foodband small { font-size: 12px; color: var(--text-muted); }
   .foodband[aria-pressed='true'] { background-position: 0 0; color: var(--on-light); border-color: var(--id); }
   .foodband[aria-pressed='true'] small { color: var(--on-light); }
+  .askname { display: flex; flex-direction: column; gap: 6px; padding: var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line); background: rgba(13,12,11,.62); font-size: 13px; color: var(--text-secondary); }
+  .askname .row { display: flex; gap: 6px; }
+  .askname input { flex: 1; min-height: 38px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text); font: inherit; }
+  .askname button { min-height: 38px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--id); background: none; color: var(--text); cursor: pointer; }
   .tools { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tools button, .tools select, .song { position: relative; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; }
+  .tools button { position: relative; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+    transition: border-color var(--hover-t) var(--ease-attack), color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack), background-color var(--hover-t) var(--ease-attack); }
   .tools .glow { border-color: var(--id); color: var(--text); }
-  .song input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-  .song:focus-within { outline: 2px solid var(--text); outline-offset: 3px; }
+  .song .sn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 11px; }
+  .eq i { width: 2px; height: 40%; background: var(--id); animation: eq 900ms ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay: -300ms; } .eq i:nth-child(3) { animation-delay: -600ms; }
+  @keyframes eq { 50% { height: 100%; } }
   .hint { margin: 0; font-size: 13px; color: var(--text-muted); }
   .miss { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: rgba(26,23,20,.9); border: 1px solid var(--line); }
   .miss p { margin: 0 0 var(--space-2); }
@@ -197,5 +296,15 @@
     transition: opacity 900ms var(--ease-release), transform 1200ms var(--ease-attack); pointer-events: none; }
   .verdict.on { opacity: 1; transform: none; }
   .verdict small { display: block; font: 400 15px var(--body); color: var(--text-secondary); margin-top: 12px; }
+  @media (hover: hover) {
+    .tabs button:hover { color: var(--text); }
+    .tools button:hover { border-color: var(--id); color: var(--text); transform: translateY(-1px); background: rgba(20,18,16,.74); }
+    .foodband:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+    .change:hover { color: var(--text); }
+    .primary:hover, .askname button:hover { filter: brightness(1.1); }
+    .miss button:hover { border-color: var(--id); color: var(--text); }
+  }
+  .tools button:active, .foodband:active, .primary:active, .miss button:active { transform: scale(.97); transition-duration: 80ms; }
+  @media (prefers-reduced-motion: reduce) { .eq i { animation: none; height: 70%; } .moment { animation: none; } }
   @media (max-width: 760px) { .day { top: auto; bottom: 150px; transform: none; width: calc(100vw - 40px); max-height: 55vh; } .scrim { background: linear-gradient(0deg, rgba(7,7,6,.9) 0 55%, rgba(7,7,6,0)); } }
 </style>

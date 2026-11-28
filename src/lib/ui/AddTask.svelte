@@ -20,6 +20,11 @@
   .kind button { border: 0; background: rgba(13,12,11,.62); color: var(--text-muted); padding: 0 12px; cursor: pointer; font-size: 13px; }
   .kind button[aria-pressed='true'] { background: var(--surface-raised); color: var(--text); }
   .go { min-width: 56px; border-radius: var(--radius-sm); border: 1px solid var(--id); background: transparent; color: var(--text); cursor: pointer; font-weight: 500; transition: background 180ms var(--ease-attack), opacity 180ms; }
-  .go:not(:disabled):hover { background: var(--id); color: var(--on-light); }
+  @media (hover: hover) {
+    input { transition: border-color var(--hover-t) var(--ease-attack); } input:hover { border-color: var(--line-strong); }
+    .kind button { transition: color var(--hover-t), background-color var(--hover-t); } .kind button:hover { color: var(--text); }
+    .go:not(:disabled):hover { background: var(--id); color: var(--on-light); }
+  }
+  .go:not(:disabled):active, .kind button:active { transform: scale(.97); }
   .go:disabled { opacity: .35; border-color: var(--line); cursor: default; }
 </style>

@@ -1,9 +1,19 @@
 <script lang="ts">
   import type { Task } from '../db';
   let { task, ontoggle, onremove, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; editable?: boolean } = $props();
+  /* touch: a long press reveals remove (the phone's answer to hover) */
+  let reveal = $state(false), timer = 0, long = false;
+  function down(e: PointerEvent) {
+    if (e.pointerType === 'mouse' || !onremove || !editable) return;
+    long = false; clearTimeout(timer);
+    timer = window.setTimeout(() => { long = true; reveal = true; navigator.vibrate?.(8); setTimeout(() => (reveal = false), 3500); }, 450);
+  }
+  const up = () => clearTimeout(timer);
+  function click() { if (long) { long = false; return; } ontoggle?.(); }
 </script>
-<div class="row" class:done={task.done}>
-  <button class="band" class:extra={task.kind === 'extra'} aria-pressed={task.done} onclick={ontoggle} disabled={!ontoggle}>
+<div class="row" class:done={task.done} class:reveal>
+  <button class="band" class:extra={task.kind === 'extra'} aria-pressed={task.done} onclick={click} disabled={!ontoggle}
+    onpointerdown={down} onpointerup={up} onpointerleave={up} onpointercancel={up} oncontextmenu={(e) => { if (long) e.preventDefault(); }}>
     <span class="t">{task.title}</span><small>{task.kind}</small>
   </button>
   {#if editable && onremove}
@@ -12,10 +22,14 @@
 </div>
 <style>
   .row { display: flex; gap: 4px; align-items: stretch; }
-  .band { flex: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 46px; padding: 0 var(--space-3);
-    border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--text-secondary); text-align: left; cursor: pointer;
+  .band { position: relative; overflow: hidden; flex: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 46px; padding: 0 var(--space-3);
+    border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--text-secondary); text-align: left; cursor: pointer; -webkit-touch-callout: none; user-select: none;
     background: linear-gradient(100deg, var(--id) 0 48%, rgba(13,12,11,.62) 52% 100%) 100% 0 / 220% 100% no-repeat;
-    transition: background-position 520ms var(--ease-attack), color 320ms var(--ease-attack), border-color 320ms var(--ease-attack); }
+    transition: background-position 520ms var(--ease-attack), color 320ms var(--ease-attack), border-color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack), box-shadow var(--hover-t) var(--ease-attack); }
+  /* a sweep of light across the band on hover */
+  .band::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: linear-gradient(100deg, transparent 30%, rgba(243,230,207,.07) 50%, transparent 70%) -120% 0 / 60% 100% no-repeat;
+    transition: opacity 200ms; }
   .band:disabled { cursor: default; }
   .band.extra { border-style: dashed; }
   .band[aria-pressed='true'] { background-position: 0 0; color: var(--on-light); border-color: var(--id); }
@@ -23,6 +37,14 @@
   .band[aria-pressed='true'] small { color: var(--on-light); }
   .t { overflow-wrap: anywhere; }
   .x { width: 34px; border: 1px solid transparent; background: none; color: var(--text-muted); border-radius: var(--radius-sm); cursor: pointer; opacity: 0; transition: opacity 180ms; font-size: 18px; }
-  .row:hover .x, .x:focus-visible { opacity: 1; }
-  .x:hover { border-color: var(--line); color: var(--text); }
+  .x:focus-visible, .reveal .x { opacity: 1; }
+  @media (hover: hover) {
+    .row:hover .x { opacity: 1; }
+    .x:hover { border-color: var(--line); color: var(--text); }
+    .band:not(:disabled):hover { border-color: var(--line-strong); color: var(--text); transform: translateY(-1px); box-shadow: 0 6px 18px -10px rgba(0,0,0,.8); }
+    .band[aria-pressed='true']:not(:disabled):hover { color: var(--on-light); border-color: var(--id); box-shadow: 0 6px 22px -10px var(--id); }
+    .band:not(:disabled):hover::after { opacity: 1; animation: sweep 900ms var(--ease-release) forwards; }
+  }
+  @keyframes sweep { to { background-position: 220% 0; } }
+  .band:not(:disabled):active { transform: scale(.985); transition-duration: 80ms; }
 </style>

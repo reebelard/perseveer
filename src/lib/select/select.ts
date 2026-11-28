@@ -5,11 +5,8 @@
  * Hold to choose (3 s): camera pushes in, light and particles build, a riser climbs. Release early and it falls back.
  */
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { GammaCorrectionShader } from 'three/examples/jsm/shaders/GammaCorrectionShader.js';
+import { createPipeline } from '../world/render';
 import { loadCharacter, L, type Character, type CharacterId } from '../world/characters';
 
 export interface Station { id: CharacterId; colour: string; note: number; motion: [number, number, number] /* vy, drift, size */ }
@@ -17,17 +14,16 @@ const SP = 4.4;
 
 export function createSelect(canvas: HTMLCanvasElement, stations: Station[], start = 0) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  R.setPixelRatio(Math.min(devicePixelRatio, 1.5)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(); scene.background = L(0x050504); scene.fog = new THREE.FogExp2(L(0x050504).getHex(), 0.07);
   const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 120);
-  const composer = new EffectComposer(R); composer.addPass(new RenderPass(scene, cam));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.6, 0.5, 0.62); composer.addPass(bloom);
   const fade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, k: { value: 0 }, flash: { value: new THREE.Vector3() } },
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform sampler2D tDiffuse;uniform float k;uniform vec3 flash;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);float v=1.-smoothstep(.35,1.05,length(vUv-.5)*1.25);gl_FragColor=vec4((c.rgb*v+flash)*k,1.);}' });
-  composer.addPass(fade); composer.addPass(new ShaderPass(GammaCorrectionShader));
-  function resize() { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; R.setSize(w, h, false); composer.setSize(w, h); cam.aspect = w / h; cam.fov = w < h ? 52 : 34; cam.updateProjectionMatrix(); }
+  const pipe = createPipeline(R, scene, cam, { bloom: [0.6, 0.5, 0.62], extra: [fade] }), bloom = pipe.bloom;
+  const pxU = { value: pipe.pixelRatio };
+  function resize() { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; pipe.resize(w, h); cam.aspect = w / h; cam.fov = w < h ? 52 : 34; cam.updateProjectionMatrix(); }
   addEventListener('resize', resize); resize();
 
   scene.add(new THREE.HemisphereLight(L(0x2a2622), L(0x050404), 0.25));
@@ -54,7 +50,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     for (let j = 0; j < n; j++) { p[j * 3] = x + (Math.random() - 0.5) * 4.2; p[j * 3 + 1] = Math.random() * 6; p[j * 3 + 2] = (Math.random() - 0.5) * 3.4; a[j * 3] = 0.5 + Math.random(); a[j * 3 + 1] = Math.random() * 6.28; a[j * 3 + 2] = 0.5 + Math.random(); }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aux', new THREE.BufferAttribute(a, 3));
     const [vy, drift, size] = def.motion;
-    const pts = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, b: { value: 0 }, col: { value: col.clone().lerp(L(0xffffff), 0.25) }, px: { value: R.getPixelRatio() } },
+    const pts = new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, b: { value: 0 }, col: { value: col.clone().lerp(L(0xffffff), 0.25) }, px: pxU },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `attribute vec3 aux;uniform float t;uniform float px;varying float f;void main(){vec3 q=position;q.y=mod(q.y+t*${vy.toFixed(2)}*aux.x,6.);q.x+=sin(t*.6+aux.y+q.y)*${drift.toFixed(2)};f=smoothstep(0.,.6,q.y)*(1.-smoothstep(4.5,6.,q.y));vec4 mv=modelViewMatrix*vec4(q,1.);gl_PointSize=aux.z*px*${size.toFixed(1)}/-mv.z;gl_Position=projectionMatrix*mv;}`,
       fragmentShader: 'uniform vec3 col;uniform float b;varying float f;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,0.,d);gl_FragColor=vec4(col*(1.+b),a*f*b);}' });
@@ -73,6 +69,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
         const ch = await loadCharacter(S[i].def.id);
         if (disposed) { ch.dispose(); return; }
         ch.root.scale.setScalar(1.22); ch.root.position.set(S[i].x, 0, 0); scene.add(ch.root); S[i].ch = ch;
+        try { pipe.prepare(); } catch (e) { console.warn('prepare', e); } // compile and upload now, not when the camera first reaches it
       } catch { /* a missing model leaves an empty, lit station */ }
       loadedN++; onLoad.forEach((f) => f(loadedN));
     }
@@ -127,6 +124,8 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
       const rimWant = want && s.k > 0.55 ? 1 : 0;
       s.r += (rimWant - s.r) * Math.min(1, dt * (rimWant ? 1.8 : 3.4));
       const h = i === index ? holdV : 0, ch = i === chosen ? chosenT : 0;
+      // only stations near the camera redraw their shadow map; far ones are dark anyway
+      s.key.shadow.autoUpdate = Math.abs(s.x - camX) < SP * 1.35 && s.k > 0.002;
       s.key.intensity = 7.5 * s.k * (1 + h * 0.8 + ch * 0.6) * ie; s.rim.intensity = 10 * s.r * (1 + h * 0.6 + ch) * ie; s.fill.intensity = 0.9 * s.k * ie;
       (s.ring.material as THREE.MeshBasicMaterial).opacity = (0.08 * s.k + 0.5 * h + 0.6 * ch * (1 - ch)) * ie;
       if (ch) s.ring.scale.setScalar(1 + ch * 6);
@@ -152,7 +151,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     fade.uniforms.k.value = ie;
     const fl = chosen >= 0 ? Math.max(0, 1 - Math.abs(chosenT - 0.18) / 0.18) * 0.22 : 0;
     const fc = L(S[index].def.colour); fade.uniforms.flash.value.set(fc.r * fl, fc.g * fl, fc.b * fl);
-    composer.render(); raf = requestAnimationFrame(frame);
+    pxU.value = pipe.pixelRatio; pipe.render(now, look); raf = requestAnimationFrame(frame);
   }
   raf = requestAnimationFrame(frame);
 
@@ -168,7 +167,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     dispose() {
       disposed = true; cancelAnimationFrame(raf); removeEventListener('resize', resize);
       if (ac && master) { master.gain.setTargetAtTime(0, ac.currentTime, 0.3); const a = ac; setTimeout(() => a.close(), 1500); }
-      S.forEach((s) => s.ch?.dispose()); R.dispose(); R.forceContextLoss();
+      S.forEach((s) => s.ch?.dispose()); pipe.dispose(); R.dispose(); R.forceContextLoss();
     }
   };
 }

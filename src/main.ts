@@ -1,5 +1,21 @@
 import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { perfMode, table } from './lib/perf';
 
-mount(App, { target: document.getElementById('app')! });
+if (perfMode) void (async () => {
+  const tour = await import('./lib/perfTour');
+  (window as unknown as { __aura: unknown }).__aura = { done: false, results: null as unknown, table };
+  const out = await tour.run();
+  if (!out) return;
+  const a = (window as unknown as { __aura: { done: boolean; results: unknown } }).__aura;
+  a.results = out; a.done = true;
+  const pre = document.createElement('pre');
+  pre.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:10px;background:rgba(0,0,0,.85);color:#f3e6cf;font:12px/1.4 monospace;white-space:pre;pointer-events:auto';
+  pre.textContent = (out as { label: string; fps: number; p95: number; p99: number; worst: number; dropped: number; frames: number; longTasks: number }[])
+    .map((r) => `${r.label.padEnd(24)} ${r.fps.toFixed(1).padStart(5)} fps  p95 ${r.p95.toFixed(1)}  p99 ${r.p99.toFixed(1)}  worst ${r.worst.toFixed(0)}ms  dropped ${r.dropped}/${r.frames}  long ${r.longTasks}`).join('\n');
+  document.body.appendChild(pre);
+})();
+
+if (location.search.includes('posetest')) import('./lib/world/posetest').then((m) => m.run());
+else mount(App, { target: document.getElementById('app')! });

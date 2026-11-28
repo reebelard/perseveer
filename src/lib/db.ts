@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { perfMode } from './perf';
 
 /** Everything lives on this device first. Sync comes later (milestone 3) and is opt-in. */
 export type Kind = 'must' | 'extra';
@@ -11,7 +12,9 @@ export interface Day {
   missDecision?: 'kept' | 'reset'; // user's call on a missed day (streak reset is theirs to make)
 }
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
-export interface Song { id?: number; name: string; blob: Blob; addedAt: number; }
+export interface Song { id?: number; name: string; blob: Blob; addedAt: number; order?: number; duration?: number; }
+/** A motivation-wall picture: a small and a screen-size copy, made on import. The original file is not kept. */
+export interface Picture { id?: number; name: string; thumb: Blob; full: Blob; w: number; h: number; addedAt: number; order: number; pinned: boolean; shownOn?: string; }
 export interface Setting { key: string; value: unknown; }
 /** A food the user added themselves; values per 100 g, plus one serving's unit and weight. */
 export interface OwnFood { id?: number; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
@@ -27,8 +30,9 @@ class PerseveerDB extends Dexie {
   settings!: Table<Setting, string>;
   foods!: Table<OwnFood, number>;
   entries!: Table<Entry, number>;
+  pictures!: Table<Picture, number>;
   constructor() {
-    super('perseveer');
+    super(perfMode ? 'perseveer-perf' : 'perseveer'); // ?perf runs never touch real data
     this.version(1).stores({
       tasks: '++id, date, [date+kind], goalId',
       days: 'date',
@@ -37,6 +41,10 @@ class PerseveerDB extends Dexie {
       settings: 'key'
     });
     this.version(2).stores({ foods: '++id, n', entries: '++id, date, foodId, at' });
+    // v3: the music library keeps every song with an order; the motivation wall
+    this.version(3).stores({ songs: '++id, addedAt, order', pictures: '++id, order, addedAt' }).upgrade(async (tx) => {
+      let i = 0; await tx.table('songs').orderBy('addedAt').modify((s: Song) => { s.order = i++; });
+    });
   }
 }
 export const db = new PerseveerDB();

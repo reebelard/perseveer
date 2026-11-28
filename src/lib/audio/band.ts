@@ -1,75 +1,162 @@
 /**
- * Band mode: the user's own song (a local file, never uploaded) plays behind a "wall".
- * Each must opens it further: a lowpass wall rises and the low / mid / high bands come up.
- * All musts done = the drop: the wall opens fully. Extras add air on top.
- * Speed is the user's choice; pitch is preserved.
+ * Band mode and the music library player. The user's own songs (local files, never uploaded) play behind
+ * a "wall": each must opens it further and the low / mid / high bands come up; all musts done = the drop.
+ * Extras add air on top. Speed is the user's choice; pitch is preserved.
+ *
+ * Two decks, so nothing ever cuts: switching songs crossfades, a looping song crossfades into its own
+ * start, opening fades in, pausing and closing fade out. Equal-power curves keep loudness steady.
+ *
+ * The analyser feeds the world: bass, mids, highs, a beat detector and overall level, delayed by the
+ * device's output latency so the light moves when you hear the sound, not before.
  */
+export interface AudioFrame { bass: number; mid: number; high: number; beat: number; level: number }
+export interface Fades { cross: number; loop: number; open: number; close: number }
+/** Recommended: long enough to feel like a DJ blend, short enough that a skip responds. Seconds. */
+export const DEFAULT_FADES: Fades = { cross: 2.5, loop: 3, open: 2, close: 0.8 };
+
+interface Deck { el: HTMLAudioElement; src: MediaElementAudioSourceNode | null; gain: GainNode | null; id: number | null; leaving: boolean }
+const LOUD = 0.9;
+
+function curve(n: number, rising: boolean) {
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const t = i / (n - 1); c[i] = rising ? Math.sin(t * Math.PI / 2) : Math.cos(t * Math.PI / 2); }
+  return c;
+}
+
 export class Band {
   private ctx: AudioContext | null = null;
-  private el = new Audio();
-  private url: string | null = null;
+  private decks: Deck[] = [0, 1].map(() => {
+    const el = new Audio(); el.preload = 'auto'; (el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
+    return { el, src: null, gain: null, id: null, leaving: false };
+  });
+  private on = 0; // active deck
   private wall!: BiquadFilterNode;
   private air!: BiquadFilterNode;
-  private gLow!: GainNode;
-  private gMid!: GainNode;
-  private gHigh!: GainNode;
+  private gLow!: GainNode; private gMid!: GainNode; private gHigh!: GainNode;
   private master!: GainNode;
   private analyser!: AnalyserNode;
-  private buf = new Uint8Array(64);
+  private spec = new Uint8Array(512);
+  private rate = 1; private muted = false; private paused = true; private switching = false;
+  private watch = 0;
+  fades: Fades = { ...DEFAULT_FADES };
   blocked = false;
+  /** Asked near the end of a track for what plays next (the same song to loop). */
+  next: (() => Promise<{ id: number; blob: Blob } | null>) | null = null;
+  onchange: ((id: number | null) => void) | null = null;
 
-  constructor() {
-    this.el.loop = true;
-    this.el.preload = 'auto';
-    (this.el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
-  }
+  get current() { return this.decks[this.on].id; }
+  get playing() { return !this.paused && !this.blocked; }
 
   private graph() {
     if (this.ctx) return;
-    const ctx = (this.ctx = new AudioContext());
-    const src = ctx.createMediaElementSource(this.el);
+    const ctx = (this.ctx = new AudioContext({ latencyHint: 'interactive' }));
     const filter = (type: BiquadFilterType, f: number, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+    const input = ctx.createGain();
+    for (const d of this.decks) { d.src = ctx.createMediaElementSource(d.el); d.gain = ctx.createGain(); d.gain.gain.value = 0; d.src.connect(d.gain).connect(input); }
     // three-band crossover
     const lowF = filter('lowpass', 250), midHP = filter('highpass', 250), midLP = filter('lowpass', 2600), highF = filter('highpass', 2600);
     this.gLow = ctx.createGain(); this.gMid = ctx.createGain(); this.gHigh = ctx.createGain();
-    src.connect(lowF).connect(this.gLow);
-    src.connect(midHP).connect(midLP).connect(this.gMid);
-    src.connect(highF).connect(this.gHigh);
+    input.connect(lowF).connect(this.gLow);
+    input.connect(midHP).connect(midLP).connect(this.gMid);
+    input.connect(highF).connect(this.gHigh);
     const sum = ctx.createGain();
     [this.gLow, this.gMid, this.gHigh].forEach((g) => g.connect(sum));
     this.wall = filter('lowpass', 360, 0.8);
     this.air = filter('highshelf', 6000); this.air.gain.value = 0;
     this.master = ctx.createGain(); this.master.gain.value = 0;
-    this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 128;
+    this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 1024; this.analyser.smoothingTimeConstant = 0.55;
     sum.connect(this.wall).connect(this.air).connect(this.master).connect(ctx.destination);
     this.master.connect(this.analyser);
     this.setProgress(0, 0, false, true);
+    this.watch = window.setInterval(() => this.tick(), 100);
+    for (const d of this.decks) d.el.addEventListener('ended', () => { if (this.decks[this.on] === d) void this.advance(0); });
   }
 
-  async load(blob: Blob) {
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = URL.createObjectURL(blob);
-    this.el.src = this.url;
+  private urls = new Map<number, string>();
+  private urlFor(id: number, blob: Blob) { let u = this.urls.get(id); if (!u) { u = URL.createObjectURL(blob); this.urls.set(id, u); } return u; }
+  private prune() { for (const [id, u] of this.urls) if (!this.decks.some((d) => d.id === id)) { URL.revokeObjectURL(u); this.urls.delete(id); } }
+
+  private ramp(p: AudioParam, to: number, secs: number) {
+    const t = this.ctx!.currentTime; p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
+    if (secs <= 0.02) p.setValueAtTime(to, t); else p.linearRampToValueAtTime(to, t + secs);
+  }
+  private masterTo(secs: number) { this.ramp(this.master.gain, this.muted || this.paused || this.blocked ? 0 : LOUD, secs); }
+
+  /** Put a song on the active deck without crossfading (first load). */
+  async load(id: number, blob: Blob) {
     this.graph();
+    const d = this.decks[this.on];
+    d.el.src = this.urlFor(id, blob); d.el.playbackRate = this.rate; d.id = id; this.prune();
+    d.gain!.gain.value = 1;
+    this.onchange?.(id);
   }
 
-  /** Try to start; in a browser this may need one click. In the Windows app autoplay is allowed. */
-  async play(): Promise<boolean> {
-    if (!this.ctx || !this.el.src) return false;
+  async canAutoplay() {
+    this.graph();
+    try { await Promise.race([this.ctx!.resume(), new Promise((r) => setTimeout(r, 300))]); } catch { /* blocked */ }
+    return this.ctx!.state === 'running';
+  }
+  /** Start (or resume) playing with the opening fade. In a browser this may need one tap first. */
+  async play(fade = this.fades.open): Promise<boolean> {
+    if (!this.ctx) return false;
+    const d = this.decks[this.on]; if (!d.el.src) return false;
     try {
       if (this.ctx.state === 'suspended') await this.ctx.resume();
-      await this.el.play();
-      this.blocked = this.ctx.state !== 'running';
-      if (!this.blocked) this.master.gain.setTargetAtTime(0.9, this.ctx.currentTime, 0.8);
+      await d.el.play();
+      this.blocked = this.ctx.state !== 'running'; this.paused = false;
+      this.masterTo(fade);
       return !this.blocked;
     } catch {
       this.blocked = true;
       return false;
     }
   }
+  /** Fade out, then pause. */
+  async pause(fade = this.fades.close) {
+    if (!this.ctx || this.paused) return;
+    this.paused = true; this.masterTo(fade);
+    await new Promise((r) => setTimeout(r, fade * 1000 + 30));
+    if (this.paused) this.decks.forEach((d) => d.el.pause());
+  }
 
-  setSpeed(rate: number) { this.el.playbackRate = rate; }
-  setMuted(m: boolean) { if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.25); }
+  /** Crossfade to another song. Same id = restart it from the top with a crossfade (the loop). */
+  async switchTo(id: number, blob: Blob, fade = this.fades.cross) {
+    if (!this.ctx) { await this.load(id, blob); return; }
+    if (this.switching) return; this.switching = true;
+    try {
+      const from = this.decks[this.on], to = this.decks[1 - this.on];
+      to.el.src = this.urlFor(id, blob); to.id = id; to.el.currentTime = 0; to.el.playbackRate = this.rate;
+      const len = Math.max(0.05, fade);
+      const n = Math.max(2, Math.round(len * 60)), t = this.ctx.currentTime + 0.03;
+      to.gain!.gain.cancelScheduledValues(0); to.gain!.gain.value = 0;
+      if (!this.paused) { try { await to.el.play(); } catch { /* resumes on the next tap */ } }
+      to.gain!.gain.setValueCurveAtTime(curve(n, true), t, len);
+      from.gain!.gain.cancelScheduledValues(0); from.gain!.gain.setValueCurveAtTime(curve(n, false), t, len);
+      this.on = 1 - this.on; this.onchange?.(id);
+      setTimeout(() => { if (this.decks[1 - this.on] === from) { from.el.pause(); from.id = null; this.prune(); } }, len * 1000 + 120);
+    } finally { this.switching = false; }
+  }
+
+  /** Near the end of the track, blend into whatever comes next. */
+  private async advance(fade: number) {
+    if (!this.next) return;
+    const n = await this.next(); if (!n) return;
+    await this.switchTo(n.id, n.blob, fade);
+  }
+  private tick() {
+    if (this.paused || this.switching) return;
+    const d = this.decks[this.on], el = d.el;
+    if (!el.duration || !isFinite(el.duration) || el.paused) return;
+    const fade = Math.min(this.fades.loop, el.duration / 3);
+    const left = (el.duration - el.currentTime) / this.rate;
+    if (fade > 0.05 && left <= fade && !d.leaving) {
+      d.leaving = true;
+      void this.advance(Math.max(0.05, left)).finally(() => (d.leaving = false));
+    }
+  }
+
+  setSpeed(rate: number) { this.rate = rate; this.decks.forEach((d) => (d.el.playbackRate = rate)); }
+  setMuted(m: boolean) { this.muted = m; if (this.ctx) this.masterTo(0.25); }
 
   /** musts and extras are 0..1. won opens the wall completely (the drop). */
   setProgress(musts: number, extras: number, won: boolean, instant = false) {
@@ -87,12 +174,43 @@ export class Band {
     this.air.gain.setTargetAtTime(3 * extras, t, tc);
   }
 
-  /** 0..1 loudness of the low end, for the world to breathe with the music. */
-  level() {
-    if (!this.ctx || this.ctx.state !== 'running') return 0;
-    this.analyser.getByteFrequencyData(this.buf);
-    let s = 0;
-    for (let i = 1; i < 6; i++) s += this.buf[i];
-    return s / (5 * 255);
+  /* ---------- analysis for the world ---------- */
+  private hist: { t: number; f: AudioFrame }[] = [];
+  private agc = { bass: 0.3, mid: 0.3, high: 0.2, level: 0.3 };
+  private flux: number[] = []; private prevBass = 0; private lastBeat = 0;
+  private band(lo: number, hi: number) {
+    const ny = this.ctx!.sampleRate / 2, n = this.spec.length;
+    const a = Math.max(1, Math.floor((lo / ny) * n)), b = Math.min(n - 1, Math.ceil((hi / ny) * n));
+    let s = 0; for (let i = a; i <= b; i++) s += this.spec[i]; return s / ((b - a + 1) * 255);
   }
+  private norm(k: keyof typeof this.agc, v: number) {
+    // automatic gain: quiet and loud songs both use the full range; the ceiling relaxes slowly
+    this.agc[k] = Math.max(v, this.agc[k] * 0.997, 0.08);
+    return Math.min(1, v / this.agc[k]);
+  }
+  /** One frame of music features, as heard right now (latency compensated). */
+  analyse(): AudioFrame {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.paused) return { bass: 0, mid: 0, high: 0, beat: 0, level: 0 };
+    this.analyser.getByteFrequencyData(this.spec);
+    const bassRaw = this.band(30, 150), midRaw = this.band(300, 2000), highRaw = this.band(4000, 14000);
+    const levelRaw = (bassRaw + midRaw + highRaw) / 3;
+    // beat: a jump in the low end well above its recent average, at most ~4 a second
+    const fl = Math.max(0, bassRaw - this.prevBass); this.prevBass = bassRaw;
+    this.flux.push(fl); if (this.flux.length > 43) this.flux.shift();
+    const mean = this.flux.reduce((a, b) => a + b, 0) / this.flux.length;
+    const sd = Math.sqrt(this.flux.reduce((a, b) => a + (b - mean) ** 2, 0) / this.flux.length);
+    let beat = 0;
+    if (fl > mean + 1.6 * sd && fl > 0.025 && ctx.currentTime - this.lastBeat > 0.24) { beat = Math.min(1, fl / (mean + 2.5 * sd + 1e-3)); this.lastBeat = ctx.currentTime; }
+    const f: AudioFrame = { bass: this.norm('bass', bassRaw), mid: this.norm('mid', midRaw), high: this.norm('high', highRaw), beat, level: this.norm('level', levelRaw) };
+    // the analyser hears samples before the speakers do: hold each frame back by the output latency
+    const t = ctx.currentTime; this.hist.push({ t, f });
+    const delay = ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0) + (ctx.baseLatency ?? 0);
+    let carry = 0;
+    while (this.hist.length > 1 && this.hist[1].t <= t - delay) carry = Math.max(carry, this.hist.shift()!.f.beat);
+    const out = this.hist[0]; if (out.f.beat || carry) { const f2 = { ...out.f, beat: Math.max(out.f.beat, carry) }; out.f = { ...out.f, beat: 0 }; return f2; }
+    return out.f;
+  }
+
+  dispose() { clearInterval(this.watch); this.decks.forEach((d) => { d.el.pause(); d.id = null; }); this.prune(); void this.ctx?.close(); }
 }
