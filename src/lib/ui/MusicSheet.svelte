@@ -6,6 +6,8 @@
   import { app } from '../state.svelte';
   import { db } from '../db';
   import { attack, dur } from '../motion';
+  import type { Mood } from '../db';
+  const MOODS: Mood[] = ['aggressive', 'calm', 'warm', 'dark', 'euphoric'];
 
   let { onclose, onplay }: { onclose: () => void; onplay: () => void } = $props();
   let confirm = $state<number | null>(null), dragging = $state<number | null>(null), over = $state<number | null>(null);
@@ -56,6 +58,11 @@
           {#if t.id === library.current && playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{/if}
           <span class="n">{t.name}</span><span class="len">{clock(t.duration)}</span>
         </button>
+        <select class="mood" aria-label={`Mood of ${t.name}`} title={t.auto ? `Read as ${t.auto}${t.bpm ? ', ' + Math.round(t.bpm) + ' BPM' : ''}` : 'Reading the song…'}
+          value={t.mood ?? ''} onchange={(e) => library.setMood(t.id, ((e.target as HTMLSelectElement).value || null) as Mood | null)}>
+          <option value="">{t.auto ? `Auto · ${t.auto}` : 'Auto'}</option>
+          {#each MOODS as m (m)}<option value={m}>{m[0].toUpperCase() + m.slice(1)}</option>{/each}
+        </select>
         <button class="open" class:on={library.openingTrack() === t.id} aria-pressed={library.opener === t.id}
           title="Opens Aura" aria-label={`Open Aura with ${t.name}`} onclick={() => library.setOpener(library.opener === t.id ? null : t.id)}>★</button>
         <span class="moves">
@@ -86,6 +93,7 @@
       </select>
       <button aria-pressed={app.muted} onclick={() => { app.setMuted(!app.muted); library.band.setMuted(app.muted); }}>{app.muted ? 'Sound off' : 'Sound on'}</button>
     </div>
+    <p class="note">Aura reads each song's tempo, beats and mood when you add it. The mood is a rough reading; set it yourself if it's off.</p>
     <p class="note">{library.tracks.length} {library.tracks.length === 1 ? 'song' : 'songs'} · {mb(size)} MB on this device. Songs never leave it.</p>
   </div>
   <button class="close" onclick={onclose}>Close</button>
@@ -104,7 +112,7 @@
   .modes button { min-height: 36px; border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 13px; transition: background-color 240ms var(--ease-attack), color 240ms; }
   .modes button[aria-checked='true'] { background: var(--surface-raised); color: var(--text); }
   .tracks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .tracks li { display: grid; grid-template-columns: 16px 1fr auto auto auto; align-items: center; gap: 4px; border-radius: var(--radius-sm); border: 1px solid transparent; }
+  .tracks li { display: grid; grid-template-columns: 16px 1fr auto auto auto auto; align-items: center; gap: 4px; border-radius: var(--radius-sm); border: 1px solid transparent; }
   .tracks li.now { background: rgba(36,32,27,.7); border-color: var(--line); }
   .tracks li.over { border-color: var(--id); }
   .grip { color: var(--text-muted); font-size: 11px; cursor: grab; text-align: center; letter-spacing: -2px; }
@@ -116,6 +124,8 @@
   .eq i { width: 2px; background: var(--id); animation: eq 900ms ease-in-out infinite; height: 40%; }
   .eq i:nth-child(2) { animation-delay: -300ms; } .eq i:nth-child(3) { animation-delay: -600ms; }
   @keyframes eq { 50% { height: 100%; } }
+  .mood { max-width: 108px; min-height: 30px; padding: 0 6px; border-radius: var(--radius-sm); border: 1px solid transparent; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; text-transform: capitalize; }
+  .mood:hover, .mood:focus { border-color: var(--line); color: var(--text); }
   .open { width: 32px; height: 32px; border: 0; background: none; color: var(--line-strong); cursor: pointer; font-size: 14px; border-radius: var(--radius-sm); }
   .open.on { color: var(--won-text); }
   .moves { display: inline-flex; }

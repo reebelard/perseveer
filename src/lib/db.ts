@@ -12,7 +12,13 @@ export interface Day {
   missDecision?: 'kept' | 'reset'; // user's call on a missed day (streak reset is theirs to make)
 }
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
-export interface Song { id?: number; name: string; blob: Blob; addedAt: number; order?: number; duration?: number; }
+export type Mood = 'aggressive' | 'calm' | 'warm' | 'dark' | 'euphoric';
+/** What Aura works out from a song once, when it's added (see audio/analysis.ts). */
+export interface Analysis { v: number; bpm: number; beats: number[]; energy: number[]; sections: { start: number; end: number; kind: 'intro' | 'build' | 'drop' | 'main' | 'break' | 'outro'; energy: number }[];
+  brightness: number; mood: Mood; confidence: number; moods: Mood[] /* per 4 s */; }
+export interface Song { id?: number; name: string; blob: Blob; addedAt: number; order?: number; duration?: number; analysis?: Analysis; mood?: Mood /* the user's own pick */; }
+/** A sound theme, imported or downloaded, kept whole on the device. */
+export interface SoundPack { id: string; name: string; version: number; blob: Blob; credit: string; addedAt: number }
 /** A motivation-wall picture: a small and a screen-size copy, made on import. The original file is not kept. */
 export interface Picture { id?: number; name: string; thumb: Blob; full: Blob; w: number; h: number; addedAt: number; order: number; pinned: boolean; shownOn?: string; }
 export interface Setting { key: string; value: unknown; }
@@ -31,6 +37,7 @@ class PerseveerDB extends Dexie {
   foods!: Table<OwnFood, number>;
   entries!: Table<Entry, number>;
   pictures!: Table<Picture, number>;
+  soundpacks!: Table<SoundPack, string>;
   constructor() {
     super(perfMode ? 'perseveer-perf' : 'perseveer'); // ?perf runs never touch real data
     this.version(1).stores({
@@ -45,6 +52,8 @@ class PerseveerDB extends Dexie {
     this.version(3).stores({ songs: '++id, addedAt, order', pictures: '++id, order, addedAt' }).upgrade(async (tx) => {
       let i = 0; await tx.table('songs').orderBy('addedAt').modify((s: Song) => { s.order = i++; });
     });
+    // v4: sound themes (analysis and mood live on the song rows, no index needed)
+    this.version(4).stores({ soundpacks: '&id' });
   }
 }
 export const db = new PerseveerDB();

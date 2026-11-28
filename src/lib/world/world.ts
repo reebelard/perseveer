@@ -14,6 +14,7 @@ import { loadCharacter, type Character, type CharacterId } from './characters';
 import { createPipeline, renderPrefs, PRESETS } from './render';
 import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
+import type { Mood } from '../db';
 import { perfMode } from '../perf';
 
 /** fuel: 0..1, how close today's eating is to target; it warms the colour grade. */
@@ -219,11 +220,16 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   let paused = false;
   let phase: Phase = 'dark', time = 0, emberClock = 0, ashClock = 0, last = performance.now(), raf = 0, frameX = 0;
   let bass = 0, mid = 0, high = 0, lvl = 0, lift = 0, breathe = 0;
+  /* the music's mood, eased so it changes gracefully (a song shifting, or the next song starting) */
+  const MOODS: Mood[] = ['aggressive', 'calm', 'warm', 'dark', 'euphoric'];
+  const mood: Record<Mood, number> = { aggressive: 0, calm: 0.2, warm: 0, dark: 0, euphoric: 0 };
+  let snareP = 0, hatP = 0, dropP = 0, shakeA = 0; const shakeV = new THREE.Vector3();
   const cDead = pal ? { top: pal.skyTop, hor: pal.skyHor, fog: pal.fog } : { top: L(0x0b0a0a), hor: L(0x1a1716), fog: L(0x151110) };
   const cLive = pal ? { top: pal.skyTopLive, hor: pal.skyHorLive, fog: pal.fogLive } : { top: L(0x140807), hor: L(0x6a2410), fog: L(0x2a120c) };
   /* the real time of day, mixed gently over the world's own: checked once a minute, eased in */
   let tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60), todAt = 0;
   const todTint = tod.tint.clone(); let todLight = tod.light;
+  const warmTint = L(0x8a4020), coolTint = L(0x101c34);
   const camA = new THREE.Vector3(), camB = new THREE.Vector3(), lookA = new THREE.Vector3(), tmpC = new THREE.Color();
   // envelope follower: quick to rise, slow to fall, so light breathes instead of flickering
   const env = (cur: number, target: number, dt: number, up: number, down: number) => cur + (target - cur) * Math.min(1, dt / (target > cur ? up : down));
@@ -242,28 +248,39 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     }
     lift = Math.max(0, lift - dt * 2.4);
     const B = bass * r, M = mid * r, H = high * r;
+    for (const m of MOODS) mood[m] += ((a.mood === m ? 1 : a.mood ? 0 : m === 'calm' ? 0.2 : 0) - mood[m]) * Math.min(1, dt * 0.35);
+    const mA = mood.aggressive * r, mC = mood.calm * r, mW = mood.warm * r, mD = mood.dark * r, mE = mood.euphoric * r;
+    // snares are sharp accents on the rim light, hats a fine shimmer, a drop lifts the whole scene (eased, never a flash)
+    snareP = Math.max(snareP - dt / 0.22, (a.snare ?? 0) * r, 0); hatP = Math.max(hatP - dt / 0.12, (a.hat ?? 0) * r, 0);
+    if (a.drop && !reduce) dropP = 1; dropP = Math.max(0, dropP - dt / 3);
+    const dropLift = Math.sin(Math.min(1, (1 - dropP) * 3) * Math.PI / 2) * dropP * r;
+    // camera shake: only on hits, only when the music is intense, capped, and off with reduced motion
+    if (!reduce && renderPrefs.shake > 0) { const hit = Math.max(a.kick ?? 0, a.snare ?? 0); if (hit) shakeA = Math.max(shakeA, hit * (mA + 0.45 * mE) * renderPrefs.shake); }
+    shakeA = Math.max(0, shakeA - dt / 0.28);
     breathe = reduce ? 0 : env(breathe, lvl * r, dt, 1.2, 2.4);
 
     // light: total brightness moves at most ~12% with the music, eased in and out (no flashes)
     key.position.set(-4.6 - (1 - V.key) * 9, 6, 4.4 + (1 - V.key) * 2);
-    key.intensity = 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B);
-    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(V.rim, 2) * (1 + V.flare * 0.6) * (1 + 0.16 * B);
+    key.intensity = 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
+    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(V.rim, 2) * (1 + V.flare * 0.6) * (1 + 0.16 * B + 0.22 * snareP + 0.1 * mA);
     if (time - todAt > 60) { todAt = time; tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60); }
     todTint.lerp(tod.tint, Math.min(1, dt * 0.2)); todLight += (tod.light - todLight) * Math.min(1, dt * 0.2);
     const tw = 0.28; // how much the real hour colours each world
     tmpC.copy(cDead.top).lerp(cLive.top, Math.max(V.grade, V.flare)).lerp(todTint.clone().multiplyScalar(tmpC.getHSL({ h: 0, s: 0, l: 0 }).l * 1.4 + 0.02), tw * 0.5).multiplyScalar(todLight); skyU.top.value.copy(tmpC);
     tmpC.copy(cDead.hor).lerp(cLive.hor, clamp(Math.max(V.grade * 0.8, V.flare) + M * 0.12, 0, 1)); tmpC.lerp(todTint.clone().multiplyScalar(tmpC.getHSL({ h: 0, s: 0, l: 0 }).l * 1.6 + 0.03), tw).multiplyScalar(todLight); skyU.hor.value.copy(tmpC);
+    skyU.hor.value.lerp(warmTint, 0.22 * mW).lerp(coolTint, 0.22 * mD).multiplyScalar(1 + 0.15 * mE + 0.15 * dropLift);
     tmpC.copy(cDead.fog).lerp(cLive.fog, Math.max(V.grade * 0.7, V.flare * 0.8)).multiplyScalar(todLight); (scene.fog as THREE.FogExp2).color.copy(tmpC);
+    (scene.fog as THREE.FogExp2).density = (pal?.fogDensity ?? 0.034) * (1 + 0.35 * mD + 0.2 * mC - 0.15 * mE);
     hemi.intensity = ((pal?.hemi ?? 0.14) + V.grade * 0.12) * todLight;
     envW?.update(time, { B, M, H, beat: a.beat * r, day: V.key });
     // embers ride the kick upward; ash shimmers with the high end
-    emberClock += dt * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r); ashClock += dt * (1 + lift * 0.3 * r);
-    embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55; embers.uniforms.tw.value = H * 0.8;
-    ash.uniforms.t.value = ashClock; ash.uniforms.b.value = 0.18 + V.atmo * 0.5; ash.uniforms.tw.value = H * 0.5;
-    shaftMat.uniforms.o.value = 0.05 * V.key + 0.16 * V.atmo + 0.14 * V.flare + 0.08 * M;
+    emberClock += dt * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r) * (1 + 0.8 * mA + 0.5 * mE + 0.6 * dropLift - 0.45 * mC - 0.4 * mD + 0.2 * mW); ashClock += dt * (1 + lift * 0.3 * r);
+    embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55; embers.uniforms.tw.value = H * 0.8 + hatP * 0.6;
+    ash.uniforms.t.value = ashClock; ash.uniforms.b.value = 0.18 + V.atmo * 0.5; ash.uniforms.tw.value = H * 0.5 + hatP * 0.4;
+    shaftMat.uniforms.o.value = 0.05 * V.key + 0.16 * V.atmo + 0.14 * V.flare + 0.08 * M + 0.08 * mE + 0.08 * dropLift;
     emberMats.forEach((m) => (m.emissiveIntensity = 0.6 + V.key * 0.6 + V.flare * 4 + B * 1.4));
     coalMats.forEach((m) => (m.emissiveIntensity = 0.35 + V.key * 0.5 + V.flare * 2.2 + Math.sin(time * 2.3) * 0.08 + B * 0.9));
-    bloom.strength = 0.55 + V.flare * 0.6 + breathe * 0.12; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
+    bloom.strength = 0.55 + V.flare * 0.6 + breathe * 0.12 + 0.12 * mE + 0.08 * mW + 0.1 * dropLift; bloom.radius = 0.55 + 0.25 * mC + 0.15 * mW; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
     if (ringT >= 0) { ringT += dt / 2.2; const s = 0.5 + ringT * 15; ring.scale.set(s, s, s); ringMat.opacity = Math.max(0, 0.9 * (1 - ringT)); if (ringT >= 1) ringT = -1; }
     for (const rp of ripples) {
       if (rp.t < 0) continue; rp.t += dt / 1.8; const e = 1 - Math.pow(1 - rp.t, 2); rp.r.scale.setScalar(0.8 + e * 7);
@@ -290,6 +307,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     camA.z += dly * 9; camA.y += dly * 1.6;
     if (!reduce) { camA.x += Math.sin(time * 0.23) * 0.08; camA.y += Math.sin(time * 0.31) * 0.05; }
     camA.x += frameX;
+    if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
     cam.position.copy(camA); lookA.set(frameX, 1.55 + V.push * 0.45, 0); cam.lookAt(lookA);
     pipe.render(now, lookA); raf = requestAnimationFrame(frame);
   }

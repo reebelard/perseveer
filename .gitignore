@@ -5,3 +5,7 @@ src-tauri/gen
 .DS_Store
 *.log
 tools/*.xlsx
+
+# sound theme files are licensed for use inside the app only; never commit them
+*.aurasound
+tools/sounds/out/

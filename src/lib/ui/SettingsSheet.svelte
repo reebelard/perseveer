@@ -5,6 +5,8 @@
   import { isPhone, autoPreset, PRESETS, type Preset } from '../world/render';
   import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup } from '../backup';
   import { isTauri } from '../platform';
+  import { sounds, THEMES, type ThemeId } from '../audio/sounds.svelte';
+  import { renderPrefs } from '../world/render';
   import { attack, dur, reduced } from '../motion';
 
   let { onclose, onblur, onquality }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void } = $props();
@@ -28,6 +30,12 @@
     try { await restoreAuto(d); note = 'Restored. Reopening…'; setTimeout(() => location.reload(), 900); } catch (err) { note = (err as Error).message; busy = ''; }
   }
   async function backupNow() { busy = 'backup'; await dailyBackup(true); backups = await autoBackups(); note = 'Backed up.'; busy = ''; }
+  let soundNote = $state(''), links = $state<Record<string, string>>({ ...sounds.links }), shake = $state(app.shake);
+  async function importPack(e: Event) {
+    const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+    try { const id = await sounds.importFile(f); soundNote = `${THEMES.find((t) => t.id === id)?.name ?? id} is on this device.`; } catch (err) { soundNote = (err as Error).message; sounds.play('error'); }
+  }
+  const kb = (b: number) => (b / 1024).toFixed(0) + ' KB';
   const pretty = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
 </script>
 
@@ -60,8 +68,41 @@
         {/each}
       </div>
     </div>
+    <div class="field">
+      <label for="shk">Camera shake on hard hits <small>{reduced() ? 'off with reduced motion' : shake === 0 ? 'off' : Math.round(shake * 100) + '%'}</small></label>
+      <input id="shk" type="range" min="0" max="1" step="0.05" bind:value={shake} disabled={reduced()} onchange={() => { app.setShake(shake); renderPrefs.shake = shake; }} />
+    </div>
     <label class="check"><input type="checkbox" checked={app.perfOverlay} onchange={(e) => app.setPerfOverlay((e.target as HTMLInputElement).checked)} /> Show frame rate</label>
     <p class="note">Reduced motion follows your system setting: the world stays still, the music only glows, and transitions are instant.</p>
+  </section>
+
+  <section>
+    <h3>Sound</h3>
+    <div class="seg three" role="radiogroup" aria-label="Sound theme">
+      {#each THEMES as t (t.id)}<button role="radio" aria-checked={sounds.theme === t.id} disabled={!sounds.installed[t.id]} onclick={() => sounds.use(t.id)}>{t.name}</button>{/each}
+      <button role="radio" aria-checked={sounds.theme === 'off'} onclick={() => sounds.use('off')}>Off</button>
+    </div>
+    {#each THEMES as t (t.id)}
+      <div class="theme">
+        <div class="tl"><strong>{t.name}</strong><small>{t.blurb}</small></div>
+        {#if sounds.installed[t.id]}
+          <div class="row wrap"><button onclick={() => sounds.preview(t.id as ThemeId)}>Preview</button><span class="ok">On this device · {kb(sounds.installed[t.id].size)}</span><button onclick={() => sounds.remove(t.id as ThemeId)}>Remove</button></div>
+        {:else}
+          <div class="row"><input placeholder="Link to this theme in your storage" bind:value={links[t.id]} onchange={() => sounds.setLink(t.id as ThemeId, links[t.id] ?? '')} aria-label={`Download link for ${t.name}`} />
+            <button onclick={async () => { await sounds.setLink(t.id as ThemeId, links[t.id] ?? ''); await sounds.download(t.id as ThemeId); }} disabled={sounds.progress[t.id] != null}>
+              {sounds.progress[t.id] != null ? ((sounds.progress[t.id] ?? 0) < 0 ? kb(-(sounds.progress[t.id] ?? 0)) : Math.round((sounds.progress[t.id] ?? 0) * 100) + '%') : sounds.error[t.id] ? 'Retry' : 'Download'}</button></div>
+          {#if sounds.error[t.id]}<p class="note strong">{sounds.error[t.id]}</p>{/if}
+        {/if}
+      </div>
+    {/each}
+    <label class="btn">Import a theme file (.aurasound)<input type="file" accept=".aurasound,application/octet-stream" onchange={importPack} /></label>
+    <div class="field">
+      <label for="uiv">Interface volume <small>{sounds.muted ? 'muted' : Math.round(sounds.volume * 100) + '%'} · the music has its own</small></label>
+      <div class="row"><input id="uiv" type="range" min="0" max="1" step="0.05" value={sounds.volume} oninput={(e) => sounds.setVolume(+(e.target as HTMLInputElement).value)} />
+        <button onclick={() => sounds.setMuted(!sounds.muted)}>{sounds.muted ? 'Unmute' : 'Mute'}</button></div>
+    </div>
+    <label class="check"><input type="checkbox" checked={sounds.hover} onchange={(e) => sounds.setHover((e.target as HTMLInputElement).checked)} /> Soft sound on hover</label>
+    {#if soundNote}<p class="note strong">{soundNote}</p>{/if}
   </section>
 
   <section>
@@ -111,6 +152,12 @@
   .row button:disabled { opacity: .4; cursor: default; }
   .seg { display: grid; grid-template-columns: 1.4fr 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
   .seg.five { grid-template-columns: repeat(5, 1fr); }
+  .seg.three { grid-template-columns: repeat(3, 1fr); }
+  .theme { display: flex; flex-direction: column; gap: 6px; }
+  .tl { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text); }
+  .tl small { margin: 0; }
+  .ok { align-self: center; font-size: 12px; color: var(--text-muted); }
+  input[type=range] { accent-color: var(--id); min-height: 0; padding: 0; border: 0; background: none; }
   .seg button { min-height: 36px; border: 0; background: none; color: var(--text-muted); font-size: 12px; cursor: pointer; transition: background-color 240ms var(--ease-attack), color 240ms; }
   .seg button[aria-checked='true'] { background: var(--surface-raised); color: var(--text); }
   .seg button:disabled { cursor: default; opacity: .5; }

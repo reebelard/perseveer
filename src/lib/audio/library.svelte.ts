@@ -3,12 +3,13 @@
  * Play modes: repeat one (the song loops with a crossfade into its own start), in order, or shuffle.
  * Previous goes back through what actually played. One song can be set to open Aura.
  */
-import { db, getSetting, setSetting, type Song } from '../db';
+import { db, getSetting, setSetting, type Song, type Mood, type Analysis } from '../db';
+import { analyse, analyseMissing } from './analysis';
 import { Band, DEFAULT_FADES, type Fades } from './band';
 import { mirrorSong, unmirrorSong, healSong } from '../backup';
 
 export type PlayMode = 'one' | 'order' | 'shuffle';
-export interface Track { id: number; name: string; duration: number; order: number }
+export interface Track { id: number; name: string; duration: number; order: number; mood?: Mood; auto?: Mood; bpm?: number }
 
 function duration(blob: Blob): Promise<number> {
   return new Promise((res) => {
@@ -30,6 +31,8 @@ class Library {
   playing = $state(false);
   blocked = $state(false);
   private history: number[] = [];
+  /** analysis and mood per song, for the world (kept out of reactive state: it's read every frame) */
+  private meta = new Map<number, { analysis?: Analysis; mood?: Mood }>();
   private bag: number[] = [];
 
   constructor() {
@@ -40,6 +43,7 @@ class Library {
       return { id, blob: s.blob };
     };
     this.band.onchange = (id) => (this.current = id);
+    this.band.info = (id) => this.meta.get(id);
   }
 
   async load() {
@@ -55,13 +59,16 @@ class Library {
       if (ok) { try { await s!.blob.slice(0, 16).arrayBuffer(); } catch { ok = false; } }
       if (!ok) await healSong(t.id);
     }
+    // songs added before analysis existed get analysed in the background, one at a time
+    setTimeout(() => void analyseMissing(() => void this.refresh()), 8000);
     // fill in lengths for songs added before the library existed
     for (const t of this.tracks) if (!t.duration) { const s = await db.songs.get(t.id); if (s) { const d = await duration(s.blob); await db.songs.update(t.id, { duration: d }); t.duration = d; } }
   }
   async refresh() {
     const all = await db.songs.toArray();
     all.sort((a, b) => (a.order ?? a.addedAt) - (b.order ?? b.addedAt));
-    this.tracks = all.map((s, i) => ({ id: s.id!, name: s.name, duration: s.duration ?? 0, order: s.order ?? i }));
+    this.tracks = all.map((s, i) => ({ id: s.id!, name: s.name, duration: s.duration ?? 0, order: s.order ?? i, mood: s.mood, auto: s.analysis?.mood, bpm: s.analysis?.bpm }));
+    this.meta = new Map(all.map((s) => [s.id!, { analysis: s.analysis, mood: s.mood }]));
   }
   /** What opens Aura: the chosen opener, else the last song added. */
   openingTrack() {
@@ -80,7 +87,7 @@ class Library {
       void mirrorSong(last, f);
     }
     await this.refresh();
-    void (async () => { for (const [id, f] of added) { const d = await duration(f); await db.songs.update(id, { duration: d }); const t = this.tracks.find((x) => x.id === id); if (t) t.duration = d; this.onadded?.(id, f); } })();
+    void (async () => { for (const [id, f] of added) { const d = await duration(f); await db.songs.update(id, { duration: d }); const t = this.tracks.find((x) => x.id === id); if (t) t.duration = d; this.onadded?.(id, f); } for (const [id, f] of added) { const a = await analyse(f); if (a) { await db.songs.update(id, { analysis: a }); await this.refresh(); } } })();
     return last;
   }
   /** Called for each new song once it's stored (the music analysis hooks in here). */
@@ -105,6 +112,8 @@ class Library {
     this.tracks = ids.map((id, k) => ({ ...this.tracks.find((t) => t.id === id)!, order: k }));
     await db.transaction('rw', db.songs, async () => { for (const t of this.tracks) await db.songs.update(t.id, { order: t.order }); });
   }
+  /** The user's own mood for a song (null = use the automatic reading). */
+  async setMood(id: number, m: Mood | null) { await db.songs.update(id, { mood: m ?? undefined }); await this.refresh(); }
   async setOpener(id: number | null) { this.opener = id; await setSetting('openSong', id); }
   async setMode(m: PlayMode) { this.mode = m; this.bag = []; await setSetting('playMode', m); }
   async setFades(f: Partial<Fades>) { this.fades = { ...this.fades, ...f }; this.band.fades = { ...this.fades }; await setSetting('fades', $state.snapshot(this.fades)); }

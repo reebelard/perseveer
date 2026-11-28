@@ -12,6 +12,7 @@
   import { index, search, parse, grams, servingLabel, type Food, type Indexed } from '../food/search';
   import { addDays, prettyDay } from '../time';
   import { attack, dur } from '../motion';
+  import { sounds } from '../audio/sounds.svelte';
 
   let { onlogged, day = $bindable(app.today) }: { onlogged: (wonNow: boolean) => void; day?: string } = $props();
 
@@ -44,7 +45,7 @@
   function log(food: Food) {
     const g = grams(food, parsed.qty, parsed.unit);
     const won = app.logFood(food, g);
-    q = ''; flash = true; setTimeout(() => (flash = false), 1200);
+    q = ''; flash = true; setTimeout(() => (flash = false), 1200); sounds.play('foodLogged');
     onlogged(won);
   }
   function key(e: KeyboardEvent) {
@@ -186,7 +187,7 @@
 
     {#if app.recent.length && !q}
       <div class="recent" aria-label="Recent foods, one tap to log again">
-        {#each app.recent as e (e.foodId)}<button onclick={() => onlogged(app.relog(e))} title={`${e.grams} g · ${Math.round(e.kcal)} kcal`}>{e.name.length > 22 ? e.name.slice(0, 21) + '…' : e.name}</button>{/each}
+        {#each app.recent as e (e.foodId)}<button onclick={() => { sounds.play('foodLogged'); onlogged(app.relog(e)); }} title={`${e.grams} g · ${Math.round(e.kcal)} kcal`}>{e.name.length > 22 ? e.name.slice(0, 21) + '…' : e.name}</button>{/each}
       </div>
     {/if}
   {/if}

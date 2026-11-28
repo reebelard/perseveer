@@ -9,7 +9,16 @@
  * The analyser feeds the world: bass, mids, highs, a beat detector and overall level, delayed by the
  * device's output latency so the light moves when you hear the sound, not before.
  */
-export interface AudioFrame { bass: number; mid: number; high: number; beat: number; level: number }
+import type { Analysis, Mood } from '../db';
+/**
+ * One frame of the music as heard now. bass/mid/high/level are 0..1 (auto-gained). kick/snare/hat are hit
+ * strengths (0 most frames). beat comes from the song's saved beat grid when it has one (exact), else from
+ * live detection. section and mood come from the saved analysis; drop is 1 on the frame a drop starts.
+ */
+export interface AudioFrame { bass: number; mid: number; high: number; beat: number; level: number;
+  kick?: number; snare?: number; hat?: number; bright?: number; downbeat?: number; drop?: number;
+  section?: string; sectionEnergy?: number; mood?: Mood | null; bpm?: number }
+export const SILENT_FRAME: AudioFrame = { bass: 0, mid: 0, high: 0, beat: 0, level: 0 };
 export interface Fades { cross: number; loop: number; open: number; close: number }
 /** Recommended: long enough to feel like a DJ blend, short enough that a skip responds. Seconds. */
 export const DEFAULT_FADES: Fades = { cross: 2.5, loop: 3, open: 2, close: 0.8 };
@@ -178,6 +187,31 @@ export class Band {
   private hist: { t: number; f: AudioFrame }[] = [];
   private agc = { bass: 0.3, mid: 0.3, high: 0.2, level: 0.3 };
   private flux: number[] = []; private prevBass = 0; private lastBeat = 0;
+  private hits = { snare: { prev: 0, flux: [] as number[], last: 0 }, hat: { prev: 0, flux: [] as number[], last: 0 } };
+  /** The saved analysis and the user's own mood for a song id (the library provides them). */
+  info: ((id: number) => { analysis?: Analysis; mood?: Mood } | undefined) | null = null;
+  private lastPos = -1; private lastSection = '';
+  /** Where the active song is, as heard (seconds), or null with nothing playing. */
+  heard(): number | null {
+    const ctx = this.ctx, d = this.decks[this.on]; if (!ctx || this.paused || d.el.paused || !d.el.duration) return null;
+    const lat = ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0) + (ctx.baseLatency ?? 0);
+    return Math.max(0, d.el.currentTime - lat * this.rate);
+  }
+  /** Milliseconds until the next beat (or half beat when `half`) of the active song, from its beat grid. */
+  nextBeatIn(half = false): number | null {
+    const d = this.decks[this.on], a = d.id != null ? this.info?.(d.id)?.analysis : undefined, t = this.heard();
+    if (!a || t == null || !a.beats.length) return null;
+    const step = 60 / a.bpm / (half ? 2 : 1), first = a.beats[0];
+    const k = Math.ceil((t - first) / step + 1e-6); const next = first + k * step;
+    return ((next - t) / this.rate) * 1000;
+  }
+  private hit(kind: 'snare' | 'hat', raw: number, now: number, gap: number) {
+    const h = this.hits[kind], fl = Math.max(0, raw - h.prev); h.prev = raw;
+    h.flux.push(fl); if (h.flux.length > 43) h.flux.shift();
+    const m = h.flux.reduce((a, b) => a + b, 0) / h.flux.length, sd = Math.sqrt(h.flux.reduce((a, b) => a + (b - m) ** 2, 0) / h.flux.length);
+    if (fl > m + 1.8 * sd && fl > 0.02 && now - h.last > gap) { h.last = now; return Math.min(1, fl / (m + 3 * sd + 1e-3)); }
+    return 0;
+  }
   private band(lo: number, hi: number) {
     const ny = this.ctx!.sampleRate / 2, n = this.spec.length;
     const a = Math.max(1, Math.floor((lo / ny) * n)), b = Math.min(n - 1, Math.ceil((hi / ny) * n));
@@ -191,7 +225,7 @@ export class Band {
   /** One frame of music features, as heard right now (latency compensated). */
   analyse(): AudioFrame {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || this.paused) return { bass: 0, mid: 0, high: 0, beat: 0, level: 0 };
+    if (!ctx || ctx.state !== 'running' || this.paused) return SILENT_FRAME;
     this.analyser.getByteFrequencyData(this.spec);
     const bassRaw = this.band(30, 150), midRaw = this.band(300, 2000), highRaw = this.band(4000, 14000);
     const levelRaw = (bassRaw + midRaw + highRaw) / 3;
@@ -202,14 +236,37 @@ export class Band {
     const sd = Math.sqrt(this.flux.reduce((a, b) => a + (b - mean) ** 2, 0) / this.flux.length);
     let beat = 0;
     if (fl > mean + 1.6 * sd && fl > 0.025 && ctx.currentTime - this.lastBeat > 0.24) { beat = Math.min(1, fl / (mean + 2.5 * sd + 1e-3)); this.lastBeat = ctx.currentTime; }
-    const f: AudioFrame = { bass: this.norm('bass', bassRaw), mid: this.norm('mid', midRaw), high: this.norm('high', highRaw), beat, level: this.norm('level', levelRaw) };
+    // snares: a burst in the upper mids; hats: ticks in the top end
+    const snare = this.hit('snare', this.band(1500, 5000), ctx.currentTime, 0.18), hat = this.hit('hat', this.band(8000, 15000), ctx.currentTime, 0.09);
+    const f: AudioFrame = { bass: this.norm('bass', bassRaw), mid: this.norm('mid', midRaw), high: this.norm('high', highRaw), beat, level: this.norm('level', levelRaw),
+      kick: beat, snare, hat, bright: Math.min(1, highRaw / Math.max(0.02, levelRaw) * 0.6) };
     // the analyser hears samples before the speakers do: hold each frame back by the output latency
     const t = ctx.currentTime; this.hist.push({ t, f });
     const delay = ((ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0) + (ctx.baseLatency ?? 0);
     let carry = 0;
     while (this.hist.length > 1 && this.hist[1].t <= t - delay) carry = Math.max(carry, this.hist.shift()!.f.beat);
-    const out = this.hist[0]; if (out.f.beat || carry) { const f2 = { ...out.f, beat: Math.max(out.f.beat, carry) }; out.f = { ...out.f, beat: 0 }; return f2; }
-    return out.f;
+    const out = this.hist[0]; let res = out.f;
+    if (out.f.beat || carry) { res = { ...out.f, beat: Math.max(out.f.beat, carry) }; out.f = { ...out.f, beat: 0, kick: 0, snare: 0, hat: 0 }; }
+    return this.withGrid(res);
+  }
+
+  /** Lay the saved analysis over the live frame: exact beats from the grid, the section, the mood, drops. */
+  private withGrid(f: AudioFrame): AudioFrame {
+    const d = this.decks[this.on], meta = d.id != null ? this.info?.(d.id) : undefined, a = meta?.analysis, t = this.heard();
+    if (!a || t == null) { this.lastPos = -1; return { ...f, mood: meta?.mood ?? null }; }
+    let beat = 0, downbeat = 0;
+    if (this.lastPos >= 0 && t > this.lastPos && t - this.lastPos < 0.25) {
+      // a grid beat crossed since the last frame: that's the beat, exactly on time
+      const step = 60 / a.bpm, first = a.beats[0];
+      const k0 = Math.floor((this.lastPos - first) / step), k1 = Math.floor((t - first) / step);
+      if (k1 > k0 && t >= first) { const e = a.energy[Math.min(a.energy.length - 1, Math.floor(t))] ?? 0.5; beat = 0.45 + 0.55 * e; downbeat = k1 % 4 === 0 ? 1 : 0; }
+    }
+    this.lastPos = t;
+    const si = Math.floor(t), sec = a.sections.find((x) => si >= x.start && si < x.end) ?? a.sections[a.sections.length - 1];
+    const drop = sec && sec.kind === 'drop' && this.lastSection !== sec.kind + sec.start ? 1 : 0;
+    if (sec) this.lastSection = sec.kind + sec.start;
+    const mood = meta?.mood ?? a.moods[Math.min(a.moods.length - 1, Math.floor(t / 4))] ?? a.mood;
+    return { ...f, beat: Math.max(beat, f.beat * 0.4), kick: Math.max(f.kick ?? 0, beat * 0.8), downbeat, drop, section: sec?.kind, sectionEnergy: sec?.energy, mood, bpm: a.bpm };
   }
 
   dispose() { clearInterval(this.watch); this.decks.forEach((d) => { d.el.pause(); d.id = null; }); this.prune(); void this.ctx?.close(); }

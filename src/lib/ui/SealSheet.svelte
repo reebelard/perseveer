@@ -4,6 +4,7 @@
   import AddTask from './AddTask.svelte';
   import TaskBand from './TaskBand.svelte';
   import HoldRing from './HoldRing.svelte';
+  import { sounds } from '../audio/sounds.svelte';
   let { onclose }: { onclose: () => void } = $props();
   const k = $derived(addDays(app.today, 1));
 </script>
@@ -16,7 +17,7 @@
   </div>
   <div class="foot">
     {#if !app.tomorrowSealed && app.tomorrow.some((t) => t.kind === 'must')}
-      <HoldRing label="Hold to seal tomorrow" done="Sealed" onhold={() => app.sealTomorrow()} />
+      <HoldRing label="Hold to seal tomorrow" done="Sealed" onhold={() => { app.sealTomorrow(); sounds.play('seal'); }} />
     {/if}
     <button class="close" onclick={onclose}>{app.tomorrowSealed ? 'Close' : 'Not now'}</button>
   </div>

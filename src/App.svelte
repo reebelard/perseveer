@@ -9,6 +9,7 @@
   import { dailyBackup, autoBackups, restoreAuto, restoreFromFile } from './lib/backup';
   import PerfOverlay from './lib/ui/PerfOverlay.svelte';
   import { library } from './lib/audio/library.svelte';
+  import { sounds } from './lib/audio/sounds.svelte';
   import { wall } from './lib/wall/wall.svelte';
   import { getSetting, setSetting } from './lib/db';
   import { prettyDay, isEvening } from './lib/time';
@@ -72,11 +73,25 @@
   function after(wonNow: boolean) {
     pushDay();
     if (!wonNow) return;
+    const milestone = [7, 30, 100, 365].includes(app.streak + 1);
+    onBeat(() => sounds.play(milestone ? 'milestone' : 'allDone'));
     verdict = true; setTimeout(() => (verdict = false), 2600);
     // the end of a won day is a moment for one picture from the wall (at most once a day)
     wall.moment().then((m) => { if (!m) return; moment = m.url; setTimeout(() => { moment = null; setTimeout(() => URL.revokeObjectURL(m.url), 1200); }, 4200); });
   }
-  function toggle(t: (typeof app.tasks)[number]) { const won = app.toggle(t); if (t.done) world?.react(); after(won); }
+  /**
+   * Completions land on the music: the reaction and its sound wait for the next half beat when it's close
+   * (at most 140 ms, so the tap still feels instant). The tick itself shows at once. No music: no wait.
+   */
+  function onBeat(fn: () => void) {
+    const ms = library.playing ? band.nextBeatIn(true) : null;
+    if (ms != null && ms <= 140) setTimeout(fn, ms); else fn();
+  }
+  function toggle(t: (typeof app.tasks)[number]) {
+    const won = app.toggle(t);
+    if (t.done) onBeat(() => { world?.react(); if (!won) sounds.play('taskDone'); }); else sounds.play('taskUndo');
+    after(won);
+  }
   async function onSong(f: File) {
     const id = await library.add([f]); if (id == null) return;
     if (library.current == null) { await library.cue(id); band.setSpeed(app.speed); band.setMuted(app.muted); await library.start(); }
@@ -108,7 +123,14 @@
   });
   $effect(() => { if (reselect && world) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
   $effect(() => { world?.pause(wallOpen); });
-  $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); });
+  /* interface sounds for the moments that aren't a single button */
+  let lastSheet: string | null = null, lastTab = 'day', lastWall = false;
+  $effect(() => { const sh = sheet; if (sh !== lastSheet) { sounds.play(sh ? 'open' : 'close'); lastSheet = sh; } });
+  $effect(() => { const t = tab; if (t !== lastTab) { sounds.play('transition'); lastTab = t; } });
+  $effect(() => { const w = wallOpen; if (w !== lastWall) { sounds.play('transition'); lastWall = w; } });
+  $effect(() => { if (app.pendingMiss) sounds.play('notify'); });
+  $effect(() => { if (intro === 'on') setTimeout(() => sounds.play('welcome'), 380); });
+  $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); renderPrefs.shake = app.shake; });
   /* quality: the user's pick, or the device's own (battery when it runs low); a change rebuilds the scene */
   let lowBattery = $state(false), presetKey = $state('');
   $effect(() => {
@@ -127,6 +149,23 @@
 
   onMount(() => {
     void persistStorage();
+    void sounds.load();
+    // every button gets its tap, every hover a whisper (mouse only); specific moments play their own sound
+    const QUIET = '[data-sound="none"], .band, [role=tab], .tracks .name, .card';
+    const press = (e: PointerEvent) => {
+      const el = (e.target as HTMLElement).closest('button, [role=radio], label.btn, label.file, input[type=checkbox], select'); if (!el || el.closest(QUIET)) return;
+      if (el.matches('[role=radio]')) sounds.play('toggleOn');
+      else if (el.matches('input[type=checkbox]')) sounds.play((el as HTMLInputElement).checked ? 'toggleOff' : 'toggleOn');
+      else if (/remove|delete/i.test(el.getAttribute('aria-label') ?? el.textContent ?? '')) sounds.play('delete');
+      else sounds.play('tap');
+    };
+    let hovered: Element | null = null;
+    const over = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      const el = (e.target as HTMLElement).closest('button, [role=tab], .card, .cell, .tracks li, .meal .item'); if (el === hovered) return; hovered = el;
+      if (el && !(el as HTMLButtonElement).disabled) sounds.play('hover');
+    };
+    addEventListener('pointerdown', press, true); addEventListener('pointerover', over, true);
     type Battery = EventTarget & { level: number; charging: boolean };
     (navigator as Navigator & { getBattery?: () => Promise<Battery> }).getBattery?.().then((b) => { const f = () => (lowBattery = b.level < 0.2 && !b.charging); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
     app.load().then(async () => {
@@ -162,7 +201,7 @@
         });
       }).catch(() => {});
     }
-    return () => { removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
+    return () => { removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
   });
 </script>
 
@@ -235,7 +274,7 @@
                 </button>
               {/if}
               {#each app.extras as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
-              <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); pushDay(); }} />
+              <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} />
             </div>
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} />
