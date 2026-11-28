@@ -4,6 +4,7 @@
  */
 import { db, getSetting, setSetting, type Picture } from '../db';
 import { dayKey } from '../time';
+import { mirrorPicture, unmirrorPicture } from '../backup';
 
 export interface Pic { id: number; name: string; w: number; h: number; order: number; pinned: boolean; thumb: string; }
 
@@ -35,12 +36,12 @@ class Wall {
     let order = this.pics.length ? Math.max(...this.pics.map((p) => p.order)) + 1 : 0;
     for (const f of imgs) {
       const r = await resize(f);
-      if (r.thumb && r.full) await db.pictures.add({ name: f.name, thumb: r.thumb, full: r.full, w: r.w!, h: r.h!, addedAt: Date.now(), order: order++, pinned: false });
+      if (r.thumb && r.full) { const id = await db.pictures.add({ name: f.name, thumb: r.thumb, full: r.full, w: r.w!, h: r.h!, addedAt: Date.now(), order: order++, pinned: false }); void mirrorPicture(id, r.thumb, r.full); }
       this.importing--;
       await this.load();
     }
   }
-  async remove(id: number) { await db.pictures.delete(id); await this.load(); }
+  async remove(id: number) { await db.pictures.delete(id); void unmirrorPicture(id); await this.load(); }
   async pin(id: number, v: boolean) { await db.pictures.update(id, { pinned: v }); const p = this.pics.find((x) => x.id === id); if (p) p.pinned = v; }
   async reorder(ids: number[]) {
     this.pics = ids.map((id, k) => ({ ...this.pics.find((p) => p.id === id)!, order: k }));

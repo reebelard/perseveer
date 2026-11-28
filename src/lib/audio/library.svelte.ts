@@ -5,6 +5,7 @@
  */
 import { db, getSetting, setSetting, type Song } from '../db';
 import { Band, DEFAULT_FADES, type Fades } from './band';
+import { mirrorSong, unmirrorSong, healSong } from '../backup';
 
 export type PlayMode = 'one' | 'order' | 'shuffle';
 export interface Track { id: number; name: string; duration: number; order: number }
@@ -47,6 +48,13 @@ class Library {
     this.fades = { ...DEFAULT_FADES, ...(await getSetting<Partial<Fades>>('fades', {})) };
     this.band.fades = { ...this.fades };
     await this.refresh();
+    // a song whose stored audio can no longer be read comes back from its mirrored file (Windows app)
+    for (const t of this.tracks) {
+      const s = await db.songs.get(t.id);
+      let ok = !!s?.blob?.size;
+      if (ok) { try { await s!.blob.slice(0, 16).arrayBuffer(); } catch { ok = false; } }
+      if (!ok) await healSong(t.id);
+    }
     // fill in lengths for songs added before the library existed
     for (const t of this.tracks) if (!t.duration) { const s = await db.songs.get(t.id); if (s) { const d = await duration(s.blob); await db.songs.update(t.id, { duration: d }); t.duration = d; } }
   }
@@ -61,19 +69,24 @@ class Library {
     return this.tracks.length ? [...this.tracks].sort((a, b) => b.id - a.id)[0].id : null;
   }
 
+  /** New songs appear at once; their length is measured right after, in the background. */
   async add(files: File[]) {
     let order = this.tracks.length ? Math.max(...this.tracks.map((t) => t.order)) + 1 : 0;
-    let last: number | null = null;
+    let last: number | null = null; const added: [number, File][] = [];
     for (const f of files) {
       if (!f.type.startsWith('audio/') && !/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(f.name)) continue;
-      const song: Song = { name: f.name.replace(/\.[^.]+$/, ''), blob: f, addedAt: Date.now(), order: order++, duration: await duration(f) };
-      last = await db.songs.add(song);
+      const song: Song = { name: f.name.replace(/\.[^.]+$/, ''), blob: f, addedAt: Date.now(), order: order++, duration: 0 };
+      last = await db.songs.add(song); added.push([last, f]);
+      void mirrorSong(last, f);
     }
     await this.refresh();
+    void (async () => { for (const [id, f] of added) { const d = await duration(f); await db.songs.update(id, { duration: d }); const t = this.tracks.find((x) => x.id === id); if (t) t.duration = d; this.onadded?.(id, f); } })();
     return last;
   }
+  /** Called for each new song once it's stored (the music analysis hooks in here). */
+  onadded: ((id: number, blob: Blob) => void) | null = null;
   async remove(id: number) {
-    await db.songs.delete(id);
+    await db.songs.delete(id); void unmirrorSong(id);
     if (this.opener === id) await this.setOpener(null);
     this.history = this.history.filter((h) => h !== id); this.bag = this.bag.filter((h) => h !== id);
     await this.refresh();

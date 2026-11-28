@@ -36,6 +36,8 @@ class App {
   wonToday = $state(false);
   name = $state('');
   motionBlur = $state<boolean | null>(null); // null: the device default
+  quality = $state<'auto' | 'ultra' | 'high' | 'balanced' | 'battery'>('auto');
+  perfOverlay = $state(false);
   best = $state(0);
   speed = $state(1);
   muted = $state(false);
@@ -72,6 +74,8 @@ class App {
     this.dayNumber = Math.round((Date.parse(this.today) - Date.parse(started)) / 864e5) + 1;
     this.name = await getSetting('name', '');
     this.motionBlur = await getSetting<boolean | null>('motionBlur', null);
+    this.quality = await getSetting('quality', 'auto');
+    this.perfOverlay = await getSetting('perfOverlay', false);
     await this.refresh();
     const d = await db.days.get(this.today);
     this.revealPending = !!(d?.sealedAt && !d.revealedAt);
@@ -287,6 +291,8 @@ class App {
   async finishOnboarding() { this.onboarded = true; await setSetting('onboarded', true); }
   async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
   async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
+  async setQuality(v: typeof this.quality) { this.quality = v; await setSetting('quality', v); }
+  async setPerfOverlay(v: boolean) { this.perfOverlay = v; await setSetting('perfOverlay', v); }
   async setSpeed(s: number) { this.speed = s; await setSetting('speed', s); }
   async setMuted(m: boolean) { this.muted = m; await setSetting('muted', m); }
 }

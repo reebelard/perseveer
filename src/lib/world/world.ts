@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { loadCharacter, type Character, type CharacterId } from './characters';
-import { createPipeline, renderPrefs } from './render';
+import { createPipeline, renderPrefs, PRESETS } from './render';
 import type { AudioFrame } from '../audio/band';
 import { perfMode } from '../perf';
 
@@ -49,7 +49,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     fragmentShader: 'uniform vec3 top;uniform vec3 hor;varying vec3 p;void main(){float t=clamp(p.y*2.2+.05,0.,1.);gl_FragColor=vec4(mix(hor,top,pow(t,.7)),1.);}'
   })));
   const hemi = new THREE.HemisphereLight(L(0x4a3a36), L(0x080606), 0.18); scene.add(hemi);
-  const key = new THREE.SpotLight(L(0xff7a3a), 0, 34, 0.38, 0.55, 1); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0006; scene.add(key);
+  const key = new THREE.SpotLight(L(0xff7a3a), 0, 34, 0.38, 0.55, 1); key.castShadow = true; key.shadow.mapSize.set(PRESETS[renderPrefs.preset].shadow, PRESETS[renderPrefs.preset].shadow); key.shadow.bias = -0.0006; scene.add(key);
   const fill = new THREE.DirectionalLight(L(0x6a7a96), 0); fill.position.set(6, 3, 6); scene.add(fill);
   const rim = new THREE.SpotLight(opts.character === 'phoenix' ? L(0xf3e6cf) : idCol.clone().lerp(L(0xf3e6cf), 0.35), 0, 18, 0.45, 0.5, 1); rim.position.set(1.4, 4.2, -3.6); scene.add(rim);
   const keyTarget = new THREE.Object3D(); keyTarget.position.set(0, 1.6, 0); scene.add(keyTarget); key.target = keyTarget; rim.target = keyTarget;
@@ -86,8 +86,9 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); return m;
   }
-  const embers = pointsLayer(900, 0xff7a33, true, '22.', 'q.y=mod(q.y+t*aux.x,7.);q.x+=sin(t*.7+aux.y+q.y)*.35;q.z+=cos(t*.5+aux.y)*.2;');
-  const ash = pointsLayer(500, 0x8a8078, false, '16.', 'q.y=7.-mod(7.-q.y+t*aux.x*.25,7.);q.x+=sin(t*.3+aux.y)*.8;');
+  const PF = PRESETS[renderPrefs.preset].particles;
+  const embers = pointsLayer(Math.round(900 * PF), 0xff7a33, true, '22.', 'q.y=mod(q.y+t*aux.x,7.);q.x+=sin(t*.7+aux.y+q.y)*.35;q.z+=cos(t*.5+aux.y)*.2;');
+  const ash = pointsLayer(Math.round(500 * PF), 0x8a8078, false, '16.', 'q.y=7.-mod(7.-q.y+t*aux.x*.25,7.);q.x+=sin(t*.3+aux.y)*.8;');
   const shaftMat = new THREE.ShaderMaterial({
     uniforms: { o: { value: 0 }, col: { value: L(0xffb27a) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -201,6 +202,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const env = (cur: number, target: number, dt: number, up: number, down: number) => cur + (target - cur) * Math.min(1, dt / (target > cur ? up : down));
 
   function frame(now: number) {
+    if (!pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
     for (const k of KEYS) V[k] += (T[k] - V[k]) * Math.min(1, dt * (reduce ? 20 : RATE[k]));
     // music, scaled by how much of the day is done

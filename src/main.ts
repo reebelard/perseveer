@@ -1,6 +1,6 @@
 import './app.css';
 import { mount } from 'svelte';
-import App from './App.svelte';
+import App from './Root.svelte';
 import { perfMode, table } from './lib/perf';
 
 if (perfMode) void (async () => {

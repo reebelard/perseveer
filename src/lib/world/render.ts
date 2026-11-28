@@ -25,8 +25,21 @@ import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 
 export const isPhone = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820;
 
+export type Preset = 'ultra' | 'high' | 'balanced' | 'battery';
+/** What each quality preset allows. The governor then moves resolution within it to hold the frame rate. */
+export const PRESETS: Record<Preset, { dpr: number; msaa: number; shadow: number; particles: number; fps: number; label: string }> = {
+  ultra: { dpr: 2, msaa: 4, shadow: 2048, particles: 1, fps: 0, label: 'Ultra' },
+  high: { dpr: 1.5, msaa: 4, shadow: 1024, particles: 1, fps: 0, label: 'High' },
+  balanced: { dpr: 1.25, msaa: 2, shadow: 1024, particles: 0.7, fps: 0, label: 'Balanced' },
+  battery: { dpr: 1, msaa: 0, shadow: 512, particles: 0.5, fps: 30, label: 'Battery' }
+};
+/** The device's own pick: a phone starts balanced, a laptop high (ultra on dense, large screens). */
+export function autoPreset(): Preset {
+  if (isPhone()) return 'balanced';
+  return devicePixelRatio >= 1.5 && screen.width * devicePixelRatio >= 2500 ? 'ultra' : 'high';
+}
 /** Settings shared by every scene; the app sets them from the user's settings. */
-export const renderPrefs = { motionBlur: !isPhone(), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches };
+export const renderPrefs = { motionBlur: !isPhone(), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, preset: autoPreset() as Preset };
 
 class MSAARenderPass extends Pass {
   rt: THREE.WebGLRenderTarget; quad = new FullScreenQuad(new THREE.ShaderMaterial(CopyShader));
@@ -54,23 +67,31 @@ const BlurShader = {
     float l=length(v);if(l>.035)v*=.035/l;vec4 c=vec4(0.);for(int i=0;i<8;i++){c+=texture2D(tDiffuse,vUv+v*(float(i)/7.-.5));}gl_FragColor=c/8.;}`
 };
 
+/** Rolling frame stats for the performance overlay (shared by whichever scene is drawing). */
+export const frameStats = {
+  times: [] as number[], last: 0,
+  push(now: number) { if (this.last) { this.times.push(now - this.last); if (this.times.length > 120) this.times.shift(); } this.last = now; },
+  read() { const t = [...this.times].sort((a, b) => a - b); if (!t.length) return null; const avg = this.times.reduce((a, b) => a + b, 0) / this.times.length; return { fps: 1000 / avg, avg, p95: t[Math.floor(t.length * 0.95)], worst: t[t.length - 1] }; }
+};
+
 export interface PipelineOptions { bloom: [number, number, number]; extra?: Pass[] }
 
 export function createPipeline(R: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, opts: PipelineOptions) {
   const gl2 = R.capabilities.isWebGL2;
+  const P = PRESETS[renderPrefs.preset];
   const aniso = Math.min(8, R.capabilities.getMaxAnisotropy());
   const prepped = new WeakSet<THREE.Texture>();
   const composer = new EffectComposer(R);
-  const base = new MSAARenderPass(scene, cam, gl2 ? 4 : 0);
+  const base = new MSAARenderPass(scene, cam, gl2 ? P.msaa : 0);
   composer.addPass(base);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), ...opts.bloom); composer.addPass(bloom);
   opts.extra?.forEach((p) => composer.addPass(p));
   const blur = new ShaderPass(BlurShader); blur.enabled = false; composer.addPass(blur);
   composer.addPass(new ShaderPass(GammaCorrectionShader));
-  const fxaa = gl2 ? null : new ShaderPass(FXAAShader); if (fxaa) composer.addPass(fxaa);
+  const fxaa = gl2 && P.msaa ? null : new ShaderPass(FXAAShader); if (fxaa) composer.addPass(fxaa);
 
   /* resolution tiers, highest first; the governor moves between them */
-  const top = Math.min(devicePixelRatio || 1, 2);
+  const top = Math.min(devicePixelRatio || 1, P.dpr);
   const tiers = [top, 1.5, 1.25, 1, 0.85].filter((t, i, a) => t <= top && a.indexOf(t) === i);
   let tier = isPhone() ? Math.max(0, tiers.findIndex((t) => t <= 1.5)) : 0;
   let w = 1, h = 1;
@@ -98,6 +119,9 @@ export function createPipeline(R: THREE.WebGLRenderer, scene: THREE.Scene, cam: 
       tier--; apply(); holdUntil = now + 4000;
     }
   }
+
+  let lastDraw = 0;
+  const stats = frameStats;
 
   /* motion blur bookkeeping */
   const vp = new THREE.Matrix4(), prevVP = new THREE.Matrix4(), _v = new THREE.Vector3(), _p = new THREE.Vector3();
@@ -135,7 +159,10 @@ export function createPipeline(R: THREE.WebGLRenderer, scene: THREE.Scene, cam: 
       });
       R.compile(scene, cam);
     },
-    render(now: number, focus: THREE.Vector3) { govern(now); updateBlur(focus); composer.render(); },
+    /** false when this frame should be skipped (the battery preset holds 30 fps) */
+    shouldRender(now: number) { if (!P.fps) return true; if (now - lastDraw < 1000 / P.fps - 4) return false; lastDraw = now; return true; },
+    render(now: number, focus: THREE.Vector3) { govern(now); updateBlur(focus); composer.render(); stats.push(now); },
+    preset: P,
     dispose() { base.dispose(); composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); }
   };
 }

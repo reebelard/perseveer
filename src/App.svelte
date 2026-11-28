@@ -4,7 +4,10 @@
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
   import type { CharacterId } from './lib/world/characters';
-  import { renderPrefs, isPhone } from './lib/world/render';
+  import { renderPrefs, isPhone, autoPreset, type Preset } from './lib/world/render';
+  import { persistStorage, isTauri } from './lib/platform';
+  import { dailyBackup, autoBackups, restoreAuto, restoreFromFile } from './lib/backup';
+  import PerfOverlay from './lib/ui/PerfOverlay.svelte';
   import { library } from './lib/audio/library.svelte';
   import { wall } from './lib/wall/wall.svelte';
   import { getSetting, setSetting } from './lib/db';
@@ -91,8 +94,9 @@
   /* the world follows the chosen character; it is built after the select so only one 3D scene runs at a time */
   $effect(() => {
     if (!app.ready || !app.chosen || reselect || !host) return;
-    if (worldOf === app.identity && world) return;
-    world?.dispose(); worldReady = false; worldOf = app.identity;
+    const key = app.identity + '|' + presetKey;
+    if (worldOf === key && world) return;
+    world?.dispose(); worldReady = false; worldOf = key;
     const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
     world = w;
     w.frame(1.1);
@@ -105,20 +109,36 @@
   $effect(() => { if (reselect && world) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
   $effect(() => { world?.pause(wallOpen); });
   $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); });
+  /* quality: the user's pick, or the device's own (battery when it runs low); a change rebuilds the scene */
+  let lowBattery = $state(false), presetKey = $state('');
+  $effect(() => {
+    const p: Preset = app.quality === 'auto' ? (lowBattery ? 'battery' : autoPreset()) : app.quality;
+    renderPrefs.preset = p; presetKey = p;
+  });
 
   if (perfMode) (window as unknown as Record<string, unknown>).__auraApp = {
     intro: () => { introShort = false; needsTap = false; intro = 'on'; },
     wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'days') => (tab = t), song: onSong
   };
 
+  /* a wiped database on Windows: offer the latest automatic backup before starting over */
+  let restoreOffer = $state<string | null>(null), restoring = $state(false);
+  async function acceptRestore() { if (!restoreOffer) return; restoring = true; await restoreAuto(restoreOffer); location.reload(); }
+
   onMount(() => {
+    void persistStorage();
+    type Battery = EventTarget & { level: number; charging: boolean };
+    (navigator as Navigator & { getBattery?: () => Promise<Battery> }).getBattery?.().then((b) => { const f = () => (lowBattery = b.level < 0.2 && !b.charging); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
     app.load().then(async () => {
+      if (!app.onboarded && !app.chosen && isTauri() && !perfMode) { const b = await autoBackups(); if (b.length) restoreOffer = b[0]; }
       await library.load();
       band.setSpeed(app.speed); band.setMuted(app.muted);
       const id = library.openingTrack(); if (id != null) await library.cue(id);
       void wall.load();
       await startIntro();
       if (intro === 'done' && id != null && !perfMode) void library.start();
+      // once a day, in the background: mirror new songs and pictures, snapshot everything
+      if (app.onboarded) setTimeout(() => void dailyBackup().catch(() => {}), 6000);
     });
     // a tap anywhere starts the music if the platform held it back
     const unlock = () => { if (library.blocked && library.current != null) void library.start(); };
@@ -153,8 +173,19 @@
 <div class="root" style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
+  {:else if restoreOffer}
+    <section class="restore" in:fly={{ y: 14, duration: dur(800), easing: attack }}>
+      <div class="label">Welcome back</div>
+      <h1 class="display-1">Your Aura can come back.</h1>
+      <p>This device has a backup from {prettyDay(restoreOffer)}, with your songs and pictures.</p>
+      <div class="row"><button class="primary" onclick={acceptRestore} disabled={restoring}>{restoring ? 'Restoring…' : 'Restore it'}</button><button class="ghost" onclick={() => (restoreOffer = null)}>Start fresh</button></div>
+    </section>
   {:else if showSelect}
     <CharacterSelect start={app.identity} onchosen={chosen} />
+    {#if !app.onboarded}
+      <label class="havebackup">{restoring ? 'Restoring…' : 'Have a backup? Restore it'}<input type="file" accept=".aura,application/octet-stream"
+        onchange={async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; restoring = true; try { await restoreFromFile(f); location.reload(); } catch { restoring = false; } }} /></label>
+    {/if}
   {:else if intro === 'pending'}
     <span></span>
   {:else if !worldReady && intro !== 'on'}
@@ -229,12 +260,13 @@
     </section>
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
-    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} />{/if}
+    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} />{/if}
   {/if}
   <p class="verdict" class:on={verdict} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small></p>
 </div>
 
 {#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
+{#if app.perfOverlay}<PerfOverlay />{/if}
 {#if intro === 'on' || intro === 'opening'}
   <Intro name={app.name} label={introLabel} colour={app.colour} short={introShort} ready={worldReadyP} {needsTap} onopen={introOpen} ondone={() => (intro = 'done')} />
 {/if}
@@ -287,6 +319,12 @@
   .miss p { margin: 0 0 var(--space-2); }
   .miss .row { display: flex; gap: 6px; }
   .miss button { min-height: 38px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; cursor: pointer; }
+  .restore { position: fixed; left: max(6vw, 24px); top: 50%; transform: translateY(-50%); width: min(480px, 86vw); display: flex; flex-direction: column; gap: var(--space-4); }
+  .restore h1, .restore p { margin: 0; } .restore p { color: var(--text-secondary); } .restore .row { display: flex; gap: 8px; }
+  .havebackup { position: fixed; left: max(4vw, 24px); bottom: max(3vh, 16px); z-index: 4; font-size: 12px; color: var(--text-muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .havebackup input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .havebackup:hover { color: var(--text); }
+  .ghost { min-height: 46px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
   .reveal { position: fixed; left: max(6vw, 24px); top: 50%; transform: translateY(-50%); width: min(460px, 86vw); display: flex; flex-direction: column; gap: var(--space-4); }
   .reveal .display-1 { margin: 0; }
   .in { opacity: 0; transform: translateX(-12px); clip-path: inset(0 100% 0 0); transition: opacity 600ms var(--ease-attack), transform 700ms var(--ease-attack), clip-path 900ms var(--ease-release); }

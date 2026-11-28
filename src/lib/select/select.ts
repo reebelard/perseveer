@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { createPipeline } from '../world/render';
+import { createPipeline, renderPrefs, PRESETS } from '../world/render';
 import { loadCharacter, L, type Character, type CharacterId } from '../world/characters';
 
 export interface Station { id: CharacterId; colour: string; note: number; motion: [number, number, number] /* vy, drift, size */ }
@@ -39,7 +39,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
   type St = { def: Station; x: number; ch: Character | null; key: THREE.SpotLight; rim: THREE.SpotLight; fill: THREE.PointLight; ring: THREE.Mesh; pts: THREE.ShaderMaterial; k: number; r: number };
   const S: St[] = stations.map((def, i) => {
     const x = i * SP, col = L(def.colour);
-    const key = new THREE.SpotLight(L(0xffe6cc).lerp(col, 0.25), 0, 14, 0.36, 0.6, 1.4); key.position.set(x - 2.2, 4.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
+    const key = new THREE.SpotLight(L(0xffe6cc).lerp(col, 0.25), 0, 14, 0.36, 0.6, 1.4); key.position.set(x - 2.2, 4.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(PRESETS[renderPrefs.preset].shadow, PRESETS[renderPrefs.preset].shadow); key.shadow.bias = -0.0005;
     const rim = new THREE.SpotLight(col, 0, 12, 0.5, 0.5, 1.2); rim.position.set(x + 1.3, 3.8, -2.8);
     const tgt = new THREE.Object3D(); tgt.position.set(x, 1.2, 0); scene.add(tgt, key, rim); key.target = tgt; rim.target = tgt;
     const fill = new THREE.PointLight(col, 0, 6, 2); fill.position.set(x + 1.6, 0.6, 1.6); scene.add(fill);
@@ -110,6 +110,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
   function goTo(i: number) { const n = Math.max(0, Math.min(S.length - 1, i)); if (n === index || chosen >= 0) return; index = n; hold = 0; arrive.forEach((f) => f(n)); audio(); }
   const look = new THREE.Vector3();
   function frame(now: number) {
+    if (!pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
     intro = Math.min(1, intro + dt / 2.6);
     const tx = S[index].x, k = 46, c = 2 * Math.sqrt(k);
