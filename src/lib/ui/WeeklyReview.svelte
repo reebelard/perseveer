@@ -8,8 +8,10 @@
   import { fade, fly } from 'svelte/transition';
   import { app, type DayRecord } from '../state.svelte';
   import { attack, dur } from '../motion';
+  import { getSetting, setSetting } from '../db';
 
   let { week, onclose }: { week: string; onclose: () => void } = $props();
+  let first = $state(false);
   let r = $state<null | { days: DayRecord[]; won: number; best: DayRecord | null; from: number; to: number; kcal: number; p: number; fed: number; next: string }>(null);
 
   const label = (k: string) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }); };
@@ -34,6 +36,8 @@
       : t && fed.length >= 3 && kcal < fed.length / 2 ? 'Next week: calories within 10% of target on more days.'
       : !fed.length && t ? 'Next week: log what you eat, even roughly.'
       : 'Next week: the same again. It is working.';
+    // the first perfect week gets its own line, once
+    if (won === 7 && !(await getSetting('perfectWeek', false))) { first = true; await setSetting('perfectWeek', week); }
     r = { days, won, best, from, to, kcal, p, fed: fed.length, next };
   });
   const d = (i: number) => dur(500 + i * 650);
@@ -44,6 +48,7 @@
   {#if r}
     <div class="body">
       <p class="label" in:fly={{ y: 10, duration: dur(700), delay: dur(150), easing: attack }}>Your week · {range(week)}</p>
+      {#if first}<p class="first" in:fly={{ y: 10, duration: dur(800), delay: dur(300), easing: attack }}>Your first perfect week.</p>{/if}
       <h2 in:fly={{ y: 16, duration: dur(900), delay: d(0), easing: attack }}><span class="n">{r.won}</span> of {r.days.length} days won</h2>
       <div class="dots" in:fade={{ duration: dur(600), delay: d(0) }}>{#each r.days as x, i (x.date)}<i class={x.status} style:animation-delay={dur(700 + i * 90) + 'ms'}></i>{/each}</div>
       <dl>
@@ -65,6 +70,7 @@
   .review { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: flex-start; padding: 0 max(6vw, 24px); }
   .scrim { position: absolute; inset: 0; border: 0; cursor: default; background: linear-gradient(90deg, rgba(5,5,4,.94) 0 50%, rgba(5,5,4,.82)); }
   .body { position: relative; display: flex; flex-direction: column; gap: 18px; max-width: 520px; }
+  .first { margin: 0; font: 500 20px var(--display); color: var(--won-text); letter-spacing: .02em; }
   h2 { margin: 0; font: 600 clamp(34px, 4.6vw, 52px)/1 var(--display); color: var(--text); }
   h2 .n { font-size: 1.6em; color: var(--text-bright); }
   .dots { display: flex; gap: 6px; }

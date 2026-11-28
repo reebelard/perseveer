@@ -224,7 +224,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   addEventListener('pointermove', onMove); addEventListener('pointerdown', onMove); addEventListener('deviceorientation', onTilt);
   const V = { ...T };
   const KEYS = Object.keys(T) as K[];
-  let paused = false;
+  let paused = false, snapWant: ((b: Blob | null) => void) | null = null;
   let phase: Phase = 'dark', time = 0, emberClock = 0, ashClock = 0, last = performance.now(), raf = 0, frameX = 0;
   let bass = 0, mid = 0, high = 0, lvl = 0, lift = 0, breathe = 0;
   /* the music's mood, eased so it changes gracefully (a song shifting, or the next song starting) */
@@ -357,7 +357,9 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
     cam.position.copy(camA); cam.lookAt(lookA); if (cw && cineRoll) cam.rotateZ(cineRoll * cw * Math.PI / 180);
-    pipe.render(now, lookA); if (!opts.manual) raf = requestAnimationFrame(frame);
+    pipe.render(now, lookA);
+    if (snapWant) { const f = snapWant; snapWant = null; canvas.toBlob((b) => f(b), 'image/jpeg', 0.92); } // read in the same task as the render
+    if (!opts.manual) raf = requestAnimationFrame(frame);
   }
   if (!opts.manual) raf = requestAnimationFrame(frame);
   if (perfMode || location.search.includes('debug')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam, heroC };
@@ -403,6 +405,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     /** A tap: the camera glides home in 0.6 s and the day is back. */
     skipCinematic() { if (cine && cine.skip < 0) cine.skip = 0; },
     get playing() { return cine != null; },
+    /** The next rendered frame as an image (for the share card). */
+    snapshot(): Promise<Blob | null> { return new Promise((r) => { snapWant = r; if (paused) frame(performance.now()); }); },
     /** Recording only: advance one frame by hand. */
     step(now: number) { frame(now); },
     /** Stop drawing while something covers the whole screen (the wall), so the GPU rests. */

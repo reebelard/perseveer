@@ -91,6 +91,14 @@
     const t = app.targets, fed = last30.filter((d) => d.kcal > 0); if (!t || !fed.length) return null;
     return { k: fed.filter((d) => Math.abs(d.kcal - t.kcal) <= t.kcal * 0.1).length, p: fed.filter((d) => d.p >= t.p * 0.9).length, n: fed.length };
   });
+  /* where this pace leads: the last four weeks' rate, carried forward. A projection, labelled as one. */
+  const pace = $derived.by(() => {
+    const done = (data?.days ?? []).filter((d) => d.status !== 'today'), recent = done.slice(-28);
+    if (recent.length < 7) return null;
+    const rate = recent.filter((d) => d.status === 'won').length / recent.length, total = done.filter((d) => d.status === 'won').length;
+    const fed = recent.filter((d) => d.kcal > 0), t = app.targets, pRate = t && fed.length ? fed.filter((d) => d.p >= t.p * 0.9).length / fed.length : null;
+    return { rate, days: recent.length, rows: [30, 90, 365].map((n) => ({ n, won: Math.round(rate * n), total: total + Math.round(rate * n), p: pRate == null ? null : Math.round(pRate * n) })) };
+  });
   const pctOf = (v: number, t?: number) => (t ? Math.min(100, (v / t) * 100) : 0);
 </script>
 
@@ -231,6 +239,18 @@
         </div>
       </section>
     {/if}
+
+    {#if pace}
+      <section class="block">
+        <h4>Where this pace leads</h4>
+        <p class="proj">A projection, not a promise: your last {pace.days} days ({Math.round(pace.rate * 100)}% won) carried forward.</p>
+        <div class="future">
+          {#each pace.rows as r (r.n)}
+            <div><span class="fn">{r.n} days</span><strong>+{r.won}</strong><small>won · {r.total} in all</small>{#if r.p != null}<small><b class="cp">{r.p}</b> days at protein target</small>{/if}</div>
+          {/each}
+        </div>
+      </section>
+    {/if}
   {/if}
 </div>
 
@@ -344,6 +364,12 @@
   .rule { stroke: var(--line); stroke-dasharray: 2 2; stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; }
   .ln { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
   .ln.id { stroke: var(--id); } .ln.k { stroke: var(--m-kcal); } .ln.p { stroke: var(--m-p); }
+  .proj { margin: 0; font-size: 12px; color: var(--text-muted); }
+  .future { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .future div { display: flex; flex-direction: column; gap: 2px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--radius-sm); }
+  .future .fn { font-size: 11px; color: var(--text-muted); letter-spacing: .05em; text-transform: uppercase; }
+  .future strong { font: 600 26px/1 var(--display); color: var(--text); }
+  .future small { font-size: 11px; color: var(--text-secondary); }
   .off p { margin: 0; font-size: 12px; color: var(--text-muted); }
   @media (hover: hover) {
     .cell:not(.off), .mini, .nav { transition: transform var(--hover-t) var(--ease-attack), border-color var(--hover-t) var(--ease-attack); }

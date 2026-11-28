@@ -8,6 +8,8 @@
   import { reduced } from './lib/motion';
   import { check as checkReminders, notify } from './lib/reminders';
   import WeeklyReview from './lib/ui/WeeklyReview.svelte';
+  import { makeCard } from './lib/share';
+  import { saveAs } from './lib/platform';
   import { addDays as plusDays } from './lib/time';
   import FocusCard from './lib/ui/FocusCard.svelte';
   import { matchTask, type Intent } from './lib/commands';
@@ -78,7 +80,15 @@
   let worldIsReady: () => void = () => {};
   const worldReadyP = new Promise<void>((r) => { worldIsReady = r; setTimeout(r, 7000); /* never trap anyone behind the door */ });
   const partOfDay = () => { const h = new Date().getHours(); return h < 4 ? 'Late night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
-  const introLabel = $derived(`${partOfDay()} · Day ${app.dayNumber}${app.streak > 1 ? ` · ${app.streak} won in a row` : ''}${app.revealPending ? ' · your sealed day is waiting' : app.wonToday ? ' · today is won' : ''}`);
+  /* small, unannounced: a different line on a milestone morning or on the anniversary of the start */
+  let startedOn = $state<string | null>(null);
+  $effect(() => { if (app.ready) getSetting<string | null>('startedOn', null).then((v) => (startedOn = v)); });
+  const delight = $derived.by(() => {
+    if (startedOn && startedOn !== app.today && startedOn.slice(5) === app.today.slice(5)) { const y = +app.today.slice(0, 4) - +startedOn.slice(0, 4); return y === 1 ? 'A year ago today, you started.' : `${y} years ago today, you started.`; }
+    if (!app.wonToday && [7, 30, 100, 365].includes(app.streak)) return `${app.streak} won in a row. Today is the next one.`;
+    return null;
+  });
+  const introLabel = $derived(delight ?? `${partOfDay()} · Day ${app.dayNumber}${app.streak > 1 ? ` · ${app.streak} won in a row` : ''}${app.revealPending ? ' · your sealed day is waiting' : app.wonToday ? ' · today is won' : ''}`);
   async function startIntro() {
     if (perfMode || !app.onboarded || !app.chosen) { intro = 'done'; return; }
     introShort = (await getSetting<string | null>('introOn', null)) === app.today;
@@ -216,6 +226,14 @@
     else if (k === 'w' || k === 'W') wallOpen = true;
     else if (k === 'm' || k === 'M') sheet = 'music';
     else if (k === ']') void library.next(); else if (k === '[') void library.prev();
+  }
+  /** Save today's card (9:16) to this device. */
+  async function saveCard() {
+    const cur = library.tracks.find((t) => t.id === library.current);
+    const blob = await makeCard({ snapshot: (await world?.snapshot()) ?? null, colour: app.colour, day: app.dayNumber, won: app.wonToday, musts: [app.mustsDoneAll, app.mustsTotalAll], streak: app.streak,
+      kcal: app.targets ? [app.totals.kcal, app.targets.kcal] : undefined, protein: app.targets ? [app.totals.p, app.targets.p] : undefined,
+      song: library.playing ? cur?.name : null, mood: library.playing ? (cur?.mood ?? cur?.auto ?? null) : null, character: ident.name });
+    await saveAs(`aura-day-${app.dayNumber}.png`, blob); sealNudge = false;
   }
   function skipCine() { if (!cine) return; clearTimeout(cineTimer); world?.skipCinematic(); }
   /**
@@ -460,7 +478,7 @@
   {#if sealNudge && !cine && sheet !== 'seal'}
     <div class="nudge" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:fade={{ duration: dur(200) }}>
       <p>The day is won. Seal it and set tomorrow.</p>
-      <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={() => (sealNudge = false)}>Later</button></div>
+      <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
     </div>
   {/if}
   <p class="verdict" class:on={verdict} class:film={!!cine} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? (cine?.milestone && cine.count ? `${cine.count} days won` : cine?.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}`) : ''}</small></p>
