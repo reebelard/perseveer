@@ -10,7 +10,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GammaCorrectionShader } from 'three/examples/jsm/shaders/GammaCorrectionShader.js';
 
-export interface DayLight { musts: number; mustsTotal: number; extras: number; extrasTotal: number; won: boolean }
+/** fuel: 0..1, how close today's eating is to target; it warms the colour grade. */
+export interface DayLight { musts: number; mustsTotal: number; extras: number; extrasTotal: number; won: boolean; fuel?: number }
 export type Phase = 'dark' | 'day';
 type K = 'key' | 'fill' | 'rim' | 'atmo' | 'grade' | 'wings' | 'head' | 'flare' | 'push' | 'dolly';
 const RATE: Record<K, number> = { key: 1.6, fill: 1.1, rim: 2.2, atmo: 0.8, grade: 0.7, wings: 1.1, head: 1.4, flare: 2.6, push: 0.9, dolly: 0.55 };
@@ -260,7 +261,7 @@ export function createWorld(canvas: HTMLCanvasElement, base: string, level: () =
       T.atmo = d.extrasTotal ? d.extras / d.extrasTotal : 0;
       T.head = d.musts > 0 ? 0.5 : 0.2;
       const was = T.flare > 0.5;
-      T.wings = d.won ? 1 : 0; T.flare = d.won ? 1 : 0; T.push = d.won ? 1 : 0; T.grade = d.won ? 1 : T.atmo * 0.6;
+      T.wings = d.won ? 1 : 0; T.flare = d.won ? 1 : 0; T.push = d.won ? 1 : 0; T.grade = d.won ? 1 : Math.max(T.atmo * 0.6, (d.fuel ?? 0) * 0.5);
       if (d.won) { T.head = 1; if (!was) ringT = 0; }
     },
     dispose() { cancelAnimationFrame(raf); removeEventListener('resize', resize); R.dispose(); }

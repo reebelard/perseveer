@@ -8,17 +8,19 @@
   import AddTask from './lib/ui/AddTask.svelte';
   import Onboarding from './lib/ui/Onboarding.svelte';
   import SealSheet from './lib/ui/SealSheet.svelte';
+  import FoodPanel from './lib/ui/FoodPanel.svelte';
 
   let canvas: HTMLCanvasElement;
   let world: World | null = null;
   const band = new Band();
+  let tab = $state<'day' | 'food'>('day');
   let worldReady = $state(false), soundBlocked = $state(false), sealOpen = $state(false), verdict = $state(false), revealing = $state(false);
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
-  const left = $derived(app.musts.length - app.mustsDone);
+  const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
   const statement = $derived(
-    !app.musts.length ? 'Your day starts quiet. Add what has to happen.'
+    !app.mustsTotalAll ? 'Your day starts quiet. Add what has to happen.'
     : app.wonToday ? 'Won. Everything after this is extra.'
-    : app.mustsDone === 0 ? 'Your day starts in the dark.'
+    : app.mustsDoneAll === 0 ? 'Your day starts in the dark.'
     : left === 1 ? 'One left. The last light is yours to switch on.'
     : `${left} left to win it.`);
 
@@ -29,15 +31,16 @@
     pushDay(true);
   }
   function pushDay(instant = false) {
-    const m = app.musts.length ? app.mustsDone / app.musts.length : 0, e = app.extras.length ? app.extrasDone / app.extras.length : 0;
+    const m = app.mustsTotalAll ? app.mustsDoneAll / app.mustsTotalAll : 0, e = app.extras.length ? app.extrasDone / app.extras.length : 0;
+    const t = app.targets, fuel = t ? Math.min(1, (Math.min(1, app.totals.p / t.p) + Math.min(1, app.totals.kcal / t.kcal)) / 2) : 0;
     band.setProgress(m, e, app.wonToday, instant);
-    world?.setDay({ musts: app.mustsDone, mustsTotal: app.musts.length, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday });
+    world?.setDay({ musts: app.mustsDoneAll, mustsTotal: app.mustsTotalAll, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday, fuel });
   }
-  function toggle(t: (typeof app.tasks)[number]) {
-    const wonNow = app.toggle(t);
+  function after(wonNow: boolean) {
     pushDay();
     if (wonNow) { verdict = true; setTimeout(() => (verdict = false), 2600); }
   }
+  function toggle(t: (typeof app.tasks)[number]) { after(app.toggle(t)); }
   async function onSong(f: File) { await app.saveSong(f); await startSong(); }
   function finishOnboarding() { app.finishOnboarding(); world?.setPhase('day'); pushDay(); }
   async function reveal() {
@@ -80,7 +83,7 @@
     </section>
   {:else}
     <header class="head">
-      <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.musts.length ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
+      <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.mustsTotalAll ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
       <h1 class="title">{statement}</h1>
       <p class="ident"><i style:background={ident.colour}></i>{ident.name}{#if !ident.world} · world in progress{/if}</p>
     </header>
@@ -92,11 +95,24 @@
           <div class="row"><button onclick={() => app.decideMiss('kept')}>Keep it going</button><button onclick={() => app.decideMiss('reset')}>Start fresh</button></div>
         </div>
       {/if}
-      <div class="list">
-        {#each app.musts as t (t.id)}<TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => app.removeTask(t.id!)} />{/each}
-        {#each app.extras as t (t.id)}<TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => app.removeTask(t.id!)} />{/each}
-        <AddTask onadd={(title, kind) => app.addTask(app.today, title, kind).then(() => pushDay())} />
+      <div class="tabs" role="tablist" aria-label="Today">
+        <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
+        <button role="tab" aria-selected={tab === 'food'} onclick={() => (tab = 'food')}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
       </div>
+      {#if tab === 'day'}
+        <div class="list">
+          {#each app.musts as t (t.id)}<TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => app.removeTask(t.id!)} />{/each}
+          {#if app.foodCounts && app.targets}
+            <button class="foodband" aria-pressed={app.foodDone} onclick={() => (tab = 'food')}>
+              <span>Eat to target</span><small>{Math.round(app.totals.p)} / {app.targets.p} g protein · {Math.round(app.totals.kcal)} / {app.targets.kcal} kcal</small>
+            </button>
+          {/if}
+          {#each app.extras as t (t.id)}<TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => app.removeTask(t.id!)} />{/each}
+          <AddTask onadd={(title, kind) => app.addTask(app.today, title, kind).then(() => pushDay())} />
+        </div>
+      {:else}
+        <FoodPanel onlogged={after} />
+      {/if}
       <div class="tools">
         <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sealOpen = true)}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
         <label class="song">{app.songName ? '♪ ' + app.songName : '♪ Add your song'}<input type="file" accept="audio/*" onchange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) onSong(f); }} /></label>
@@ -111,7 +127,7 @@
     </section>
     {#if sealOpen}<SealSheet onclose={() => (sealOpen = false)} />{/if}
   {/if}
-  <p class="verdict" class:on={verdict} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDone} of ${app.musts.length} · day ${app.dayNumber}` : ''}</small></p>
+  <p class="verdict" class:on={verdict} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small></p>
 </div>
 
 <style>
@@ -125,8 +141,17 @@
   .label.won { color: var(--won-text); }
   .ident { margin: 0; display: flex; align-items: center; gap: 8px; color: var(--text-muted); font-size: 13px; }
   .ident i { width: 8px; height: 8px; border-radius: 50%; }
-  .day { position: fixed; right: max(3vw, 20px); top: 50%; transform: translateY(-50%); width: min(400px, 44vw); display: flex; flex-direction: column; gap: var(--space-4); }
+  .day { position: fixed; right: max(3vw, 20px); top: 50%; transform: translateY(-50%); width: min(420px, 44vw); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: 2px; }
   .list { display: flex; flex-direction: column; gap: var(--space-2); }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  .tabs button { min-height: 38px; padding: 0 var(--space-3); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-muted); cursor: pointer; font: 600 17px var(--display); margin-bottom: -1px; }
+  .tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--id); }
+  .tabs small { font: 400 12px var(--body); color: var(--text-muted); }
+  .foodband { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 46px; padding: 6px var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--text-secondary); text-align: left; cursor: pointer;
+    background: linear-gradient(100deg, var(--id) 0 48%, rgba(13,12,11,.62) 52% 100%) 100% 0 / 220% 100% no-repeat; transition: background-position 520ms var(--ease-attack), color 320ms; }
+  .foodband small { font-size: 12px; color: var(--text-muted); }
+  .foodband[aria-pressed='true'] { background-position: 0 0; color: var(--on-light); border-color: var(--id); }
+  .foodband[aria-pressed='true'] small { color: var(--on-light); }
   .tools { display: flex; flex-wrap: wrap; gap: 6px; }
   .tools button, .tools select, .song { min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; }
   .tools .glow { border-color: var(--id); color: var(--text); }

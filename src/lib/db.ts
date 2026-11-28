@@ -13,6 +13,11 @@ export interface Day {
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
 export interface Song { id?: number; name: string; blob: Blob; addedAt: number; }
 export interface Setting { key: string; value: unknown; }
+/** A food the user added themselves; values per 100 g, plus one serving's unit and weight. */
+export interface OwnFood { id?: number; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
+/** One logged portion. Macros are stored as eaten so history never changes if a food is edited later. */
+export interface Entry { id?: number; date: string; foodId: string; name: string; grams: number; kcal: number; p: number; c: number; f: number; at: number; }
+export interface Targets { kcal: number; p: number; c?: number; f?: number; }
 
 class PerseveerDB extends Dexie {
   tasks!: Table<Task, number>;
@@ -20,6 +25,8 @@ class PerseveerDB extends Dexie {
   goals!: Table<Goal, number>;
   songs!: Table<Song, number>;
   settings!: Table<Setting, string>;
+  foods!: Table<OwnFood, number>;
+  entries!: Table<Entry, number>;
   constructor() {
     super('perseveer');
     this.version(1).stores({
@@ -29,6 +36,7 @@ class PerseveerDB extends Dexie {
       songs: '++id, addedAt',
       settings: 'key'
     });
+    this.version(2).stores({ foods: '++id, n', entries: '++id, date, foodId, at' });
   }
 }
 export const db = new PerseveerDB();

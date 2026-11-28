@@ -8,4 +8,4 @@
 - Data is local-first. Song files and vault media never leave the device unencrypted.
 - Laptop (Windows, Tauri) first; keep everything Android-ready (no desktop-only APIs in `src/` without a fallback).
 - three.js is pinned to 0.128.0 so the world matches the prototypes; upgrading means re-tuning lights (r155+ uses physical light units).
-- Before pushing: `npm run check` and `npm run build` must pass.
+- Before pushing: `npm run check`, `npm test` and `npm run build` must pass.

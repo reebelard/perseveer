@@ -22,6 +22,11 @@ Every push to `main` runs the checks and builds the Windows installer on GitHub 
 - The phoenix world, lit live by your day: key, fill, rim; extras add atmosphere; a won day is the ascension.
 - Night ritual: set tomorrow and hold to seal it. Morning reveal of a sealed day.
 - Streaks you control: a missed day asks whether to keep the streak or start fresh.
+- Food: type it how you say it ("2 chapathi", "moong dal 200g", "dahi"); Enter logs the top match. Protein, calories, carbs and fat against your targets; recent foods are one tap; add your own foods (whey, milk, paneer). Hitting your targets can count as a must.
+
+## Food data
+
+`src/lib/food/indb.json` is built by `tools/build-foods.py` from the Indian Nutrient Databank (Vijayakumar, Dubasi, Awasthi & Jaacks, *Curr Dev Nutr* 2024; github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-), plus the UK CoFID and USDA ingredient tables shipped with it. Rows whose macros disagree with their energy are dropped and unrealistic serving weights are replaced. **The INDB repository has no licence file: get the authors' written permission before a public release.**
 
 ## Where things are
 

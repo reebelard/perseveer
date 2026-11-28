@@ -1,4 +1,5 @@
-import { db, getSetting, setSetting, type Task, type Kind, type Day } from './db';
+import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry, type OwnFood, type Targets } from './db';
+import type { Food } from './food/search';
 import { dayKey, addDays } from './time';
 
 export interface Identity { k: string; name: string; colour: string; world: string | null; line: string }
@@ -30,11 +31,22 @@ class App {
   songName = $state<string | null>(null);
   speed = $state(1);
   muted = $state(false);
+  entries = $state<Entry[]>([]);
+  ownFoods = $state<OwnFood[]>([]);
+  recent = $state<Entry[]>([]);
+  targets = $state<Targets | null>(null);
+  foodMust = $state(true);
 
   musts = $derived(this.tasks.filter((t) => t.kind === 'must'));
   extras = $derived(this.tasks.filter((t) => t.kind === 'extra'));
   mustsDone = $derived(this.musts.filter((t) => t.done).length);
   extrasDone = $derived(this.extras.filter((t) => t.done).length);
+  totals = $derived(this.entries.reduce((t, e) => ({ kcal: t.kcal + e.kcal, p: t.p + e.p, c: t.c + e.c, f: t.f + e.f }), { kcal: 0, p: 0, c: 0, f: 0 }));
+  /** Food counts as a must when targets are set: protein reached and calories at least 90% of target. */
+  foodCounts = $derived(!!this.targets && this.foodMust);
+  foodDone = $derived(!!this.targets && this.totals.p >= this.targets.p && this.totals.kcal >= this.targets.kcal * 0.9);
+  mustsTotalAll = $derived(this.musts.length + (this.foodCounts ? 1 : 0));
+  mustsDoneAll = $derived(this.mustsDone + (this.foodCounts && this.foodDone ? 1 : 0));
   colour = $derived(IDENTITIES.find((i) => i.k === this.identity)?.colour ?? '#c98a3a');
 
   async load() {
@@ -44,6 +56,8 @@ class App {
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
     this.muted = await getSetting('muted', false);
+    this.targets = await getSetting<Targets | null>('targets', null);
+    this.foodMust = await getSetting('foodMust', true);
     let started = await getSetting<string | null>('startedOn', null);
     if (!started) { started = this.today; await setSetting('startedOn', started); }
     this.dayNumber = Math.round((Date.parse(this.today) - Date.parse(started)) / 864e5) + 1;
@@ -60,7 +74,10 @@ class App {
     this.tasks = await db.tasks.where('date').equals(this.today).sortBy('order');
     this.tomorrow = await db.tasks.where('date').equals(addDays(this.today, 1)).sortBy('order');
     this.tomorrowSealed = !!(await db.days.get(addDays(this.today, 1)))?.sealedAt;
-    this.wonToday = this.musts.length > 0 && this.mustsDone === this.musts.length;
+    this.entries = await db.entries.where('date').equals(this.today).sortBy('at');
+    this.ownFoods = await db.foods.toArray();
+    await this.loadRecent();
+    this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
   }
 
@@ -78,16 +95,65 @@ class App {
     const wasWon = this.wonToday;
     task.done = !task.done;
     task.doneAt = task.done ? Date.now() : undefined;
-    this.wonToday = this.musts.length > 0 && this.musts.every((t) => t.done);
+    this.wonToday = this.computeWon();
     const won = this.wonToday;
     void (async () => {
       await db.tasks.update(task.id!, { done: task.done, doneAt: task.doneAt });
-      const day: Day = (await db.days.get(this.today)) ?? { date: this.today };
-      await db.days.put({ ...day, wonAt: won ? day.wonAt ?? Date.now() : undefined });
-      this.streak = await this.computeStreak();
+      await this.saveWon(won);
     })();
     return won && !wasWon;
   }
+
+  private computeWon() { return this.mustsTotalAll > 0 && this.mustsDoneAll === this.mustsTotalAll; }
+  private async saveWon(won: boolean) {
+    const day: Day = (await db.days.get(this.today)) ?? { date: this.today };
+    await db.days.put({ ...day, wonAt: won ? day.wonAt ?? Date.now() : undefined });
+    this.streak = await this.computeStreak();
+  }
+
+  /* ---------- food ---------- */
+  private async loadRecent() {
+    const last = await db.entries.orderBy('at').reverse().limit(60).toArray();
+    const seen = new Set<string>(); const out: Entry[] = [];
+    for (const e of last) { if (!seen.has(e.foodId)) { seen.add(e.foodId); out.push(e); } if (out.length >= 8) break; }
+    this.recent = out;
+  }
+  /** Optimistic like ticks. Returns true when this entry wins the day. */
+  logFood(food: Food, grams: number): boolean {
+    const wasWon = this.wonToday, r = grams / 100;
+    const e: Entry = { date: this.today, foodId: (food.own ? 'own:' : 'indb:') + food.id, name: food.n, grams: Math.round(grams),
+      kcal: food.k * r, p: food.p * r, c: food.c * r, f: food.f * r, at: Date.now() };
+    this.entries.push(e);
+    const live = this.entries[this.entries.length - 1]; // the reactive copy; its id is set once saved
+    this.wonToday = this.computeWon();
+    const won = this.wonToday;
+    void (async () => { live.id = await db.entries.add({ ...e }); await this.loadRecent(); await this.saveWon(won); })();
+    return won && !wasWon;
+  }
+  relog(e: Entry): boolean {
+    const wasWon = this.wonToday;
+    const { id: _old, ...rest } = $state.snapshot(e) as Entry;
+    const copy: Entry = { ...rest, date: this.today, at: Date.now() };
+    this.entries.push(copy);
+    const live = this.entries[this.entries.length - 1];
+    this.wonToday = this.computeWon();
+    const won = this.wonToday;
+    void (async () => { live.id = await db.entries.add({ ...copy }); await this.loadRecent(); await this.saveWon(won); })();
+    return won && !wasWon;
+  }
+  async removeEntry(e: Entry) {
+    this.entries = this.entries.filter((x) => x !== e);
+    this.wonToday = this.computeWon();
+    if (e.id) await db.entries.delete(e.id);
+    await this.saveWon(this.wonToday);
+  }
+  async addOwnFood(f: OwnFood): Promise<Food> {
+    const id = await db.foods.add(f);
+    this.ownFoods = await db.foods.toArray();
+    return { id: String(id), n: f.n, a: [], u: f.u, g: f.g, k: f.k, p: f.p, c: f.c, f: f.f, own: true };
+  }
+  async setTargets(t: Targets | null) { this.targets = t; await setSetting('targets', t); this.wonToday = this.computeWon(); await this.saveWon(this.wonToday); }
+  async setFoodMust(v: boolean) { this.foodMust = v; await setSetting('foodMust', v); this.wonToday = this.computeWon(); await this.saveWon(this.wonToday); }
 
   async sealTomorrow() {
     const k = addDays(this.today, 1);
