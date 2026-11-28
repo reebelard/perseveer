@@ -76,7 +76,7 @@
     // the end of a won day is a moment for one picture from the wall (at most once a day)
     wall.moment().then((m) => { if (!m) return; moment = m.url; setTimeout(() => { moment = null; setTimeout(() => URL.revokeObjectURL(m.url), 1200); }, 4200); });
   }
-  function toggle(t: (typeof app.tasks)[number]) { after(app.toggle(t)); }
+  function toggle(t: (typeof app.tasks)[number]) { const won = app.toggle(t); if (t.done) world?.react(); after(won); }
   async function onSong(f: File) {
     const id = await library.add([f]); if (id == null) return;
     if (library.current == null) { await library.cue(id); band.setSpeed(app.speed); band.setMuted(app.muted); await library.start(); }
@@ -209,7 +209,7 @@
     <header class="head" in:fly={{ y: 14, duration: dur(1000), delay: dur(200), easing: attack }}>
       <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.mustsTotalAll ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
       <h1 class="title">{statement}</h1>
-      <p class="ident"><i style:background={ident.colour}></i>{ident.name}{#if !ident.world} · world in progress{/if}<button class="change" onclick={() => (reselect = true)}>Change</button></p>
+      <p class="ident"><i style:background={ident.colour}></i>{ident.name}<button class="change" onclick={() => (reselect = true)}>Change</button></p>
     </header>
 
     <section class="day" aria-label="Today" in:fly={{ x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>

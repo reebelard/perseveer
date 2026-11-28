@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPipeline, renderPrefs, PRESETS } from '../world/render';
+import { buildEnv, type Env } from '../world/envs';
 import { loadCharacter, L, type Character, type CharacterId } from '../world/characters';
 
 export interface Station { id: CharacterId; colour: string; note: number; motion: [number, number, number] /* vy, drift, size */ }
@@ -36,7 +37,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     const back = new THREE.Mesh(new THREE.BoxGeometry(0.8, 9, 0.8), pillarMat); back.position.set(i * SP + SP / 2, 4.5, -3.2); scene.add(back);
   }
 
-  type St = { def: Station; x: number; ch: Character | null; key: THREE.SpotLight; rim: THREE.SpotLight; fill: THREE.PointLight; ring: THREE.Mesh; pts: THREE.ShaderMaterial; k: number; r: number };
+  type St = { def: Station; x: number; env: Env | null; fogCol: THREE.Color; ch: Character | null; key: THREE.SpotLight; rim: THREE.SpotLight; fill: THREE.PointLight; ring: THREE.Mesh; pts: THREE.ShaderMaterial; k: number; r: number };
   const S: St[] = stations.map((def, i) => {
     const x = i * SP, col = L(def.colour);
     const key = new THREE.SpotLight(L(0xffe6cc).lerp(col, 0.25), 0, 14, 0.36, 0.6, 1.4); key.position.set(x - 2.2, 4.6, 3.4); key.castShadow = true; key.shadow.mapSize.set(PRESETS[renderPrefs.preset].shadow, PRESETS[renderPrefs.preset].shadow); key.shadow.bias = -0.0005;
@@ -55,9 +56,14 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
       vertexShader: `attribute vec3 aux;uniform float t;uniform float px;varying float f;void main(){vec3 q=position;q.y=mod(q.y+t*${vy.toFixed(2)}*aux.x,6.);q.x+=sin(t*.6+aux.y+q.y)*${drift.toFixed(2)};f=smoothstep(0.,.6,q.y)*(1.-smoothstep(4.5,6.,q.y));vec4 mv=modelViewMatrix*vec4(q,1.);gl_PointSize=aux.z*px*${size.toFixed(1)}/-mv.z;gl_Position=projectionMatrix*mv;}`,
       fragmentShader: 'uniform vec3 col;uniform float b;varying float f;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,0.,d);gl_FragColor=vec4(col*(1.+b),a*f*b);}' });
     const P = new THREE.Points(g, pts); P.frustumCulled = false; scene.add(P);
-    return { def, x, ch: null, key, rim, fill, ring, pts, k: 0, r: 0 };
+    // each character stands in a small set from its own world (the phoenix keeps the dark stage of ash)
+    const env = def.id === 'phoenix' ? null : buildEnv(def.id, true);
+    if (env) { env.group.position.set(x, 0.006 + (i % 2) * 0.004, -0.4); env.group.scale.set(0.5, 1, 0.75); env.group.visible = false; scene.add(env.group); }
+    const fogCol = env ? env.palette.fog.clone().multiplyScalar(0.55) : L(0x0a0605);
+    return { def, x, env, fogCol, ch: null, key, rim, fill, ring, pts, k: 0, r: 0 };
   });
   let disposed = false;
+  const fogNow = new THREE.Color();
   let loadedN = 0; const onLoad: ((n: number) => void)[] = [];
   const order = S.map((_, i) => i).sort((a, b) => Math.abs(a - start) - Math.abs(b - start));
   // nearest characters first, two at a time
@@ -133,6 +139,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
       (s.pts as THREE.ShaderMaterial).visible = Math.abs(s.x - camX) < SP * 1.35;
       s.pts.uniforms.t.value = time * (1 + h * 2.2 + ch * 3); s.pts.uniforms.b.value = (0.12 + 0.55 * s.k + 0.9 * h + 1.4 * ch) * ie;
       const visible = Math.abs(s.x - camX) < SP * 1.35;
+      if (s.env) { s.env.group.visible = Math.abs(s.x - camX) < SP * 0.95; if (s.env.group.visible) s.env.update(time, { B: 0, M: 0, H: 0, beat: 0, day: s.k }); }
       if (s.ch) s.ch.root.visible = visible;
       if (s.ch && visible) {
         s.ch.pose({ time: time + i * 1.7, dark: 1 - s.k, rise: h, open: ch, headUp: s.k * 0.85 + h * 0.15, wings: s.def.id === 'phoenix' ? 0.08 * s.k + 0.35 * h + ch : 0, reduce });
@@ -145,6 +152,9 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     // camera: establishing wide on open, then the rail; push in on hold; settle on the chosen
     const push = Math.max(holdV, chosenT * 0.8), pe = push * push * (3 - 2 * push);
     const zBase = 5.6 + (1 - ie) * 4.5, yBase = 1.5 + (1 - ie) * 1.6;
+    // the air changes colour with the world the camera is passing through
+    { const f = camX / SP, i0 = Math.max(0, Math.min(S.length - 1, Math.floor(f))), i1 = Math.min(S.length - 1, i0 + 1), w = Math.min(1, Math.max(0, f - i0));
+      fogNow.copy(S[i0].fogCol).lerp(S[i1].fogCol, w).multiplyScalar(ie); (scene.fog as THREE.FogExp2).color.copy(fogNow); (scene.background as THREE.Color).copy(fogNow); }
     cam.position.set(camX + (reduce ? 0 : Math.sin(time * 0.21) * 0.06), yBase + pe * 0.12 + (reduce ? 0 : Math.sin(time * 0.29) * 0.04), zBase - pe * 2.6);
     look.set(camX + vel * 0.04, 1.22 + pe * 0.48, 0); cam.lookAt(look);
     cam.fov = (cam.aspect < 1 ? 52 : 34) - pe * 4; cam.updateProjectionMatrix();
@@ -168,7 +178,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     dispose() {
       disposed = true; cancelAnimationFrame(raf); removeEventListener('resize', resize);
       if (ac && master) { master.gain.setTargetAtTime(0, ac.currentTime, 0.3); const a = ac; setTimeout(() => a.close(), 1500); }
-      S.forEach((s) => s.ch?.dispose()); pipe.dispose(); R.dispose(); R.forceContextLoss();
+      S.forEach((s) => { s.ch?.dispose(); s.env?.dispose(); }); pipe.dispose(); R.dispose(); R.forceContextLoss();
     }
   };
 }

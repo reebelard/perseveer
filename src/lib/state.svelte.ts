@@ -5,11 +5,11 @@ import { dayKey, addDays } from './time';
 export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
 export interface Identity { k: string; name: string; colour: string; world: string | null; line: string }
 export const IDENTITIES: Identity[] = [
-  { k: 'hero', name: 'The hero', colour: '#d9a441', world: null, line: 'Stands up when it counts.' },
-  { k: 'warrior', name: 'The silent warrior', colour: '#9db2c9', world: null, line: 'Does the work without announcing it.' },
-  { k: 'machine', name: 'The machine', colour: '#a99bff', world: null, line: 'Never misses.' },
-  { k: 'underdog', name: 'The underdog', colour: '#38b2c4', world: null, line: 'Nobody bet on him.' },
-  { k: 'monk', name: 'The monk', colour: '#e87b22', world: null, line: 'Discipline as stillness.' },
+  { k: 'hero', name: 'The hero', colour: '#d9a441', world: 'storm ruins', line: 'Stands up when it counts.' },
+  { k: 'warrior', name: 'The silent warrior', colour: '#9db2c9', world: 'bamboo courtyard', line: 'Does the work without announcing it.' },
+  { k: 'machine', name: 'The machine', colour: '#a99bff', world: 'forge hangar', line: 'Never misses.' },
+  { k: 'underdog', name: 'The underdog', colour: '#38b2c4', world: 'rooftop gym', line: 'Nobody bet on him.' },
+  { k: 'monk', name: 'The monk', colour: '#e87b22', world: 'bell temple', line: 'Discipline as stillness.' },
   { k: 'phoenix', name: 'The phoenix', colour: '#e0503a', world: 'phoenix', line: 'Rising from a low point.' }
 ];
 /** Worlds still being built fall back to the field of ash, and the app says so. */

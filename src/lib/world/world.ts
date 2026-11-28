@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { loadCharacter, type Character, type CharacterId } from './characters';
 import { createPipeline, renderPrefs, PRESETS } from './render';
+import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
 import { perfMode } from '../perf';
 
@@ -19,8 +20,8 @@ import { perfMode } from '../perf';
 export interface DayLight { musts: number; mustsTotal: number; extras: number; extrasTotal: number; won: boolean; fuel?: number }
 export interface Mark { key: string; kind: 'must' | 'extra' | 'food' }
 export type Phase = 'dark' | 'day';
-type K = 'key' | 'fill' | 'rim' | 'atmo' | 'grade' | 'wings' | 'head' | 'flare' | 'push' | 'dolly' | 'react';
-const RATE: Record<K, number> = { key: 1.6, fill: 1.1, rim: 2.2, atmo: 0.8, grade: 0.7, wings: 1.1, head: 1.4, flare: 2.6, push: 0.9, dolly: 0.55, react: 0.7 };
+type K = 'key' | 'fill' | 'rim' | 'atmo' | 'grade' | 'wings' | 'head' | 'flare' | 'push' | 'dolly' | 'react' | 'most' | 'slow';
+const RATE: Record<K, number> = { key: 1.6, fill: 1.1, rim: 2.2, atmo: 0.8, grade: 0.7, wings: 1.1, head: 1.4, flare: 2.6, push: 0.9, dolly: 0.55, react: 0.7, most: 0.8, slow: 0.4 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const L = (h: number | string) => new THREE.Color(h as number).convertSRGBToLinear();
 const SILENT: AudioFrame = { bass: 0, mid: 0, high: 0, beat: 0, level: 0 };
@@ -48,10 +49,14 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform vec3 top;uniform vec3 hor;varying vec3 p;void main(){float t=clamp(p.y*2.2+.05,0.,1.);gl_FragColor=vec4(mix(hor,top,pow(t,.7)),1.);}'
   })));
-  const hemi = new THREE.HemisphereLight(L(0x4a3a36), L(0x080606), 0.18); scene.add(hemi);
-  const key = new THREE.SpotLight(L(0xff7a3a), 0, 34, 0.38, 0.55, 1); key.castShadow = true; key.shadow.mapSize.set(PRESETS[renderPrefs.preset].shadow, PRESETS[renderPrefs.preset].shadow); key.shadow.bias = -0.0006; scene.add(key);
+  // the character's own world (the phoenix keeps its ash field, loaded below)
+  const envW: Env | null = opts.character === 'phoenix' ? null : buildEnv(opts.character);
+  const pal: Palette | null = envW?.palette ?? null;
+  if (envW) { scene.add(envW.group); (scene.fog as THREE.FogExp2).density = pal!.fogDensity; }
+  const hemi = new THREE.HemisphereLight(pal?.hemiSky ?? L(0x4a3a36), pal?.hemiGround ?? L(0x080606), pal?.hemi ?? 0.18); scene.add(hemi);
+  const key = new THREE.SpotLight(pal?.key ?? L(0xff7a3a), 0, 34, 0.38, 0.55, 1); key.castShadow = true; key.shadow.mapSize.set(PRESETS[renderPrefs.preset].shadow, PRESETS[renderPrefs.preset].shadow); key.shadow.bias = -0.0006; scene.add(key);
   const fill = new THREE.DirectionalLight(L(0x6a7a96), 0); fill.position.set(6, 3, 6); scene.add(fill);
-  const rim = new THREE.SpotLight(opts.character === 'phoenix' ? L(0xf3e6cf) : idCol.clone().lerp(L(0xf3e6cf), 0.35), 0, 18, 0.45, 0.5, 1); rim.position.set(1.4, 4.2, -3.6); scene.add(rim);
+  const rim = new THREE.SpotLight(opts.character === 'phoenix' ? L(0xf3e6cf) : (pal?.rim ?? idCol).clone().lerp(idCol, 0.3), 0, 18, 0.45, 0.5, 1); rim.position.set(1.4, 4.2, -3.6); scene.add(rim);
   const keyTarget = new THREE.Object3D(); keyTarget.position.set(0, 1.6, 0); scene.add(keyTarget); key.target = keyTarget; rim.target = keyTarget;
 
   const heat = new ShaderPass({
@@ -69,7 +74,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   addEventListener('resize', resize); resize();
 
   const pxU = { value: pipe.pixelRatio };
-  function pointsLayer(n: number, col: number, add: boolean, size: string, move: string) {
+  function pointsLayer(n: number, col: number | THREE.Color, add: boolean, size: string, move: string, shape = 'float d=length(gl_PointCoord-.5);float a=smoothstep(.5,.0,d);') {
     const g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const r = Math.sqrt(Math.random()) * 11, t = Math.random() * 6.283;
@@ -78,19 +83,31 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aux', new THREE.BufferAttribute(a, 3));
     const m = new THREE.ShaderMaterial({
-      uniforms: { t: { value: 0 }, b: { value: 0 }, tw: { value: 0 }, col: { value: L(col) }, px: pxU }, transparent: true, depthWrite: false,
+      uniforms: { t: { value: 0 }, b: { value: 0 }, tw: { value: 0 }, col: { value: typeof col === 'number' ? L(col) : col }, px: pxU }, transparent: true, depthWrite: false,
       blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
       // tw: high-end shimmer, each point twinkles on its own phase
       vertexShader: 'attribute vec3 aux;uniform float t;uniform float tw;uniform float px;varying float f;void main(){vec3 q=position;' + move + 'f=smoothstep(0.,.8,q.y)*(1.-smoothstep(5.,7.,q.y))*(1.+tw*(.5+.5*sin(t*9.+aux.y*7.)));vec4 mv=modelViewMatrix*vec4(q,1.);gl_PointSize=aux.z*px*' + size + '/-mv.z;gl_Position=projectionMatrix*mv;}',
-      fragmentShader: 'uniform vec3 col;uniform float b;varying float f;void main(){float d=length(gl_PointCoord-.5);float a=smoothstep(.5,.0,d);gl_FragColor=vec4(col*' + (add ? '(1.+b)' : '1.') + ',a*f*b);}'
+      fragmentShader: 'uniform vec3 col;uniform float b;varying float f;void main(){' + shape + 'gl_FragColor=vec4(col*' + (add ? '(1.+b)' : '1.') + ',a*f*b);}'
     });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); return m;
   }
   const PF = PRESETS[renderPrefs.preset].particles;
-  const embers = pointsLayer(Math.round(900 * PF), 0xff7a33, true, '22.', 'q.y=mod(q.y+t*aux.x,7.);q.x+=sin(t*.7+aux.y+q.y)*.35;q.z+=cos(t*.5+aux.y)*.2;');
-  const ash = pointsLayer(Math.round(500 * PF), 0x8a8078, false, '16.', 'q.y=7.-mod(7.-q.y+t*aux.x*.25,7.);q.x+=sin(t*.3+aux.y)*.8;');
+  // each world's air: embers and ash for the phoenix; rain, fireflies, sparks or petals for the others
+  const MOVES = {
+    rise: 'q.y=mod(q.y+t*aux.x,7.);q.x+=sin(t*.7+aux.y+q.y)*.35;q.z+=cos(t*.5+aux.y)*.2;',
+    rain: 'q.y=7.-mod(7.-q.y+t*aux.x*9.,7.);q.x+=q.y*.06;',
+    drift: 'q.y=7.-mod(7.-q.y+t*aux.x*.3,7.);q.x+=sin(t*.45+aux.y)*1.1;q.z+=cos(t*.3+aux.y)*.5;',
+    firefly: 'q.y=.3+mod(q.y,2.6);q.x+=sin(t*.23+aux.y)*.9;q.z+=cos(t*.19+aux.y*1.3)*.7;q.y+=sin(t*.5+aux.y)*.2;',
+    fall: 'q.y=7.-mod(7.-q.y+t*aux.x*.25,7.);q.x+=sin(t*.3+aux.y)*.8;'
+  };
+  const SHAPES = { rain: 'vec2 c=gl_PointCoord-.5;float a=smoothstep(.06,.0,abs(c.x))*(1.-abs(c.y)*2.)*.7;', dot: 'float d=length(gl_PointCoord-.5);float a=smoothstep(.5,.0,d);', firefly: 'float d=length(gl_PointCoord-.5);float a=exp(-d*d*40.)*1.6;' };
+  const dust = pal?.dust;
+  const embers = dust
+    ? pointsLayer(Math.round((dust.kind === 'rain' ? 1400 : 500) * PF), dust.col, dust.add, (dust.size * (dust.kind === 'rain' ? 2.2 : 1.6)).toFixed(1), MOVES[dust.kind], dust.kind === 'rain' ? SHAPES.rain : dust.kind === 'firefly' ? SHAPES.firefly : SHAPES.dot)
+    : pointsLayer(Math.round(900 * PF), 0xff7a33, true, '22.', MOVES.rise);
+  const ash = pointsLayer(Math.round((dust ? 160 : 500) * PF), dust ? pal!.fog.clone().multiplyScalar(3) : L(0x8a8078), false, '16.', MOVES.fall);
   const shaftMat = new THREE.ShaderMaterial({
-    uniforms: { o: { value: 0 }, col: { value: L(0xffb27a) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    uniforms: { o: { value: 0 }, col: { value: pal ? pal.key.clone() : L(0xffb27a) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform float o;uniform vec3 col;varying vec2 vUv;void main(){float a=smoothstep(0.,.5,vUv.x)*smoothstep(1.,.5,vUv.x)*smoothstep(0.,.35,vUv.y)*o;gl_FragColor=vec4(col*a,a);}'
   });
@@ -174,7 +191,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     let n = 0; const settle = () => { if (disposed) return; if (++n < 3) requestAnimationFrame(settle); else { ready = true; onReady?.(); } }; requestAnimationFrame(settle);
   };
   const loader = new GLTFLoader();
-  loader.load(base + 'ash-field.json', (g) => {
+  if (envW) done(); else loader.load(base + 'ash-field.json', (g) => {
     if (disposed) return;
     g.scene.traverse((o) => {
       const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = true; m.receiveShadow = true;
@@ -190,13 +207,23 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   });
 
   /* ---------- state ---------- */
-  const T = { key: 0, fill: 0, rim: 0, atmo: 0, grade: 0, wings: 0, head: 0, flare: 0, push: 0, dolly: 0, react: 0 } as Record<K, number>;
+  const T = { key: 0, fill: 0, rim: 0, atmo: 0, grade: 0, wings: 0, head: 0, flare: 0, push: 0, dolly: 0, react: 0, most: 0, slow: 0 } as Record<K, number>;
+  /* awareness: a glance toward the cursor (laptop) or a touch / tilt (phone); it drifts back when you stop */
+  let lookX = 0, lookY = 0, gazeX = 0, gazeY = 0, lastMove = -10, reactAge = -1;
+  const _hp = new THREE.Vector3();
+  const onMove = (e: PointerEvent) => { gazeX = e.clientX / innerWidth; gazeY = e.clientY / innerHeight; lastMove = time; };
+  const onTilt = (e: DeviceOrientationEvent) => { if (e.gamma == null) return; gazeX = 0.5 + Math.max(-1, Math.min(1, e.gamma / 35)) * 0.3; gazeY = 0.45; lastMove = time; };
+  addEventListener('pointermove', onMove); addEventListener('pointerdown', onMove); addEventListener('deviceorientation', onTilt);
   const V = { ...T };
   const KEYS = Object.keys(T) as K[];
   let paused = false;
   let phase: Phase = 'dark', time = 0, emberClock = 0, ashClock = 0, last = performance.now(), raf = 0, frameX = 0;
   let bass = 0, mid = 0, high = 0, lvl = 0, lift = 0, breathe = 0;
-  const cDead = { top: L(0x0b0a0a), hor: L(0x1a1716), fog: L(0x151110) }, cLive = { top: L(0x140807), hor: L(0x6a2410), fog: L(0x2a120c) };
+  const cDead = pal ? { top: pal.skyTop, hor: pal.skyHor, fog: pal.fog } : { top: L(0x0b0a0a), hor: L(0x1a1716), fog: L(0x151110) };
+  const cLive = pal ? { top: pal.skyTopLive, hor: pal.skyHorLive, fog: pal.fogLive } : { top: L(0x140807), hor: L(0x6a2410), fog: L(0x2a120c) };
+  /* the real time of day, mixed gently over the world's own: checked once a minute, eased in */
+  let tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60), todAt = 0;
+  const todTint = tod.tint.clone(); let todLight = tod.light;
   const camA = new THREE.Vector3(), camB = new THREE.Vector3(), lookA = new THREE.Vector3(), tmpC = new THREE.Color();
   // envelope follower: quick to rise, slow to fall, so light breathes instead of flickering
   const env = (cur: number, target: number, dt: number, up: number, down: number) => cur + (target - cur) * Math.min(1, dt / (target > cur ? up : down));
@@ -220,10 +247,15 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     // light: total brightness moves at most ~12% with the music, eased in and out (no flashes)
     key.position.set(-4.6 - (1 - V.key) * 9, 6, 4.4 + (1 - V.key) * 2);
     key.intensity = 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B);
-    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(V.rim, 2) * (1 + V.flare * 0.6) * (1 + 0.16 * B); hemi.intensity = 0.14 + V.grade * 0.12;
-    tmpC.copy(cDead.top).lerp(cLive.top, Math.max(V.grade, V.flare)); skyU.top.value.copy(tmpC);
-    tmpC.copy(cDead.hor).lerp(cLive.hor, clamp(Math.max(V.grade * 0.8, V.flare) + M * 0.12, 0, 1)); skyU.hor.value.copy(tmpC);
-    tmpC.copy(cDead.fog).lerp(cLive.fog, Math.max(V.grade * 0.7, V.flare * 0.8)); (scene.fog as THREE.FogExp2).color.copy(tmpC);
+    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(V.rim, 2) * (1 + V.flare * 0.6) * (1 + 0.16 * B);
+    if (time - todAt > 60) { todAt = time; tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60); }
+    todTint.lerp(tod.tint, Math.min(1, dt * 0.2)); todLight += (tod.light - todLight) * Math.min(1, dt * 0.2);
+    const tw = 0.28; // how much the real hour colours each world
+    tmpC.copy(cDead.top).lerp(cLive.top, Math.max(V.grade, V.flare)).lerp(todTint.clone().multiplyScalar(tmpC.getHSL({ h: 0, s: 0, l: 0 }).l * 1.4 + 0.02), tw * 0.5).multiplyScalar(todLight); skyU.top.value.copy(tmpC);
+    tmpC.copy(cDead.hor).lerp(cLive.hor, clamp(Math.max(V.grade * 0.8, V.flare) + M * 0.12, 0, 1)); tmpC.lerp(todTint.clone().multiplyScalar(tmpC.getHSL({ h: 0, s: 0, l: 0 }).l * 1.6 + 0.03), tw).multiplyScalar(todLight); skyU.hor.value.copy(tmpC);
+    tmpC.copy(cDead.fog).lerp(cLive.fog, Math.max(V.grade * 0.7, V.flare * 0.8)).multiplyScalar(todLight); (scene.fog as THREE.FogExp2).color.copy(tmpC);
+    hemi.intensity = ((pal?.hemi ?? 0.14) + V.grade * 0.12) * todLight;
+    envW?.update(time, { B, M, H, beat: a.beat * r, day: V.key });
     // embers ride the kick upward; ash shimmers with the high end
     emberClock += dt * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r); ashClock += dt * (1 + lift * 0.3 * r);
     embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55; embers.uniforms.tw.value = H * 0.8;
@@ -242,7 +274,14 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     stoneMat.emissiveIntensity = 0.6 + B * 0.8; poolMat.uniforms.o.value = 0.28 + B * 0.18;
     if (hero) {
       const dark = 1 - Math.max(V.head, V.flare);
-      hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce });
+      // where the character's head is on screen, so the glance points at the cursor, not at the panel
+      const active = !reduce && time - lastMove < 4 && phase === 'day';
+      if (active) { _hp.set(0, 2.3, 0).project(cam); const hx = (_hp.x + 1) / 2, hy = (1 - _hp.y) / 2;
+        lookX += (clamp((gazeX - hx) * 0.55, -0.28, 0.28) - lookX) * Math.min(1, dt * 2.2); lookY += (clamp((hy - gazeY) * 0.35, -0.12, 0.14) - lookY) * Math.min(1, dt * 2.2);
+      } else { lookX += (0 - lookX) * Math.min(1, dt * 0.8); lookY += (0 - lookY) * Math.min(1, dt * 0.8); }
+      if (reactAge >= 0) { reactAge += dt / 1.1; if (reactAge >= 1) reactAge = -1; }
+      hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * (1 - V.flare), lookY: lookY * (1 - V.flare),
+        most: V.most, slow: V.slow, react: reactAge < 0 ? 0 : reactAge, wind: 0.35 + V.atmo * 0.3, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
       hero.root.rotation.y = -0.32 + 0.32 * V.push;
     }
@@ -261,7 +300,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     onReady(cb: () => void) { onReady = cb; if (ready) cb(); },
     /** shift the character to the left third when UI sits on the right */
     frame(x: number) { frameX = x; },
-    setPhase(p: Phase) { phase = p; T.dolly = p === 'dark' ? 0 : 1; if (p === 'dark') (['key', 'fill', 'rim', 'atmo', 'grade', 'wings', 'head', 'flare', 'push', 'react'] as K[]).forEach((k) => (T[k] = 0)); },
+    setPhase(p: Phase) { phase = p; T.dolly = p === 'dark' ? 0 : 1; if (p === 'dark') (['key', 'fill', 'rim', 'atmo', 'grade', 'wings', 'head', 'flare', 'push', 'react', 'most', 'slow'] as K[]).forEach((k) => (T[k] = 0)); },
     setDay(d: DayLight) {
       if (phase !== 'day') return;
       const f = d.mustsTotal ? d.musts / d.mustsTotal : 0;
@@ -272,13 +311,19 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       const all = d.mustsTotal + d.extrasTotal;
       T.react = 0.06 + 0.94 * (all ? (d.musts + d.extras) / all : 0);
       const was = T.flare > 0.5;
+      // most done: a confident stance; late and low: grounded and dignified
+      const frac = all ? (d.musts + d.extras) / all : 0, hour = new Date().getHours() + new Date().getMinutes() / 60;
+      T.most = d.won ? 0 : clamp((frac - 0.55) / 0.3, 0, 1);
+      T.slow = !d.won && hour >= 18 && frac < 0.34 && d.mustsTotal > 0 ? 1 : 0;
       T.wings = d.won ? 1 : 0; T.flare = d.won ? 1 : 0; T.push = d.won ? 1 : 0; T.grade = d.won ? 1 : Math.max(T.atmo * 0.6, (d.fuel ?? 0) * 0.5);
       if (d.won) { T.head = 1; if (!was) ringT = 0; }
     },
     setMarks(list: Mark[]) { marks = list; placeMarks(); },
+    /** A task was just completed: the character reacts in its own way. */
+    react() { if (phase === 'day' && !reduce) reactAge = 0; },
     /** Stop drawing while something covers the whole screen (the wall), so the GPU rests. */
     pause(on: boolean) { if (on === paused) return; paused = on; if (on) cancelAnimationFrame(raf); else { last = performance.now(); raf = requestAnimationFrame(frame); } },
-    dispose() { disposed = true; cancelAnimationFrame(raf); removeEventListener('resize', resize); hero?.dispose(); pipe.dispose(); R.dispose(); R.forceContextLoss(); canvas.remove(); }
+    dispose() { disposed = true; cancelAnimationFrame(raf); envW?.dispose(); removeEventListener('resize', resize); removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onMove); removeEventListener('deviceorientation', onTilt); hero?.dispose(); pipe.dispose(); R.dispose(); R.forceContextLoss(); canvas.remove(); }
   };
 }
 export type World = ReturnType<typeof createWorld>;

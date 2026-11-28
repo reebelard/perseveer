@@ -10,7 +10,14 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export const CHARACTER_IDS = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'] as const;
 export type CharacterId = (typeof CHARACTER_IDS)[number];
 
-export interface Pose { time: number; dark: number; rise: number; open: number; headUp: number; wings: number; look?: number; reduce?: boolean }
+/**
+ * dark: start of the day (slumped, in the dark) · rise: the 3 s hold · open: won (the signature pose)
+ * most: most tasks done (a confident stance) · slow: a late, low day (grounded and dignified, never defeated)
+ * react: a task just completed (0..1, decays) · look / lookY: where the character glances (cursor, tilt)
+ * wind and music move hair and cloth (see sway below)
+ */
+export interface Pose { time: number; dark: number; rise: number; open: number; headUp: number; wings: number; look?: number; lookY?: number; reduce?: boolean;
+  most?: number; slow?: number; react?: number; wind?: number; bass?: number; detail?: number }
 
 export interface Character {
   id: CharacterId;
@@ -80,18 +87,97 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
    *   silent warrior: stays with the staff, chest open, gaze to the horizon
    *   phoenix: arms open and the wings rise (unchanged)
    */
+  /* personality in motion: how each one breathes, how much it shifts its weight, how it reacts to a win */
+  const PERSONA: Record<CharacterId, { breath: number; depth: number; shift: number; chest: number; react: 'chin' | 'nod' | 'roll' | 'pump' | 'bow' | 'flare' }> = {
+    hero: { breath: 1.35, depth: 1.2, shift: 1, chest: 0.04, react: 'chin' },
+    warrior: { breath: 0.95, depth: 0.8, shift: 0.3, chest: 0.02, react: 'nod' },
+    machine: { breath: 1.75, depth: 0.7, shift: 0.5, chest: 0.03, react: 'roll' },
+    underdog: { breath: 2.05, depth: 1, shift: 1.8, chest: 0, react: 'pump' },
+    monk: { breath: 0.75, depth: 1.4, shift: 0.15, chest: 0.01, react: 'bow' },
+    phoenix: { breath: 1.55, depth: 1, shift: 0.6, chest: 0.03, react: 'flare' }
+  };
+  const PS = PERSONA[id];
+
+  /*
+   * Hair and cloth secondary motion. The models have no hair or cloth bones, so loose parts bend in the
+   * vertex shader: each vertex gets a weight (how free it is to move: the far end of a cape, the tips of
+   * hair) and one spring-driven offset per character moves them, with a ripple along their length.
+   */
+  const swayU = { uSway: { value: new THREE.Vector3() }, uTime: { value: 0 } };
+  const LOOSE: Record<string, { from: 'top' | 'head'; amp: number }> = {
+    Cape: { from: 'top', amp: 1.2 }, TunicSkirt: { from: 'top', amp: 0.5 }, RobeSkirt: { from: 'top', amp: 0.55 }, LowerRobe: { from: 'top', amp: 0.4 },
+    RopeEnd0: { from: 'top', amp: 1 }, RopeEnd1: { from: 'top', amp: 1 }, TowelF: { from: 'top', amp: 0.7 }, TowelB: { from: 'top', amp: 0.7 },
+    SashFlap: { from: 'top', amp: 0.9 }, Flap: { from: 'top', amp: 0.8 }, Skirt: { from: 'top', amp: 0.6 }, Drape: { from: 'top', amp: 0.25 },
+    Hair: { from: 'head', amp: 0.55 }, Bun: { from: 'head', amp: 0.3 }, BunTail: { from: 'head', amp: 1.1 }
+  };
+  const headPos = new THREE.Vector3(); bones['head']?.getWorldPosition(headPos); root.worldToLocal(headPos);
+  const patched = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh; if (!mesh.isMesh) return;
+    const spec = LOOSE[mesh.name.replace(/\./g, '')] ?? LOOSE[mesh.name]; if (!spec) return;
+    const pos = mesh.geometry.attributes.position as THREE.BufferAttribute; const n = pos.count;
+    mesh.geometry.computeBoundingBox(); const bb = mesh.geometry.boundingBox!;
+    const w = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const y = pos.getY(i);
+      w[i] = spec.from === 'top'
+        ? spec.amp * Math.pow(Math.max(0, (bb.max.y - y) / Math.max(1e-3, bb.max.y - bb.min.y)), 1.6)
+        : spec.amp * Math.min(1, Math.pow(Math.hypot(pos.getX(i) - headPos.x, (y - headPos.y) * 0.6, pos.getZ(i) - headPos.z) / 0.16, 2) * 0.35);
+    }
+    mesh.geometry.setAttribute('swayW', new THREE.BufferAttribute(w, 1));
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (patched.has(mat)) return; patched.add(mat);
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, swayU);
+      sh.vertexShader = 'attribute float swayW;\nuniform vec3 uSway;\nuniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n  transformed += uSway * swayW * (1.0 + 0.35 * sin(uTime * 2.7 + position.y * 9.0 + position.x * 5.0));');
+    };
+    mat.customProgramCacheKey = () => 'sway';
+  });
+  // a damped spring: pushed by wind, music and the body's own movement, so loose parts lag and settle
+  const sw = { x: 0, z: 0, vx: 0, vz: 0 }; let lastT = 0, lastOpen = 0, lastReact = 0;
+  function swayStep(p: Pose) {
+    const dt = Math.min(0.05, Math.max(0, p.time - lastT)); lastT = p.time;
+    if (p.reduce || (p.detail ?? 1) < 0.5) { swayU.uSway.value.set(0, 0, 0); return; }
+    const wind = (p.wind ?? 0.3) * (0.6 + 0.4 * Math.sin(p.time * 0.37) * Math.sin(p.time * 0.91 + 1));
+    const kick = (p.open - lastOpen) * 18 + ((p.react ?? 0) - lastReact) * 6; lastOpen = p.open; lastReact = p.react ?? 0;
+    const tx = 0.05 * wind + 0.02 * (p.bass ?? 0), tz = -0.035 * wind - 0.012 * (p.bass ?? 0);
+    const k = 38, c = 7;
+    sw.vx += ((tx - sw.x) * k - sw.vx * c) * dt + kick * dt * 0.4; sw.vz += ((tz - sw.z) * k - sw.vz * c) * dt - kick * dt * 0.6;
+    sw.x += sw.vx * dt; sw.z += sw.vz * dt;
+    swayU.uSway.value.set(sw.x, 0.25 * Math.abs(sw.z), sw.z); swayU.uTime.value = p.time;
+  }
+
+  /* blinking: the eyes close for a beat every few seconds, at irregular intervals */
+  const eyes: THREE.Object3D[] = []; root.traverse((o) => { if (/^Eye[LR.]/.test(o.name)) eyes.push(o); });
+  let nextBlink = 2 + Math.random() * 3;
+  function blink(t: number) {
+    if (!eyes.length) return;
+    const closed = t > nextBlink && t < nextBlink + 0.11;
+    eyes.forEach((e) => (e.visible = !closed));
+    if (t > nextBlink + 0.11) nextBlink = t + 2.2 + Math.random() * 4.5 * (id === 'monk' ? 1.6 : 1);
+  }
+
   const SIG = id;
   function pose(p: Pose) {
     for (const k in rest) bones[k].quaternion.copy(rest[k]);
-    const br = p.reduce ? 0 : Math.sin(p.time * 1.55), sway = p.reduce ? 0 : Math.sin(p.time * 0.43);
+    const br = p.reduce ? 0 : Math.sin(p.time * PS.breath) * PS.depth, sway = p.reduce ? 0 : Math.sin(p.time * 0.43);
+    const shift = p.reduce ? 0 : Math.sin(p.time * 0.19) * Math.sin(p.time * 0.07 + 2) * PS.shift; // slow weight shifts
     const { dark, rise, open, headUp } = p;
-    turn('spine04', 1, 0, 0, 0.05 * dark - 0.04 * open);
-    turn('spine02', 1, 0, 0, 0.07 * dark - 0.012 * br - 0.07 * open);
-    turn('spine01', 1, 0, 0, 0.05 * dark - 0.015 * br - 0.08 * open);
+    const most = (p.most ?? 0) * (1 - open), slow = (p.slow ?? 0) * (1 - open) * (1 - most), rc = p.reduce ? 0 : (p.react ?? 0);
+    // the reaction: a quick rise and settle on each completed task, in this character's own way
+    const re = Math.sin(Math.min(1, rc) * Math.PI);
+    const chin = PS.react === 'chin' ? re * 0.18 : 0, nod = PS.react === 'nod' ? re * 0.22 : 0, bow = PS.react === 'bow' ? re * 0.2 : 0;
+    const roll = PS.react === 'roll' ? re : 0, pump = PS.react === 'pump' ? re : 0, flare = PS.react === 'flare' ? re : 0;
+    turn('spine05', 0, 0, 1, 0.018 * shift); turn('spine04', 0, 0, 1, -0.012 * shift);
+    turn('spine04', 1, 0, 0, 0.05 * dark - 0.04 * open - 0.03 * most + 0.02 * slow + bow * 0.5);
+    turn('spine02', 1, 0, 0, 0.07 * dark - 0.012 * br - 0.07 * open - (PS.chest + 0.03) * most - chin * 0.25 - flare * 0.06);
+    turn('spine01', 1, 0, 0, 0.05 * dark - 0.015 * br - 0.08 * open - 0.03 * most + 0.01 * slow);
     turn('spine01', 0, 0, 1, 0.012 * sway);
-    const down = 0.42 * (1 - headUp) * (1 - open) - (SIG === 'warrior' ? 0.12 : 0.38) * open;
-    turn('neck01', 1, 0, 0, down * 0.45); turn('head', 1, 0, 0, down * 0.55);
+    const down = 0.42 * (1 - headUp) * (1 - open) * (1 - 0.7 * most) * (1 - 0.6 * slow) - (SIG === 'warrior' ? 0.12 : 0.38) * open - chin + nod + bow + 0.04 * slow;
+    turn('neck01', 1, 0, 0, down * 0.45 - (p.lookY ?? 0) * 0.4); turn('head', 1, 0, 0, down * 0.55 - (p.lookY ?? 0) * 0.6);
     turn('head', 0, 1, 0, 0.04 * sway * (1 - open) + (p.look ?? 0) + (SIG === 'warrior' ? 0.38 * open : 0));
+    swayStep(p); if (!p.reduce) blink(p.time);
     const pray = SIG === 'monk' ? dark * (1 - open) : 0;
     for (const [s, sg] of [['L', 1], ['R', -1]] as [string, number][]) {
       turn('clavicle' + s, 0, 0, 1, -sg * 0.06 * dark + sg * 0.05 * open);
@@ -103,8 +189,11 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
         : SIG === 'warrior' ? [0.06, 0, 0, 0, 0]
         : SIG === 'monk' ? [0.5, -0.3, 0.2, 1.25, 0]
         : [0.72, -0.32, 0.28, 1.25, 0];
-      turn('clavicle' + s, 0, 0, 1, sg * (SIG === 'underdog' ? 0.25 : 0) * open);
-      turn('upperarm01' + s, 0, 0, 1, sg * (0.04 + 0.16 * rise * (1 - open) + out * open) + sg * 0.02 * br);
+      turn('clavicle' + s, 0, 0, 1, sg * (SIG === 'underdog' ? 0.25 : 0) * open + sg * 0.05 * most - sg * 0.03 * slow);
+      turn('clavicle' + s, 1, 0, 0, 0.12 * roll * (s === 'L' ? 1 : 0.6));
+      // underdog's quick fist pump on the right
+      if (s === 'R' && pump) { turn('upperarm01R', 0, 0, 1, -0.55 * pump); turn('upperarm01R', 1, 0, 0, -0.55 * pump); turn('lowerarm01R', 1, 0, 0, -1.75 * pump); fist(pump, 'R'); }
+      turn('upperarm01' + s, 0, 0, 1, sg * (0.04 + 0.16 * rise * (1 - open) + out * open + 0.09 * most) + sg * 0.02 * br);
       turn('upperarm01' + s, 1, 0, 0, -0.12 * rise + fwd * open - 0.32 * pray);
       turn('upperarm01' + s, 0, 0, 1, sg * 0.12 * pray);
       turn('lowerarm01' + s, 0, 0, 1, sg * (0.1 * rise + elbow * open));
@@ -112,9 +201,9 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
       turn('lowerarm01' + s, 0, 1, 0, -sg * 1.0 * pray);
       twist('lowerarm01' + s, -sg * (0.5 * rise + palm * open + 0.9 * pray));
       turn('wrist' + s, 0, 0, 1, sg * (0.1 * rise + 0.3 * open * (fistK ? 0 : 1)));
-      fist(fistK * open, s);
+      fist(Math.max(fistK * open, (SIG === 'machine' || SIG === 'hero') ? most * 0.6 : 0, roll * 0.8), s);
     }
-    const beat = p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0;
+    const beat = (p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0) + flare * 0.06;
     wings.forEach((w) => w.update(p.wings, p.time, beat));
   }
   function glow(v: number) {
