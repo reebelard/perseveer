@@ -243,6 +243,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   /* the all-done cinematic: it takes the camera, the pose and the light, then hands them back */
   let cine: { tl: Timeline; t: number; w: number; skip: number; climaxed: boolean; onEnd?: () => void } | null = null;
   let burst = 0, ring2 = -1, cineLit = 0, cineRoll = 0;
+  /* deep work: the world calms and dims, the music moves it less */
+  let focusT = 0, focusK = 0;
   const cv: View = [0, 0, 0, 0, 0], cPos = new THREE.Vector3(), cLook = new THREE.Vector3(), heroC = new THREE.Vector3();
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -270,7 +272,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     const hush = cw ? lerp(1, cineLit ? lerp(1 - (cine?.tl.script.hush ?? 0) * 0.6, 1.12, cineLit) : 1 - (cine?.tl.script.hush ?? 0) * (1 - 0.4 * Math.min(1, (cine?.t ?? 0) / (cine?.tl.climax ?? 1))), cw) : 1;
     burst = Math.max(0, burst - dt / 1.8);
     // music, scaled by how much of the day is done
-    const a = phase === 'day' ? music() : SILENT, r = V.react;
+    focusK += (focusT - focusK) * Math.min(1, dt * 0.5);
+    const a = phase === 'day' ? music() : SILENT, r = V.react * (1 - 0.7 * focusK);
     bass = env(bass, a.bass, dt, reduce ? 0.4 : 0.07, reduce ? 0.9 : 0.32);
     mid = env(mid, a.mid, dt, 0.15, 0.6); high = env(high, a.high, dt, 0.05, 0.25); lvl = env(lvl, a.level, dt, 0.5, 1.6);
     if (a.beat > 0 && !reduce && r > 0.15) {
@@ -295,7 +298,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     // from high or far, a glossy floor mirrors the key into a hot spot: the key eases down as the camera pulls away
     const camD = Math.hypot(cam.position.x - heroC.x, cam.position.z - heroC.z);
     const high2 = cw ? 1 - Math.max(0.4 * clamp((cam.position.y - 2.4) / 3, 0, 1), 0.5 * clamp((camD - 6.5) / 5, 0, 1)) * cw : 1;
-    key.intensity = high2 * hush * 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
+    key.intensity = (1 - 0.4 * focusK) * high2 * hush * 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
     fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(Math.max(V.rim, cw), 2) * (1 + V.flare * 0.6 + cw * (1 - cineLit) * 0.5) * (1 + 0.16 * B + 0.22 * snareP + 0.1 * mA);
     if (time - todAt > 60) { todAt = time; tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60); }
     todTint.lerp(tod.tint, Math.min(1, dt * 0.2)); todLight += (tod.light - todLight) * Math.min(1, dt * 0.2);
@@ -308,13 +311,13 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     hemi.intensity = ((pal?.hemi ?? 0.14) + V.grade * 0.12) * todLight;
     envW?.update(time, { B, M, H, beat: a.beat * r, day: V.key });
     // embers ride the kick upward; ash shimmers with the high end
-    emberClock += dt * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r + burst * 2.4) * (1 + 0.8 * mA + 0.5 * mE + 0.6 * dropLift - 0.45 * mC - 0.4 * mD + 0.2 * mW); ashClock += dt * (1 + lift * 0.3 * r);
+    emberClock += dt * (1 - 0.6 * focusK) * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r + burst * 2.4) * (1 + 0.8 * mA + 0.5 * mE + 0.6 * dropLift - 0.45 * mC - 0.4 * mD + 0.2 * mW); ashClock += dt * (1 + lift * 0.3 * r);
     embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55 + burst * 0.9; embers.uniforms.tw.value = H * 0.8 + hatP * 0.6;
     ash.uniforms.t.value = ashClock; ash.uniforms.b.value = 0.18 + V.atmo * 0.5; ash.uniforms.tw.value = H * 0.5 + hatP * 0.4;
     shaftMat.uniforms.o.value = cw * cineLit * (cine?.tl.script.big ? 0.22 : 0.1) + 0.05 * V.key + 0.16 * V.atmo + 0.14 * V.flare + 0.08 * M + 0.08 * mE + 0.08 * dropLift;
     emberMats.forEach((m) => (m.emissiveIntensity = 0.6 + V.key * 0.6 + V.flare * 4 + B * 1.4));
     coalMats.forEach((m) => (m.emissiveIntensity = 0.35 + V.key * 0.5 + V.flare * 2.2 + Math.sin(time * 2.3) * 0.08 + B * 0.9));
-    bloom.strength = (0.55 + cw * 0.18 * cineLit * (1 - burst * 0.3) + V.flare * 0.6 + breathe * 0.12 + 0.12 * mE + 0.08 * mW + 0.1 * dropLift) * (0.6 + 0.4 * high2); bloom.radius = 0.55 + 0.25 * mC + 0.15 * mW; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
+    bloom.strength = (0.55 + cw * 0.18 * cineLit * (1 - burst * 0.3) + V.flare * 0.6 + breathe * 0.12 + 0.12 * mE + 0.08 * mW + 0.1 * dropLift) * (0.6 + 0.4 * high2) * (1 - 0.3 * focusK); bloom.radius = 0.55 + 0.25 * mC + 0.15 * mW; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
     if (ring2 >= 0) { ring2 += dt; if (ring2 > 0.55) { ring2 = -1; const rp = ripples[ripI++ % ripples.length]; rp.t = 0; } }
     if (ringT >= 0) { ringT += dt / 2.2; const s = 0.5 + ringT * 15; ring.scale.set(s, s, s); ringMat.opacity = Math.max(0, 0.9 * (1 - ringT)); if (ringT >= 1) ringT = -1; }
     for (const rp of ripples) {
@@ -393,6 +396,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       cine = { tl: layout(script, landing, period), t: 0, w: 0, skip: -1, climaxed: false, onEnd }; ringT = -1;
       return cine.tl.climax;
     },
+    /** Deep work: calm and dim the world (eased over a few seconds), or bring it back. */
+    focus(on: boolean) { focusT = on ? 1 : 0; },
     /** The day is sealed: a slow ring outward from the character, the embers settle. */
     seal() { if (phase === 'day' && !reduce) { ringT = 0; ring2 = 0; burst = 0.35; } },
     /** A tap: the camera glides home in 0.6 s and the day is back. */

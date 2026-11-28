@@ -5,6 +5,7 @@
  * Hold to choose (3 s): camera pushes in, light and particles build, a riser climbs. Release early and it falls back.
  */
 import * as THREE from 'three';
+import { reduced } from '../motion';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPipeline, renderPrefs, PRESETS } from '../world/render';
 import { buildEnv, type Env } from '../world/envs';
@@ -14,7 +15,7 @@ export interface Station { id: CharacterId; colour: string; note: number; motion
 const SP = 4.4;
 
 export function createSelect(canvas: HTMLCanvasElement, stations: Station[], start = 0) {
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = reduced();
   const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(); scene.background = L(0x050504); scene.fog = new THREE.FogExp2(L(0x050504).getHex(), 0.07);

@@ -11,7 +11,7 @@
   import { attack, release, dur } from '../motion';
   import { MILESTONES } from '../world/cinema';
 
-  let { onfood, onreplay, open }: { onfood: (date: string) => void; onreplay?: (date: string) => void; open?: string } = $props();
+  let { onfood, onreplay, onreview, open }: { onfood: (date: string) => void; onreplay?: (date: string) => void; onreview?: () => void; open?: string } = $props();
   let data = $state<{ days: DayRecord[]; current: number; best: number } | null>(null);
   let picked = $state<string | null>(null);
   let detail = $state<{ tasks: Task[]; entries: Entry[]; cine: { c: string; v: number; m: boolean } | null; song: string | null } | null>(null);
@@ -205,7 +205,7 @@
     <!-- weeks -->
     {#if weeks.length}
       <section class="block">
-        <h4>Weeks</h4>
+        <h4>Weeks{#if onreview}<button class="rev" onclick={onreview}>This week's review</button>{/if}</h4>
         <ul class="weeks">
           {#each weeks.slice(0, 8) as w (w.w)}
             <li>
@@ -316,6 +316,7 @@
   .meta span { width: 58px; flex: none; color: var(--text-muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
 
   .block { display: flex; flex-direction: column; gap: 8px; }
+  .rev { float: right; border: 0; background: none; color: var(--text-secondary); font: 400 12px var(--body); text-transform: none; letter-spacing: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .block h4 { margin: 0; font: 600 14px var(--display); letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
   .runs { display: flex; flex-direction: column; gap: 5px; }
   .run { position: relative; display: flex; align-items: center; gap: 8px; }

@@ -7,6 +7,7 @@
   import { isTauri } from '../platform';
   import { sounds, THEMES, type ThemeId } from '../audio/sounds.svelte';
   import { renderPrefs } from '../world/render';
+  import { canNotify } from '../reminders';
   import { attack, dur, reduced } from '../motion';
 
   let { onclose, onblur, onquality }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void } = $props();
@@ -34,6 +35,12 @@
   async function importPack(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
     try { const id = await sounds.importFile(f); soundNote = `${THEMES.find((t) => t.id === id)?.name ?? id} is on this device.`; } catch (err) { soundNote = (err as Error).message; sounds.play('error'); }
+  }
+  let notifyNote = $state('');
+  async function setRemind(k: 'evening' | 'bedtime', on: boolean) {
+    if (on && !(await canNotify(true))) { notifyNote = 'Notifications are blocked for Aura. Allow them in your system settings to get reminders.'; }
+    else notifyNote = '';
+    await app.setReminders({ [k]: on });
   }
   const kb = (b: number) => (b / 1024).toFixed(0) + ' KB';
   const pretty = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
@@ -74,6 +81,37 @@
     </div>
     <label class="check"><input type="checkbox" checked={app.perfOverlay} onchange={(e) => app.setPerfOverlay((e.target as HTMLInputElement).checked)} /> Show frame rate</label>
     <p class="note">Reduced motion follows your system setting: the world stays still, the music only glows, and transitions are instant.</p>
+  </section>
+
+  <section>
+    <h3>Comfort</h3>
+    <div class="field">
+      <span class="fl">Motion</span>
+      <div class="seg three" role="radiogroup" aria-label="Motion">
+        {#each [['system', 'Follow system'], ['reduce', 'Reduce'], ['full', 'Full']] as [v, l] (v)}<button role="radio" aria-checked={app.motion === v} onclick={() => app.setComfort('motion', v)}>{l}</button>{/each}
+      </div>
+    </div>
+    <div class="field">
+      <span class="fl">Text size</span>
+      <div class="seg four" role="radiogroup" aria-label="Text size">
+        {#each [[0.9, 'Small'], [1, 'Normal'], [1.15, 'Large'], [1.3, 'Larger']] as [v, l] (v)}<button role="radio" aria-checked={app.textSize === v} onclick={() => app.setComfort('textSize', v)}>{l}</button>{/each}
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" checked={app.contrast} onchange={(e) => app.setComfort('contrast', (e.target as HTMLInputElement).checked)} /> Higher contrast</label>
+    <p class="note">Always on: no flashing anywhere. Light follows the music with eased, capped changes, never a strobe; shake has its own slider above and stops with reduced motion. Reduced motion swaps every cinematic and transition for a calm, still version.</p>
+  </section>
+
+  <section>
+    <h3>Reminders</h3>
+    <label class="check"><input type="checkbox" checked={app.reminders.evening} onchange={(e) => setRemind('evening', (e.target as HTMLInputElement).checked)} /> In the evening, if musts are still open
+      <input class="time" type="time" value={app.reminders.eveningAt} onchange={(e) => app.setReminders({ eveningAt: (e.target as HTMLInputElement).value })} aria-label="Evening reminder time" /></label>
+    <label class="check"><input type="checkbox" checked={app.reminders.bedtime} onchange={(e) => setRemind('bedtime', (e.target as HTMLInputElement).checked)} /> Before bed, if tomorrow isn't set
+      <input class="time" type="time" value={app.reminders.bedtimeAt} onchange={(e) => app.setReminders({ bedtimeAt: (e.target as HTMLInputElement).value })} aria-label="Bedtime reminder time" /></label>
+    <div class="row quiet"><span>Quiet hours</span>
+      <input class="time" type="time" value={app.reminders.quietFrom} onchange={(e) => app.setReminders({ quietFrom: (e.target as HTMLInputElement).value })} aria-label="Quiet hours start" />
+      <span>to</span><input class="time" type="time" value={app.reminders.quietTo} onchange={(e) => app.setReminders({ quietTo: (e.target as HTMLInputElement).value })} aria-label="Quiet hours end" /></div>
+    <p class="note">Each one at most once a day, and only while Aura is running in the background. If you're looking at Aura, it won't interrupt you.</p>
+    {#if notifyNote}<p class="note strong">{notifyNote}</p>{/if}
   </section>
 
   <section>
@@ -153,6 +191,10 @@
   .seg { display: grid; grid-template-columns: 1.4fr 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
   .seg.five { grid-template-columns: repeat(5, 1fr); }
   .seg.three { grid-template-columns: repeat(3, 1fr); }
+  .seg.four { grid-template-columns: repeat(4, 1fr); }
+  .fl { font-size: 13px; color: var(--text); }
+  .time { width: auto; min-height: 32px; margin-left: auto; padding: 0 8px; }
+  .quiet { align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
   .theme { display: flex; flex-direction: column; gap: 6px; }
   .tl { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--text); }
   .tl small { margin: 0; }

@@ -15,6 +15,10 @@ export function bezier(x1: number, y1: number, x2: number, y2: number) {
 export const attack = bezier(0.2, 0.9, 0.1, 1);
 export const release = bezier(0.3, 0, 0.1, 1);
 export const camera = bezier(0.45, 0, 0.15, 1);
-export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Reduced motion: the app setting when set ("reduce" / "full"), else the system's. */
+export const reduced = () => {
+  const o = typeof document !== 'undefined' ? document.documentElement.dataset.motion : undefined;
+  return o === 'reduce' ? true : o === 'full' ? false : matchMedia('(prefers-reduced-motion: reduce)').matches;
+};
 /** Duration helper: collapses to 1 ms when the user asks for reduced motion. */
 export const dur = (ms: number) => (reduced() ? 1 : ms);

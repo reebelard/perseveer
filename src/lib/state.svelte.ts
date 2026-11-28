@@ -46,6 +46,12 @@ class App {
   quality = $state<'auto' | 'ultra' | 'high' | 'balanced' | 'battery'>('auto');
   perfOverlay = $state(false);
   shake = $state(0.35);
+  /** comfort: motion (follow the system, or force reduce / full), text size, higher contrast */
+  motion = $state<'system' | 'reduce' | 'full'>('system');
+  textSize = $state(1);
+  contrast = $state(false);
+  /** reminders: evening nudge if musts are open, bedtime nudge to set tomorrow, quiet hours */
+  reminders = $state({ evening: true, eveningAt: '20:30', bedtime: true, bedtimeAt: '22:15', quietFrom: '23:00', quietTo: '07:00' });
   best = $state(0);
   speed = $state(1);
   muted = $state(false);
@@ -55,6 +61,8 @@ class App {
   /** foods logged on several days in the last month, most often first */
   frequent = $state<Entry[]>([]);
   savedMeals = $state<SavedMeal[]>([]);
+  /** a deep work block in progress: when it started and how long it runs (survives a restart) */
+  focus = $state<{ start: number; minutes: number } | null>(null);
   targets = $state<Targets | null>(null);
   foodMust = $state(true);
 
@@ -88,6 +96,8 @@ class App {
     this.quality = await getSetting('quality', 'auto');
     this.perfOverlay = await getSetting('perfOverlay', false);
     this.shake = await getSetting('shake', 0.35);
+    this.motion = await getSetting('motion', 'system'); this.textSize = await getSetting('textSize', 1); this.contrast = await getSetting('contrast', false);
+    this.reminders = { ...this.reminders, ...(await getSetting('reminders', {})) };
     await this.refresh();
     const d = await db.days.get(this.today);
     this.revealPending = !!(d?.sealedAt && !d.revealedAt);
@@ -104,6 +114,7 @@ class App {
     this.ownFoods = await db.foods.toArray();
     await this.loadRecent();
     this.savedMeals = await getSetting<SavedMeal[]>('savedMeals', []);
+    this.focus = await getSetting<{ start: number; minutes: number } | null>('focus', null);
     this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
   }
@@ -212,6 +223,18 @@ class App {
     const live = this.entries.find((x) => x.uid === e.uid); if (live) live.meal = meal;
     if (e.id) await db.entries.update(e.id, { meal });
     return { ...e, meal };
+  }
+  /* ---------- deep work ---------- */
+  async startFocus(minutes: number) { this.focus = { start: Date.now(), minutes }; await setSetting('focus', $state.snapshot(this.focus)); }
+  /** End the block. With `log`, it goes on today as a finished extra ("Deep work · 90 min"). */
+  async endFocus(log: boolean) {
+    const f = this.focus; this.focus = null; await setSetting('focus', null);
+    if (!f || !log) return 0;
+    const min = Math.min(f.minutes, Math.round((Date.now() - f.start) / 60000)); if (min < 5) return 0;
+    const task: Task = { date: this.today, title: `Deep work · ${min} min`, kind: 'extra', done: true, doneAt: Date.now(), order: this.tasks.length + 1, uid: uid() };
+    this.tasks = [...this.tasks, task];
+    const id = await db.tasks.add($state.snapshot(task) as Task); const live = this.tasks.find((x) => x.uid === task.uid); if (live) live.id = id;
+    return min;
   }
   /** Keep a meal to log again in one tap. */
   async saveMeal(name: string, items: Entry[]) {
@@ -342,6 +365,8 @@ class App {
   async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
   async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
   async setQuality(v: typeof this.quality) { this.quality = v; await setSetting('quality', v); }
+  async setComfort(k: 'motion' | 'textSize' | 'contrast', v: unknown) { (this as unknown as Record<string, unknown>)[k] = v; await setSetting(k, v); }
+  async setReminders(r: Partial<typeof this.reminders>) { this.reminders = { ...this.reminders, ...r }; await setSetting('reminders', $state.snapshot(this.reminders)); }
   async setShake(v: number) { this.shake = v; await setSetting('shake', v); }
   async setPerfOverlay(v: boolean) { this.perfOverlay = v; await setSetting('perfOverlay', v); }
   async setSpeed(s: number) { this.speed = s; await setSetting('speed', s); }

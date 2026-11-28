@@ -4,6 +4,14 @@
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
   import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
+  import CommandBar from './lib/ui/CommandBar.svelte';
+  import { reduced } from './lib/motion';
+  import { check as checkReminders, notify } from './lib/reminders';
+  import WeeklyReview from './lib/ui/WeeklyReview.svelte';
+  import { addDays as plusDays } from './lib/time';
+  import FocusCard from './lib/ui/FocusCard.svelte';
+  import { matchTask, type Intent } from './lib/commands';
+  import { MEAL_NAMES, mealNow } from './lib/state.svelte';
   import type { CharacterId } from './lib/world/characters';
   import { renderPrefs, isPhone, autoPreset, type Preset } from './lib/world/render';
   import { persistStorage, isTauri } from './lib/platform';
@@ -37,6 +45,22 @@
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean } | null>(null), sealNudge = $state(false);
   let cineTimer = 0, daysOpen = $state<string | undefined>();
+  let cmdOpen = $state(false), focusPick = $state(false), logged = $state<string | null>(null), reviewOpen = $state(false), reviewWeek = $state('');
+  /** Monday of the week to review: this week from Sunday evening, last week until Monday afternoon. */
+  function weekToReview(): string | null {
+    const now = new Date(), dow = now.getDay(), h = now.getHours();
+    const monday = (offset: number) => plusDays(app.today, -((dow + 6) % 7) + offset);
+    if (dow === 0 && h >= 17) return monday(0);
+    if (dow === 1 && h < 14) return monday(-7);
+    return null;
+  }
+  function openReview(week = weekToReview() ?? plusDays(app.today, -((new Date().getDay() + 6) % 7))) { reviewWeek = week; reviewOpen = true; void setSetting('reviewSeen:' + week, true); }
+  async function maybeReview() {
+    const w = weekToReview(); if (!w || !app.onboarded || app.revealPending) return;
+    if (await getSetting('reviewSeen:' + w, false)) return;
+    const started = await getSetting<string>('startedOn', app.today); if (started > plusDays(w, 3)) return; // too new to review
+    setTimeout(() => { if (!cine && !wallOpen && !app.focus) openReview(w); }, 2500);
+  }
   let moment = $state<string | null>(null);
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
@@ -114,6 +138,85 @@
     // the sound and the verdict arrive with the climax
     cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone'); verdict = true; }, Math.max(0, at * 1000 - 25));
   }
+  /* ---------- deep work ---------- */
+  $effect(() => { world?.focus(!!app.focus); });
+  async function startFocus(min: number) {
+    focusPick = false; sheet = null; await app.startFocus(min);
+    // focus music: a song read as calm, if there is one
+    const calm = library.tracks.find((t) => (t.mood ?? t.auto) === 'calm');
+    if (calm && calm.id !== library.current) await library.play(calm.id);
+    if (library.current != null && !library.playing) void library.start();
+  }
+  async function endFocus(log: boolean) {
+    if (!app.focus) return;
+    const min = await app.endFocus(log); pushDay();
+    if (!min) return;
+    if (document.hidden) void notify('Deep work done.', `Logged · ${min} min.`);
+    world?.seal(); sounds.play('allDone');
+    logged = `Deep work · ${min} min`; setTimeout(() => (logged = null), 3200);
+  }
+
+  /* ---------- the command bar ---------- */
+  const taskOf = (q: string, done?: boolean) => matchTask(app.tasks.filter((t) => done == null || t.done === done), q);
+  function describe(i: Intent): string {
+    switch (i.kind) {
+      case 'log': return `Log ${i.items.join(' · ')} to ${MEAL_NAMES[mealNow()].toLowerCase()}`;
+      case 'done': { const t = taskOf(i.task, false); return t ? `Complete “${t.title}”` : 'No open task like that today.'; }
+      case 'undo': { const t = taskOf(i.task, true); return t ? `Mark “${t.title}” not done` : 'No finished task like that today.'; }
+      case 'add': return `Add ${i.extra ? 'an extra' : 'a must'} for ${i.tomorrow ? 'tomorrow' : 'today'}: “${i.title}”`;
+      case 'song': return { next: 'Next song', prev: 'Previous song', play: 'Play the music', pause: 'Pause the music' }[i.to];
+      case 'focus': return `Start ${i.minutes} min of deep work`;
+      case 'focusEnd': return app.focus ? 'End deep work and log it' : 'No deep work running.';
+      case 'open': return 'Open ' + { food: 'Food', days: 'Days', day: 'the day', wall: 'the wall', admire: 'the wall', music: 'your songs', settings: 'settings', seal: 'tomorrow', review: 'the weekly review' }[i.what];
+      case 'replay': return app.wonToday ? "Replay today's cinematic" : "Today isn't won yet.";
+      default: return '';
+    }
+  }
+  async function run(i: Intent): Promise<string> {
+    switch (i.kind) {
+      case 'log': {
+        const { findFood } = await import('./lib/food/quick');
+        const own = app.ownFoods.map((f) => ({ id: String(f.id), n: f.n, a: [], u: f.u, g: f.g, k: f.k, p: f.p, c: f.c, f: f.f, own: true }));
+        const recent = new Set(app.recent.map((e) => e.foodId)), ok: string[] = [], miss: string[] = []; let won = false;
+        for (const it of i.items) { const r = findFood(it, own, recent); if (r) { won = app.logFood(r.food, r.grams) || won; ok.push(`${r.food.n.split(',')[0]} ${Math.round(r.grams)} g`); } else miss.push(it); }
+        if (ok.length) { sounds.play('foodLogged'); after(won); }
+        return (ok.length ? `Logged. ${ok.join(' · ')}` : '') + (miss.length ? `${ok.length ? '. ' : ''}Couldn't find ${miss.join(', ')}; add it in Food.` : '');
+      }
+      case 'done': case 'undo': {
+        const t = taskOf(i.task, i.kind === 'undo'); if (!t) return describe(i);
+        toggle(t); return i.kind === 'done' ? '' : `“${t.title}” is open again.`;
+      }
+      case 'add': { await app.addTask(i.tomorrow ? plusDays(app.today, 1) : app.today, i.title, i.extra ? 'extra' : 'must'); sounds.play('confirm'); pushDay(); return `Added “${i.title}”${i.tomorrow ? ' for tomorrow' : ''}.`; }
+      case 'song':
+        if (i.to === 'next') await library.next(); else if (i.to === 'prev') await library.prev(); else if (i.to === 'play') await library.start(); else await library.pause();
+        return '';
+      case 'focus': await startFocus(i.minutes); return '';
+      case 'focusEnd': await endFocus(true); return '';
+      case 'open':
+        if (i.what === 'food' || i.what === 'days' || i.what === 'day') { tab = i.what; if (i.what === 'food') foodDay = app.today; }
+        else if (i.what === 'wall' || i.what === 'admire') wallOpen = true;
+        else if (i.what === 'review') openReview();
+        else sheet = i.what;
+        return '';
+      case 'replay': if (app.wonToday) void playCine(app.today, true); return app.wonToday ? '' : describe(i);
+      default: return '';
+    }
+  }
+  /** Laptop shortcuts; never while typing, never over a cinematic or the wall. */
+  function shortcut(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); cmdOpen = !cmdOpen; return; }
+    const el = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || cmdOpen || cine || wallOpen || intro !== 'done' || el.closest('input, textarea, select, [contenteditable]')) return;
+    const k = e.key;
+    if (k === '/' || k === '?') { e.preventDefault(); cmdOpen = true; }
+    else if (k === '1') tab = 'day'; else if (k === '2') { foodDay = app.today; tab = 'food'; } else if (k === '3') tab = 'days';
+    else if (k === 'n' || k === 'N') { e.preventDefault(); tab = 'day'; setTimeout(() => (document.querySelector('.day input[aria-label="Task name"]') as HTMLInputElement | null)?.focus(), 60); }
+    else if (k === 'f' || k === 'F') { e.preventDefault(); foodDay = app.today; tab = 'food'; setTimeout(() => (document.querySelector('input[aria-label="Log food"]') as HTMLInputElement | null)?.focus(), 80); }
+    else if (k === 't' || k === 'T') sheet = 'seal';
+    else if (k === 'w' || k === 'W') wallOpen = true;
+    else if (k === 'm' || k === 'M') sheet = 'music';
+    else if (k === ']') void library.next(); else if (k === '[') void library.prev();
+  }
   function skipCine() { if (!cine) return; clearTimeout(cineTimer); world?.skipCinematic(); }
   /**
    * Completions land on the music: the reaction and its sound wait for the next half beat when it's close
@@ -145,9 +248,11 @@
   /* the world follows the chosen character; it is built after the select so only one 3D scene runs at a time */
   $effect(() => {
     if (!app.ready || !app.chosen || reselect || !host) return;
-    const key = app.identity + '|' + presetKey;
+    const key = app.identity + '|' + presetKey + '|' + app.motion;
     if (worldOf === key && world) return;
     world?.dispose(); worldReady = false; worldOf = key;
+    if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
+    renderPrefs.reduce = reduced(); // the world reads this once, when it's built
     const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
     world = w;
     w.frame(1.1);
@@ -167,6 +272,14 @@
   $effect(() => { if (app.pendingMiss) sounds.play('notify'); });
   $effect(() => { if (intro === 'on') setTimeout(() => sounds.play('welcome'), 380); });
   $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); renderPrefs.shake = app.shake; });
+  /* comfort settings live on the document so every screen follows them */
+  $effect(() => {
+    const d = document.documentElement;
+    if (app.motion === 'system') delete d.dataset.motion; else d.dataset.motion = app.motion;
+    renderPrefs.reduce = reduced();
+    if (app.contrast) d.dataset.contrast = 'high'; else delete d.dataset.contrast;
+    d.style.setProperty('--ui-zoom', String(app.textSize));
+  });
   /* quality: the user's pick, or the device's own (battery when it runs low); a change rebuilds the scene */
   let lowBattery = $state(false), presetKey = $state('');
   $effect(() => {
@@ -189,6 +302,7 @@
     // every button gets its tap, every hover a whisper (mouse only); specific moments play their own sound
     const QUIET = '[data-sound="none"], .band, [role=tab], .tracks .name, .card';
     const press = (e: PointerEvent) => {
+      if (app.focus) return; // deep work is quiet
       const el = (e.target as HTMLElement).closest('button, [role=radio], label.btn, label.file, input[type=checkbox], select'); if (!el || el.closest(QUIET)) return;
       if (el.matches('[role=radio]')) sounds.play('toggleOn');
       else if (el.matches('input[type=checkbox]')) sounds.play((el as HTMLInputElement).checked ? 'toggleOff' : 'toggleOn');
@@ -212,6 +326,7 @@
       void wall.load();
       await startIntro();
       if (intro === 'done' && id != null && !perfMode) void library.start();
+      if (!perfMode) void maybeReview();
       // once a day, in the background: mirror new songs and pictures, snapshot everything
       if (app.onboarded) setTimeout(() => void dailyBackup().catch(() => {}), 6000);
     });
@@ -221,10 +336,14 @@
     // silence when the app isn't in front; back with a fade when it is
     let resume = false;
     const vis = () => {
-      if (document.hidden) { resume = library.playing; if (resume) void library.pause(); }
+      // deep work keeps its music going while you work in other windows
+      if (document.hidden) { if (app.focus) return; resume = library.playing; if (resume) void library.pause(); }
       else if (resume) { resume = false; void library.start(); }
     };
     document.addEventListener('visibilitychange', vis);
+    // reminders: checked each minute and when Aura goes to the background
+    const remind = () => { if (!app.ready || !app.onboarded) return; void checkReminders({ today: app.today, open: Math.max(0, app.mustsTotalAll - app.mustsDoneAll), won: app.wonToday, tomorrowSealed: app.tomorrowSealed, hidden: document.hidden, r: $state.snapshot(app.reminders) }); };
+    const remindT = setInterval(remind, 60000); document.addEventListener('visibilitychange', remind);
     // Windows app: fade the music out before the window closes
     let unlisten: (() => void) | undefined;
     if ('__TAURI_INTERNALS__' in window) {
@@ -237,7 +356,7 @@
         });
       }).catch(() => {});
     }
-    return () => { removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
+    return () => { clearInterval(remindT); document.removeEventListener('visibilitychange', remind); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
   });
 </script>
 
@@ -245,7 +364,7 @@
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 {#if moment}<div class="moment" style:background-image={`url(${moment})`} transition:fade={{ duration: dur(1200), easing: release }} aria-hidden="true"></div>{/if}
 
-<div class="root" class:cinema={!!cine} style:--id={app.colour}>
+<div class="root" class:cinema={!!cine} class:focusing={!!app.focus} style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if restoreOffer}
@@ -315,7 +434,7 @@
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else}
-            <DaysView open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
+            <DaysView onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
           {/if}
         </div>
       {/key}
@@ -328,8 +447,9 @@
       <div class="tools">
         <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sheet = 'seal')}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
         <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add your songs'}</span></button>
+        <button onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}>Focus</button>
         <button onclick={() => (wallOpen = true)}>Wall</button>
-        <button aria-label="Settings" onclick={() => (sheet = 'settings')}>Settings</button>
+        <button class="icon" aria-label="Settings" title="Settings" onclick={() => (sheet = 'settings')}><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M10.3 3h3.4l.5 2.4 1.8.8 2.1-1.3 2.4 2.4-1.3 2.1.8 1.8 2.4.5v3.4l-2.4.5-.8 1.8 1.3 2.1-2.4 2.4-2.1-1.3-1.8.8-.5 2.4h-3.4l-.5-2.4-1.8-.8-2.1 1.3-2.4-2.4 1.3-2.1-.8-1.8L3 13.7v-3.4l2.4-.5.8-1.8-1.3-2.1 2.4-2.4 2.1 1.3 1.8-.8.5-2.4Z"/></svg></button>
       </div>
       {#if library.blocked}<p class="hint">Tap anywhere to start your song.</p>{/if}
     </section>
@@ -349,7 +469,11 @@
   <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>
   <button class="skip" onclick={skipCine} aria-label="Skip the cinematic"><span>Tap to skip</span></button>
 {/if}
-<svelte:window onkeydown={(e) => { if (cine && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); skipCine(); } }} />
+<svelte:window onkeydown={(e) => { if (cine && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); skipCine(); return; } shortcut(e); }} />
+{#if reviewOpen}<WeeklyReview week={reviewWeek} onclose={() => (reviewOpen = false)} />{/if}
+{#if cmdOpen}<CommandBar {run} {describe} onclose={() => (cmdOpen = false)} />{/if}
+{#if (app.focus || focusPick) && intro === 'done' && !cine}<FocusCard onstart={startFocus} onend={endFocus} oncancel={() => (focusPick = false)} />{/if}
+<p class="verdict" class:on={!!logged} aria-live="polite">{logged ? 'Logged.' : ''}<small>{logged ?? ''}</small></p>
 
 {#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
 {#if app.perfOverlay}<PerfOverlay />{/if}
@@ -366,9 +490,10 @@
   .moment { position: fixed; inset: 0; background-size: cover; background-position: center; pointer-events: none; animation: push 5.4s var(--ease-camera) both;
     -webkit-mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); filter: brightness(.6) saturate(.9); }
   @keyframes push { from { transform: scale(1); } to { transform: scale(1.06); } }
-  .root { position: fixed; inset: 0; pointer-events: none; }
+  .root { position: fixed; inset: 0; pointer-events: none; zoom: var(--ui-zoom, 1); }
   .root > :global(.head), .root > :global(.day) { transition: opacity 520ms var(--ease-release); }
   .root.cinema > :global(.head), .root.cinema > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 380ms; }
+  .root.focusing > :global(.head), .root.focusing > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 1600ms; }
   .bars { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
   .bars i { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: bar 700ms var(--ease-attack) both; }
   .bars i:first-child { top: 0; transform-origin: top; } .bars i:last-child { bottom: 0; transform-origin: bottom; }
@@ -409,6 +534,7 @@
   .tools button { position: relative; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
     transition: border-color var(--hover-t) var(--ease-attack), color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack), background-color var(--hover-t) var(--ease-attack); }
   .tools .glow { border-color: var(--id); color: var(--text); }
+  .tools .icon { padding: 0; width: 40px; justify-content: center; }
   .song .sn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 11px; }
   .eq i { width: 2px; height: 40%; background: var(--id); animation: eq 900ms ease-in-out infinite; }

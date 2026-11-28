@@ -31,4 +31,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--text); outl
 .title { font: 500 22px/1.15 var(--display); color: var(--text); }
 .display-1 { font: 600 clamp(40px, 5vw, 56px)/1 var(--display); color: var(--text-bright); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion='full']) *, :root:not([data-motion='full']) *::before, :root:not([data-motion='full']) *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
+:root[data-motion='reduce'] *, :root[data-motion='reduce'] *::before, :root[data-motion='reduce'] *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+/* higher contrast: brighter secondary text and lines, darker panels behind text */
+:root[data-contrast='high'] { --text-muted: #b9b0a3; --text-secondary: #d4ccbf; --text: #f4eee4; --line: #6a6157; --line-strong: #8a8074; }
+:root[data-contrast='high'] .scrim { background: linear-gradient(270deg, rgba(5,5,4,.94) 0 34%, rgba(5,5,4,.2) 62%), linear-gradient(0deg, rgba(5,5,4,.85), rgba(5,5,4,0) 46%) !important; }
