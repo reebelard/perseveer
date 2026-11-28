@@ -1,4 +1,4 @@
-import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry, type OwnFood, type Targets } from './db';
+import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry, type OwnFood, type Targets, type Meal, type SavedMeal } from './db';
 import type { Food } from './food/search';
 import { dayKey, addDays } from './time';
 
@@ -14,6 +14,13 @@ export const IDENTITIES: Identity[] = [
 ];
 /** Worlds still being built fall back to the field of ash, and the app says so. */
 export const worldFor = (k: string) => IDENTITIES.find((i) => i.k === k)?.world ?? 'phoenix';
+
+/** The meal a food logged now belongs to, by the clock (the user can move it). */
+export function mealNow(at = Date.now()): Meal {
+  const h = new Date(at).getHours(); return h < 4 ? 'dinner' : h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 19 ? 'snacks' : 'dinner';
+}
+export const mealOf = (e: Entry): Meal => e.meal ?? mealNow(e.at);
+export const MEAL_NAMES: Record<Meal, string> = { breakfast: 'Breakfast', pre: 'Pre-workout', post: 'Post-workout', lunch: 'Lunch', snacks: 'Snacks', dinner: 'Dinner' };
 
 let seq = 0;
 /** Unique per entry, even when two land in the same millisecond. */
@@ -45,6 +52,9 @@ class App {
   entries = $state<Entry[]>([]);
   ownFoods = $state<OwnFood[]>([]);
   recent = $state<Entry[]>([]);
+  /** foods logged on several days in the last month, most often first */
+  frequent = $state<Entry[]>([]);
+  savedMeals = $state<SavedMeal[]>([]);
   targets = $state<Targets | null>(null);
   foodMust = $state(true);
 
@@ -93,6 +103,7 @@ class App {
     this.entries = (await db.entries.where('date').equals(this.today).sortBy('at')).map((e) => ({ ...e, uid: e.uid ?? 'db' + e.id }));
     this.ownFoods = await db.foods.toArray();
     await this.loadRecent();
+    this.savedMeals = await getSetting<SavedMeal[]>('savedMeals', []);
     this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
   }
@@ -144,6 +155,8 @@ class App {
   /** Which cinematic a day had, so Days can replay the same one. */
   async cineOf(date: string) { return getSetting<{ c: string; v: number; m: boolean } | null>('cine:' + date, null); }
   async saveCine(date: string, rec: { c: string; v: number; m: boolean }) { await setSetting('cine:' + date, rec); }
+  /** The song playing when the day was won. */
+  async saveDaySong(date: string, name: string) { await setSetting('song:' + date, name); }
   /** Copy today's musts to tomorrow in one tap. */
   async repeatMusts() { for (const t of this.musts) if (!this.tomorrow.some((x) => x.title === t.title)) await this.addTask(addDays(this.today, 1), t.title, 'must'); }
 
@@ -160,12 +173,16 @@ class App {
     const seen = new Set<string>(); const out: Entry[] = [];
     for (const e of last) { if (!seen.has(e.foodId)) { seen.add(e.foodId); out.push(e); } if (out.length >= 8) break; }
     this.recent = out;
+    const month = await db.entries.where('at').above(Date.now() - 30 * 864e5).toArray();
+    const by = new Map<string, { e: Entry; days: Set<string> }>();
+    for (const e of month) { const x = by.get(e.foodId) ?? { e, days: new Set() }; x.days.add(e.date); if (e.at > x.e.at) x.e = e; by.set(e.foodId, x); }
+    this.frequent = [...by.values()].filter((x) => x.days.size >= 2).sort((a, b) => b.days.size - a.days.size).slice(0, 8).map((x) => x.e);
   }
   /** Optimistic like ticks. Returns true when this entry wins the day. */
-  logFood(food: Food, grams: number): boolean {
+  logFood(food: Food, grams: number, meal: Meal = mealNow()): boolean {
     const wasWon = this.wonToday, r = grams / 100;
     const e: Entry = { uid: uid(), date: this.today, foodId: (food.own ? 'own:' : 'indb:') + food.id, name: food.n, grams: Math.round(grams),
-      kcal: food.k * r, p: food.p * r, c: food.c * r, f: food.f * r, at: Date.now() };
+      kcal: food.k * r, p: food.p * r, c: food.c * r, f: food.f * r, at: Date.now(), meal };
     this.entries.push(e);
     const live = this.entries[this.entries.length - 1]; // the reactive copy; its id is set once saved
     this.wonToday = this.computeWon();
@@ -173,10 +190,10 @@ class App {
     this.settle = (async () => { live.id = await db.entries.add({ ...e }); await this.loadRecent(); await this.saveWon(won); })();
     return won && !wasWon;
   }
-  relog(e: Entry): boolean {
+  relog(e: Pick<Entry, 'foodId' | 'name' | 'grams' | 'kcal' | 'p' | 'c' | 'f'>, meal: Meal = mealNow()): boolean {
     const wasWon = this.wonToday;
-    const { id: _old, ...rest } = $state.snapshot(e) as Entry;
-    const copy: Entry = { ...rest, uid: uid(), date: this.today, at: Date.now() };
+    const { foodId, name, grams, kcal, p, c, f } = $state.snapshot(e) as Entry;
+    const copy: Entry = { foodId, name, grams, kcal, p, c, f, uid: uid(), date: this.today, at: Date.now(), meal };
     this.entries.push(copy);
     const live = this.entries[this.entries.length - 1];
     this.wonToday = this.computeWon();
@@ -189,6 +206,28 @@ class App {
     this.wonToday = this.computeWon();
     if (e.id) await db.entries.delete(e.id);
     await this.saveWon(this.wonToday);
+  }
+  /** Move a logged food to another meal (any day). */
+  async moveEntry(e: Entry, meal: Meal) {
+    const live = this.entries.find((x) => x.uid === e.uid); if (live) live.meal = meal;
+    if (e.id) await db.entries.update(e.id, { meal });
+    return { ...e, meal };
+  }
+  /** Keep a meal to log again in one tap. */
+  async saveMeal(name: string, items: Entry[]) {
+    const m: SavedMeal = { id: uid(), name: name.trim().slice(0, 40), items: items.map(({ foodId, name, grams, kcal, p, c, f }) => ({ foodId, name, grams, kcal, p, c, f })) };
+    this.savedMeals = [...this.savedMeals, m]; await setSetting('savedMeals', $state.snapshot(this.savedMeals));
+  }
+  async removeSavedMeal(id: string) { this.savedMeals = this.savedMeals.filter((m) => m.id !== id); await setSetting('savedMeals', $state.snapshot(this.savedMeals)); }
+  /** Log every item of a saved meal; true when it wins the day. */
+  logSaved(m: SavedMeal, meal: Meal = mealNow()): boolean { let won = false; for (const it of m.items) won = this.relog(it, meal) || won; return won; }
+  /** The last 7 days before `date` that had food logged: average calories and protein, and the best protein sources. */
+  async foodWeek(date: string) {
+    const from = addDays(date, -7), es = await db.entries.where('date').between(from, date, true, false).toArray();
+    const days = new Set(es.map((e) => e.date)).size;
+    const src = new Map<string, number>(); for (const e of es) src.set(e.name, (src.get(e.name) ?? 0) + e.p);
+    return { days, kcal: days ? es.reduce((a, e) => a + e.kcal, 0) / days : 0, p: days ? es.reduce((a, e) => a + e.p, 0) / days : 0,
+      top: [...src.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n, p]) => ({ n, p })) };
   }
   async addOwnFood(f: OwnFood): Promise<Food> {
     const id = await db.foods.add(f);
@@ -278,7 +317,7 @@ class App {
   async dayDetail(date: string) {
     const tasks = (await db.tasks.where('date').equals(date).sortBy('order'));
     const entries = await db.entries.where('date').equals(date).sortBy('at');
-    return { tasks, entries, cine: await this.cineOf(date) };
+    return { tasks, entries, cine: await this.cineOf(date), song: await getSetting<string | null>('song:' + date, null) };
   }
 
   /* ---------- food on any day ---------- */

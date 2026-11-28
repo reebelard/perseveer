@@ -9,10 +9,15 @@
   import { flip } from 'svelte/animate';
   import { wall, type Pic } from '../wall/wall.svelte';
   import { attack, release, dur, reduced } from '../motion';
+  import Admire from './Admire.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   let arrange = $state(false), lit = $state<number | null>(null), focus = $state<Pic | null>(null), full = $state<string | null>(null);
-  let confirmRm = $state(false), dragging = $state<number | null>(null);
+  let confirmRm = $state(false), dragging = $state<number | null>(null), admire = $state<number | null>(null);
+  /* swipe through pictures in the close-up */
+  let sx = 0, sy = 0;
+  const sdown = (e: PointerEvent) => { sx = e.clientX; sy = e.clientY; };
+  const sup = (e: PointerEvent) => { const dx = e.clientX - sx; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - sy)) step2(dx < 0 ? 1 : -1); };
   let room: HTMLDivElement, figure = $state<HTMLImageElement | null>(null);
   const rm = reduced();
 
@@ -71,6 +76,7 @@
     wall.load().then(nextLit);
     const t = setInterval(nextLit, rm ? 12000 : 7000);
     const key = (e: KeyboardEvent) => {
+      if (admire != null) return;
       if (e.key === 'Escape') { if (focus) close(); else onclose(); }
       if (focus && e.key === 'ArrowRight') step2(1); if (focus && e.key === 'ArrowLeft') step2(-1);
     };
@@ -90,6 +96,7 @@
     <div><div class="label">Wall</div><h2 class="title">{wall.pics.length ? 'What keeps you going.' : 'Your wall is empty.'}</h2></div>
     <div class="actions">
       <label class="btn add">Add pictures<input type="file" accept="image/*" multiple onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) wall.add([...f]); }} /></label>
+      {#if wall.pics.length > 1}<button class="btn film" onclick={() => { arrange = false; admire = 0; }}>Admire</button>{/if}
       {#if wall.pics.length}<button class="btn" aria-pressed={arrange} onclick={() => (arrange = !arrange)}>{arrange ? 'Done' : 'Arrange'}</button>{/if}
       <button class="btn" onclick={onclose}>Close</button>
     </div>
@@ -128,17 +135,19 @@
   {#if focus}
     <div class="focus" role="dialog" aria-label="Picture" transition:fade={{ duration: dur(320), easing: release }}>
       <button class="scrim" aria-label="Back to the wall" onclick={close}></button>
-      <img bind:this={figure} src={full ?? focus.thumb} alt="" class="big" style:aspect-ratio={focus.w + ' / ' + focus.h} />
+      <img bind:this={figure} src={full ?? focus.thumb} alt="" class="big" style:aspect-ratio={focus.w + ' / ' + focus.h} onpointerdown={sdown} onpointerup={sup} draggable="false" />
       <div class="bar" in:fly={{ y: 8, duration: dur(400), delay: dur(200), easing: attack }}>
         <button onclick={() => step2(-1)} aria-label="Previous picture">‹</button>
         <button aria-pressed={focus.pinned} class:on={focus.pinned} onclick={() => { wall.pin(focus!.id, !focus!.pinned); focus = { ...focus!, pinned: !focus!.pinned }; }}>{focus.pinned ? '★ Pinned' : '☆ Pin'}</button>
         {#if confirmRm}<button class="warn" onclick={() => { wall.remove(focus!.id); close(); }}>Remove it</button>{:else}<button onclick={() => (confirmRm = true)}>Remove</button>{/if}
+        <button onclick={() => { const i = shown.findIndex((p) => p.id === focus!.id); close(); admire = Math.max(0, i); }}>Admire from here</button>
         <button onclick={close}>Close</button>
         <button onclick={() => step2(1)} aria-label="Next picture">›</button>
       </div>
     </div>
   {/if}
 </div>
+{#if admire != null}<Admire pics={shown} start={admire} onclose={() => (admire = null)} />{/if}
 
 <style>
   .wallroom { position: fixed; inset: 0; z-index: 30; background: radial-gradient(120% 90% at 50% 40%, #16130f, #050504); overflow: hidden; --rx: 0deg; --ry: 0deg; perspective: 1400px; }
@@ -147,6 +156,7 @@
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .btn { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text-secondary); font-size: 13px; cursor: pointer; }
   .btn.add { border-color: var(--id); color: var(--text); }
+  .btn.film { color: var(--text); }
   .btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .btn:focus-within { outline: 2px solid var(--text); outline-offset: 3px; }
   .importing { position: absolute; right: max(4vw, 20px); top: calc(max(3vh, 16px) + 54px); margin: 0; font-size: 12px; color: var(--text-muted); z-index: 3; }
@@ -183,7 +193,7 @@
 
   .focus { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; }
   .scrim { position: absolute; inset: 0; border: 0; background: rgba(5,5,4,.86); cursor: zoom-out; }
-  .big { position: relative; max-width: 84vw; max-height: 74vh; width: auto; height: auto; border-radius: 4px; box-shadow: 0 40px 120px -30px #000, 0 0 0 1px rgba(243,230,207,.06); }
+  .big { touch-action: pan-y; user-select: none; position: relative; max-width: 84vw; max-height: 74vh; width: auto; height: auto; border-radius: 4px; box-shadow: 0 40px 120px -30px #000, 0 0 0 1px rgba(243,230,207,.06); }
   .bar { position: absolute; bottom: max(4vh, 18px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
   .bar button { min-height: 40px; min-width: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.8); color: var(--text-secondary); cursor: pointer; font-size: 13px; }
   .bar button.on { color: var(--won-text); }

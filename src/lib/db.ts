@@ -25,7 +25,9 @@ export interface Setting { key: string; value: unknown; }
 /** A food the user added themselves; values per 100 g, plus one serving's unit and weight. */
 export interface OwnFood { id?: number; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
 /** One logged portion. Macros are stored as eaten so history never changes if a food is edited later. */
-export interface Entry { id?: number; uid?: string; date: string; foodId: string; name: string; grams: number; kcal: number; p: number; c: number; f: number; at: number; }
+export type Meal = 'breakfast' | 'pre' | 'post' | 'lunch' | 'snacks' | 'dinner';
+export interface Entry { id?: number; uid?: string; date: string; foodId: string; name: string; grams: number; kcal: number; p: number; c: number; f: number; at: number; meal?: Meal }
+export interface SavedMeal { id: string; name: string; items: Pick<Entry, 'foodId' | 'name' | 'grams' | 'kcal' | 'p' | 'c' | 'f'>[] }
 export interface Targets { kcal: number; p: number; c?: number; f?: number; }
 
 class PerseveerDB extends Dexie {

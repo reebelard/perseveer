@@ -1,20 +1,23 @@
 <script lang="ts">
   /**
-   * Food: the day reads in two seconds. Calories left is the headline, protein second, carbs and fat
-   * after. Everything eaten sits below, grouped by meal, each with its macros; tap one to change the
-   * portion or delete it. The arrows step back through past days (view and edit).
+   * Food, in the order you read it:
+   *   1. at a glance: calories left is the one big number; protein, carbs and fat each in their own colour
+   *   2. add food: always here, with quick picks (often, recent, saved meals) and the meal it goes to
+   *   3. meals: each with its own calorie subtotal; tap a food to change the portion, move it or delete it
+   *   4. insights: small and folded away
+   * Past days are one tap back with the arrows, and open in Days.
    */
   import { onMount } from 'svelte';
-  import { fly } from 'svelte/transition';
-  import { app } from '../state.svelte';
-  import type { Entry } from '../db';
+  import { fly, slide } from 'svelte/transition';
+  import { app, mealOf, mealNow, MEAL_NAMES } from '../state.svelte';
+  import type { Entry, Meal, SavedMeal } from '../db';
   import foodsRaw from '../food/indb.json';
   import { index, search, parse, grams, servingLabel, type Food, type Indexed } from '../food/search';
   import { addDays, prettyDay } from '../time';
   import { attack, dur } from '../motion';
   import { sounds } from '../audio/sounds.svelte';
 
-  let { onlogged, day = $bindable(app.today) }: { onlogged: (wonNow: boolean) => void; day?: string } = $props();
+  let { onlogged, ondays, day = $bindable(app.today) }: { onlogged: (wonNow: boolean) => void; ondays?: (date: string) => void; day?: string } = $props();
 
   /* the search index is built while the app is idle, so the first keystroke never stalls */
   let ix: Indexed[] | null = null;
@@ -26,7 +29,7 @@
   const own = $derived(app.ownFoods.map((f) => ({ id: String(f.id), n: f.n, a: [], u: f.u, g: f.g, k: f.k, p: f.p, c: f.c, f: f.f, own: true }) as Food));
   const ownIx = $derived(index(own));
   const recentIds = $derived(new Set(app.recent.map((e) => e.foodId)));
-  let q = $state(''), sel = $state(0), flash = $state(false), adding = $state(false);
+  let q = $state(''), sel = $state(0), flash = $state(false), adding = $state(false), input = $state<HTMLInputElement>();
   const parsed = $derived(parse(q));
   const results = $derived.by(() => {
     if (!q.trim() || !parsed.query) return [];
@@ -39,21 +42,28 @@
   async function loadPast() { past = isToday ? [] : await app.entriesOn(day); }
   $effect(() => { void day; void loadPast(); });
   const list = $derived(isToday ? app.entries : past);
-  const tot = $derived(list.reduce((t, e) => ({ kcal: t.kcal + e.kcal, p: t.p + e.p, c: t.c + e.c, f: t.f + e.f }), { kcal: 0, p: 0, c: 0, f: 0 }));
-
+  const sum = (es: Entry[]) => es.reduce((t, e) => ({ kcal: t.kcal + e.kcal, p: t.p + e.p, c: t.c + e.c, f: t.f + e.f }), { kcal: 0, p: 0, c: 0, f: 0 });
+  const tot = $derived(sum(list));
   const fmt = (n: number) => Math.round(n).toLocaleString();
-  function log(food: Food) {
-    const g = grams(food, parsed.qty, parsed.unit);
-    const won = app.logFood(food, g);
-    q = ''; flash = true; setTimeout(() => (flash = false), 1200); sounds.play('foodLogged');
-    onlogged(won);
-  }
+
+  /* where new food goes: the meal for this hour, unless you pick another */
+  let target = $state<Meal>(mealNow());
+  let picked = false;
+  $effect(() => { if (!picked) target = mealNow(); });
+  function aim(m: Meal) { target = m; picked = true; input?.focus(); }
+  function done(won: boolean) { q = ''; flash = true; setTimeout(() => (flash = false), 1200); sounds.play('foodLogged'); onlogged(won); }
+  function log(food: Food) { done(app.logFood(food, grams(food, parsed.qty, parsed.unit), target)); }
   function key(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, results.length - 1); }
     if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); }
     if (e.key === 'Enter') { e.preventDefault(); if (results[sel]) log(results[sel].food); else if (q.trim()) openOwn(); }
     if (e.key === 'Escape') q = '';
   }
+
+  /* quick picks */
+  let picks = $state<'often' | 'recent' | 'saved'>(app.frequent.length ? 'often' : 'recent');
+  const chips = $derived(picks === 'often' ? app.frequent : picks === 'recent' ? app.recent : []);
+  const short = (n: string) => (n.length > 22 ? n.slice(0, 21) + '…' : n);
 
   /* own food: entered per serving, stored per 100 g */
   let of = $state({ n: '', u: 'serving', g: 100, k: 0, p: 0, c: 0, f: 0 });
@@ -76,18 +86,34 @@
     app.setTargets({ kcal: tg.kcal, p: tg.p, c: tg.c || undefined, f: tg.f || undefined }); editT = false; onlogged(false);
   }
   const t = $derived(app.targets);
-  const kLeft = $derived(t ? t.kcal - tot.kcal : 0), pLeft = $derived(t ? t.p - tot.p : 0);
+  const kLeft = $derived(t ? t.kcal - tot.kcal : 0);
   const pct = (v: number, of?: number) => (of ? Math.min(100, (v / of) * 100) : 0);
+  /** One honest line: are you on track? Calories against the clock, protein against calories. */
+  const status = $derived.by(() => {
+    if (!t || !list.length) return '';
+    const kf = tot.kcal / t.kcal, pf = tot.p / t.p;
+    if (kf > 1.05) return `${fmt(tot.kcal - t.kcal)} kcal over`;
+    if (pf >= 1 && kf >= 0.9) return 'Targets met';
+    if (pf < kf - 0.15) return 'Protein is behind your calories';
+    return 'On track';
+  });
+  const MACROS = $derived(t ? [{ k: 'Protein', v: tot.p, t: t.p, c: 'p' }, { k: 'Carbs', v: tot.c, t: t.c, c: 'c' }, { k: 'Fat', v: tot.f, t: t.f, c: 'f' }] : []);
 
-  /* meals: grouped by the time they were logged */
-  const MEALS = [{ k: 'Breakfast', to: 11 }, { k: 'Lunch', to: 16 }, { k: 'Snacks', to: 19 }, { k: 'Dinner', to: 29 }];
-  const meals = $derived(MEALS.map((m, i) => {
-    const from = i ? MEALS[i - 1].to : 0;
-    const es = list.filter((e) => { const h = new Date(e.at).getHours() + (new Date(e.at).getHours() < 4 ? 24 : 0); return h >= from && h < m.to; });
-    return { k: m.k, es, kcal: es.reduce((a, e) => a + e.kcal, 0), p: es.reduce((a, e) => a + e.p, 0) };
-  }).filter((m) => m.es.length));
+  /* meals: the four everyday ones always, pre- and post-workout once used, in the order they were eaten */
+  const DEFAULT_H: Record<Meal, number> = { breakfast: 8, pre: 0, post: 0, lunch: 13, snacks: 17, dinner: 20.5 };
+  const meals = $derived.by(() => {
+    const by = new Map<Meal, Entry[]>();
+    for (const e of list) { const m = mealOf(e); by.set(m, [...(by.get(m) ?? []), e]); }
+    const keys: Meal[] = ['breakfast', 'lunch', 'snacks', 'dinner', ...(['pre', 'post'] as Meal[]).filter((m) => by.has(m))];
+    return keys.map((k) => {
+      const es = by.get(k) ?? [];
+      const h = es.length ? Math.min(...es.map((e) => { const d = new Date(e.at); return d.getHours() + d.getMinutes() / 60 + (d.getHours() < 4 ? 24 : 0); })) : DEFAULT_H[k];
+      return { k, es, h, ...sum(es) };
+    }).sort((a, b) => a.h - b.h);
+  });
+  const MOVE: Meal[] = ['breakfast', 'pre', 'post', 'lunch', 'snacks', 'dinner'];
 
-  /* editing a portion */
+  /* editing a portion, moving, deleting */
   let open = $state<string | null>(null), g = $state(0);
   function edit(e: Entry) { open = open === e.uid ? null : e.uid!; g = e.grams; }
   async function setGrams(e: Entry, v: number) {
@@ -96,6 +122,10 @@
     if (!isToday) past = past.map((x) => (x.uid === e.uid ? n : x));
     onlogged(false);
   }
+  async function move(e: Entry, m: Meal) {
+    const n = await app.moveEntry(e, m); open = null;
+    if (!isToday) past = past.map((x) => (x.uid === e.uid ? n : x));
+  }
   async function del(e: Entry) {
     open = null;
     await app.removeEntry(e);
@@ -103,15 +133,26 @@
     onlogged(false);
   }
   const step = (e: Entry) => (e.grams >= 150 ? 25 : 10);
+
+  /* saving a meal */
+  let naming = $state<Meal | null>(null), mealName = $state('');
+  async function keepMeal(m: { k: Meal; es: Entry[] }) { if (!mealName.trim()) return; await app.saveMeal(mealName, m.es); naming = null; mealName = ''; sounds.play('confirm'); picks = 'saved'; }
+  function logSaved(m: SavedMeal) { done(app.logSaved(m, target)); }
+
+  /* insights */
+  let week = $state<Awaited<ReturnType<typeof app.foodWeek>> | null>(null);
+  async function loadWeek() { week = await app.foodWeek(day); }
 </script>
 
 <div class="food">
   <div class="days" aria-label="Day">
     <button class="nav" aria-label="Previous day" onclick={() => (day = addDays(day, -1))}>‹</button>
     <span>{isToday ? 'Today' : prettyDay(day)}</span>
+    {#if !isToday && ondays}<button class="indays" onclick={() => ondays?.(day)}>Open in Days</button>{/if}
     <button class="nav" aria-label="Next day" disabled={isToday} onclick={() => (day = addDays(day, 1))}>›</button>
   </div>
 
+  <!-- 1. at a glance -->
   {#if !t || editT}
     <form class="targets" onsubmit={saveTargets}>
       <p class="label">Daily targets</p>
@@ -125,32 +166,37 @@
       <div class="row"><button class="primary" type="submit">Save targets</button>{#if t}<button type="button" onclick={() => (editT = false)}>Cancel</button>{/if}</div>
     </form>
   {:else}
-    <button class="totals" onclick={() => (editT = true)} aria-label="Food against targets. Edit targets">
+    <section class="totals" aria-label="Today at a glance">
+      <button class="edit-t" onclick={() => (editT = true)} aria-label="Edit targets">Targets</button>
       <div class="hero">
         <span class="big" class:over={kLeft < 0}>{fmt(Math.abs(kLeft))}</span>
         <span class="unit">kcal {kLeft < 0 ? 'over' : 'left'}</span>
-        <span class="of">{fmt(tot.kcal)} of {fmt(t.kcal)}</span>
-        <i class="bar"><b style:width={pct(tot.kcal, t.kcal) + '%'}></b></i>
       </div>
-      <div class="protein">
-        <span class="k">Protein</span>
-        <span class="v">{fmt(tot.p)}<small> / {fmt(t.p)} g</small></span>
-        <span class="left">{pLeft > 0 ? fmt(pLeft) + ' g to go' : 'reached'}</span>
-        <i class="bar"><b style:width={pct(tot.p, t.p) + '%'} class:done={pLeft <= 0}></b></i>
-      </div>
-      <div class="pair">
-        {#each [{ k: 'Carbs', v: tot.c, t: t.c }, { k: 'Fat', v: tot.f, t: t.f }] as m (m.k)}
-          <div class="mini"><span class="k">{m.k}</span><span class="v">{fmt(m.v)}<small>{m.t ? ' / ' + fmt(m.t) : ''} g</small></span>{#if m.t}<i class="bar"><b style:width={pct(m.v, m.t) + '%'}></b></i>{/if}</div>
+      <div class="kline"><i class="bar k"><b style:width={pct(tot.kcal, t.kcal) + '%'}></b></i><span>{fmt(tot.kcal)} of {fmt(t.kcal)}</span></div>
+      {#if status}<p class="status" class:warn={status !== 'On track' && status !== 'Targets met'}>{status}</p>{/if}
+      <div class="macros">
+        {#each MACROS as m (m.k)}
+          <div class="mac {m.c}">
+            <span class="k">{m.k}</span>
+            <span class="v">{fmt(m.v)}<small>{m.t ? ' / ' + fmt(m.t) : ''} g</small></span>
+            <i class="bar"><b style:width={(m.t ? pct(m.v, m.t) : 0) + '%'}></b></i>
+          </div>
         {/each}
       </div>
-    </button>
+    </section>
   {/if}
 
+  <!-- 2. add food -->
   {#if isToday}
-    <div class="log">
-      <input bind:value={q} onkeydown={key} onfocus={buildIndex} placeholder="Log food: 2 roti, dal 200 g, poha…" aria-label="Log food" autocomplete="off"
-        role="combobox" aria-expanded={results.length > 0} aria-controls="food-results" aria-activedescendant={results.length ? 'fr-' + sel : undefined} />
-      <span class="flash" class:on={flash} aria-live="polite">{flash ? 'Logged.' : ''}</span>
+    <section class="add" aria-label="Add food">
+      <div class="log">
+        <input bind:this={input} bind:value={q} onkeydown={key} onfocus={buildIndex} placeholder="Type a food: 2 roti, dal 200 g, poha…" aria-label="Log food" autocomplete="off"
+          role="combobox" aria-expanded={results.length > 0} aria-controls="food-results" aria-activedescendant={results.length ? 'fr-' + sel : undefined} />
+        <select class="to" bind:value={target} onchange={() => (picked = true)} aria-label="Meal to add to">
+          {#each MOVE as m (m)}<option value={m}>{MEAL_NAMES[m]}</option>{/each}
+        </select>
+        <span class="flash" class:on={flash} aria-live="polite">{flash ? 'Logged.' : ''}</span>
+      </div>
       {#if results.length}
         <ul id="food-results" role="listbox">
           {#each results as r, i (r.food.id + (r.food.own ? 'o' : ''))}
@@ -158,7 +204,7 @@
             <li id={'fr-' + i} role="option" aria-selected={i === sel}>
               <button onclick={() => log(r.food)} onmouseenter={() => (sel = i)}>
                 <span class="n">{r.food.n}{#if r.food.own}<em> · yours</em>{/if}</span>
-                <span class="m">{['g', 'ml', 'kg', 'l'].includes(parsed.unit ?? '') ? '' : parsed.qty !== 1 || parsed.unit ? `${parsed.qty}${parsed.unit ? ' ' + parsed.unit : ' ×'} · ` : servingLabel(r.food) + ' · '}{Math.round(gr)} g · {fmt(r.food.k * gr / 100)} kcal · {fmt(r.food.p * gr / 100)} g protein</span>
+                <span class="m">{['g', 'ml', 'kg', 'l'].includes(parsed.unit ?? '') ? '' : parsed.qty !== 1 || parsed.unit ? `${parsed.qty}${parsed.unit ? ' ' + parsed.unit : ' ×'} · ` : servingLabel(r.food) + ' · '}{Math.round(gr)} g · <b class="ck">{fmt(r.food.k * gr / 100)} kcal</b> · <b class="cp">{fmt(r.food.p * gr / 100)} g protein</b></span>
               </button>
             </li>
           {/each}
@@ -167,140 +213,235 @@
       {#if q.trim().length > 2}
         <button class="ownlink" onclick={openOwn}>{results.length ? 'Not it? ' : ''}Add “{parsed.query || q}” as your own food</button>
       {/if}
-    </div>
-
-    {#if adding}
-      <form class="own" onsubmit={saveOwn}>
-        <p class="label">Your food · values for one serving</p>
-        <label class="wide">Name<input bind:value={of.n} required /></label>
-        <div class="grid">
-          <label>Serving<input bind:value={of.u} placeholder="scoop, egg, glass" /></label>
-          <label>Weight (g)<input type="number" min="1" bind:value={of.g} required /></label>
-          <label>Calories<input type="number" min="0" bind:value={of.k} required /></label>
-          <label>Protein (g)<input type="number" min="0" step="0.1" bind:value={of.p} /></label>
-          <label>Carbs (g)<input type="number" min="0" step="0.1" bind:value={of.c} /></label>
-          <label>Fat (g)<input type="number" min="0" step="0.1" bind:value={of.f} /></label>
+      {#if adding}
+        <form class="own" onsubmit={saveOwn}>
+          <p class="label">Your food · values for one serving</p>
+          <label class="wide">Name<input bind:value={of.n} required /></label>
+          <div class="grid">
+            <label>Serving<input bind:value={of.u} placeholder="scoop, egg, glass" /></label>
+            <label>Weight (g)<input type="number" min="1" bind:value={of.g} required /></label>
+            <label>Calories<input type="number" min="0" bind:value={of.k} required /></label>
+            <label>Protein (g)<input type="number" min="0" step="0.1" bind:value={of.p} /></label>
+            <label>Carbs (g)<input type="number" min="0" step="0.1" bind:value={of.c} /></label>
+            <label>Fat (g)<input type="number" min="0" step="0.1" bind:value={of.f} /></label>
+          </div>
+          <div class="row"><button class="primary" type="submit">Save and log</button><button type="button" onclick={() => (adding = false)}>Cancel</button></div>
+        </form>
+      {/if}
+      {#if !q && (app.recent.length || app.savedMeals.length)}
+        <div class="picktabs" role="tablist" aria-label="Quick picks">
+          {#if app.frequent.length}<button role="tab" aria-selected={picks === 'often'} onclick={() => (picks = 'often')}>Often</button>{/if}
+          <button role="tab" aria-selected={picks === 'recent'} onclick={() => (picks = 'recent')}>Recent</button>
+          <button role="tab" aria-selected={picks === 'saved'} onclick={() => (picks = 'saved')}>Saved meals{app.savedMeals.length ? ' · ' + app.savedMeals.length : ''}</button>
         </div>
-        <div class="row"><button class="primary" type="submit">Save and log</button><button type="button" onclick={() => (adding = false)}>Cancel</button></div>
-      </form>
-    {/if}
-
-    {#if app.recent.length && !q}
-      <div class="recent" aria-label="Recent foods, one tap to log again">
-        {#each app.recent as e (e.foodId)}<button onclick={() => { sounds.play('foodLogged'); onlogged(app.relog(e)); }} title={`${e.grams} g · ${Math.round(e.kcal)} kcal`}>{e.name.length > 22 ? e.name.slice(0, 21) + '…' : e.name}</button>{/each}
-      </div>
-    {/if}
+        <div class="recent" aria-label="One tap to log">
+          {#if picks === 'saved'}
+            {#each app.savedMeals as m (m.id)}
+              <span class="saved"><button onclick={() => logSaved(m)} title={`${m.items.length} foods · ${fmt(m.items.reduce((a, i) => a + i.kcal, 0))} kcal`}>{short(m.name)}<small>{fmt(m.items.reduce((a, i) => a + i.kcal, 0))}</small></button><button class="x" aria-label={`Remove saved meal ${m.name}`} onclick={() => app.removeSavedMeal(m.id)}>×</button></span>
+            {:else}<p class="hint">Save a meal from its header to log it again in one tap.</p>{/each}
+          {:else}
+            {#each chips as e (e.foodId)}<button onclick={() => done(app.relog(e, target))} title={`${e.grams} g · ${Math.round(e.kcal)} kcal`}>{short(e.name)}<small>{e.grams} g</small></button>{/each}
+          {/if}
+        </div>
+      {/if}
+    </section>
   {/if}
 
-  {#if meals.length}
+  <!-- 3. meals -->
+  {#if list.length}
     <div class="meals">
       {#each meals as m (m.k)}
-        <section class="meal">
-          <header><span>{m.k}</span><small>{fmt(m.kcal)} kcal · {fmt(m.p)} g protein</small></header>
-          <ul>
-            {#each m.es as e (e.uid)}
-              <li class:open={open === e.uid} in:fly={{ y: 6, duration: dur(360), easing: attack }}>
-                <button class="item" onclick={() => edit(e)} aria-expanded={open === e.uid}>
-                  <span class="n">{e.name}</span><span class="kc">{fmt(e.kcal)}</span>
-                  <span class="mm">{e.grams} g · P {fmt(e.p)} · C {fmt(e.c)} · F {fmt(e.f)}</span>
-                </button>
-                {#if open === e.uid}
-                  <div class="editor" in:fly={{ y: -4, duration: dur(260), easing: attack }}>
-                    <button aria-label="Less" onclick={() => setGrams(e, e.grams - step(e))}>−</button>
-                    <label><input type="number" min="1" value={g} aria-label="Grams" onchange={(ev) => setGrams(e, +(ev.target as HTMLInputElement).value)} /> g</label>
-                    <button aria-label="More" onclick={() => setGrams(e, e.grams + step(e))}>+</button>
-                    <button class="del" onclick={() => del(e)}>Delete</button>
-                  </div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
+        <section class="meal" class:empty={!m.es.length} aria-label={MEAL_NAMES[m.k]}>
+          {#if !m.es.length}
+            {#if isToday}<button class="emptymeal" onclick={() => aim(m.k)}><span>{MEAL_NAMES[m.k]}</span><small>add</small></button>{/if}
+          {:else}
+            <header>
+              <span class="mn">{MEAL_NAMES[m.k]}</span>
+              <span class="mk">{fmt(m.kcal)}<small> kcal</small></span>
+              <span class="mm"><b class="cp">P {fmt(m.p)}</b><b class="cc">C {fmt(m.c)}</b><b class="cf">F {fmt(m.f)}</b></span>
+              {#if m.es.length > 1}<button class="keep" onclick={() => { naming = naming === m.k ? null : m.k; mealName = MEAL_NAMES[m.k]; }} aria-expanded={naming === m.k}>Save</button>{/if}
+            </header>
+            {#if naming === m.k}
+              <form class="name" transition:slide={{ duration: dur(220) }} onsubmit={(e) => { e.preventDefault(); keepMeal(m); }}>
+                <input bind:value={mealName} maxlength="40" aria-label="Name for this meal" /><button class="primary" type="submit">Keep</button>
+              </form>
+            {/if}
+            <ul>
+              {#each m.es as e (e.uid)}
+                <li class:open={open === e.uid} in:fly={{ y: 6, duration: dur(360), easing: attack }}>
+                  <button class="item" onclick={() => edit(e)} aria-expanded={open === e.uid}>
+                    <span class="n">{e.name}<small>{e.grams} g</small></span><span class="kc">{fmt(e.kcal)}</span>
+                    <span class="row3"><b class="cp">P {fmt(e.p)}</b><b class="cc">C {fmt(e.c)}</b><b class="cf">F {fmt(e.f)}</b></span>
+                  </button>
+                  {#if open === e.uid}
+                    <div class="editor" transition:slide={{ duration: dur(220) }}>
+                      <div class="grams">
+                        <button aria-label="Less" onclick={() => setGrams(e, e.grams - step(e))}>−</button>
+                        <label><input type="number" min="1" value={g} aria-label="Grams" onchange={(ev) => setGrams(e, +(ev.target as HTMLInputElement).value)} /> g</label>
+                        <button aria-label="More" onclick={() => setGrams(e, e.grams + step(e))}>+</button>
+                        <button class="del" onclick={() => del(e)}>Delete</button>
+                      </div>
+                      <div class="moveto" role="group" aria-label="Move to">
+                        <span>Move to</span>
+                        {#each MOVE.filter((x) => x !== m.k) as x (x)}<button onclick={() => move(e, x)}>{MEAL_NAMES[x]}</button>{/each}
+                      </div>
+                    </div>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
         </section>
       {/each}
     </div>
   {:else}
     <p class="empty">{isToday ? 'Nothing logged yet today.' : 'Nothing logged this day.'}</p>
   {/if}
+
+  <!-- 4. insights -->
+  {#if list.length && t}
+    <details class="insights" ontoggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) loadWeek(); }}>
+      <summary>Insights</summary>
+      <div class="ins">
+        <div>
+          <p class="ik">Protein by meal</p>
+          <div class="spread" aria-label="Protein by meal">
+            {#each meals.filter((m) => m.p > 0) as m (m.k)}<i style:flex={m.p} title={`${MEAL_NAMES[m.k]}: ${fmt(m.p)} g`}><span>{MEAL_NAMES[m.k]} {fmt(m.p)}</span></i>{/each}
+          </div>
+        </div>
+        {#if week}
+          {#if week.days}
+            <div class="vs">
+              <p class="ik">Against your last {week.days} {week.days === 1 ? 'day' : 'days'}</p>
+              <p><b class="ck">{fmt(tot.kcal)}</b> kcal vs {fmt(week.kcal)} average · <b class="cp">{fmt(tot.p)}</b> g protein vs {fmt(week.p)}</p>
+            </div>
+            {#if week.top.length}<div><p class="ik">Most protein this week</p><p>{#each week.top as x, i (x.n)}{i ? ' · ' : ''}{x.n} <b class="cp">{fmt(x.p)} g</b>{/each}</p></div>{/if}
+          {:else}<p class="ik">A week of logging gives you averages to compare against.</p>{/if}
+        {/if}
+      </div>
+    </details>
+  {/if}
   <p class="src">Food values: Indian Nutrient Databank (Vijayakumar et al., 2024) and UK CoFID / USDA via INDB.</p>
 </div>
 
 <style>
-  .food { display: flex; flex-direction: column; gap: var(--space-3); }
-  input { min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text); font: inherit; width: 100%;
+  .food { display: flex; flex-direction: column; gap: var(--space-4); }
+  input, select { min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text); font: inherit; width: 100%;
     transition: border-color var(--hover-t) var(--ease-attack); }
-  input:hover { border-color: var(--line-strong); }
+  input:hover, select:hover { border-color: var(--line-strong); }
   input::placeholder { color: var(--text-muted); }
   .label { margin: 0; }
-  .days { display: flex; align-items: center; justify-content: space-between; font: 500 16px var(--display); color: var(--text-secondary); }
+  .ck { color: var(--m-kcal); } .cp { color: var(--m-p); } .cc { color: var(--m-c); } .cf { color: var(--m-f); }
+  b { font-weight: 500; }
+  .days { display: flex; align-items: center; gap: 8px; font: 500 16px var(--display); color: var(--text-secondary); }
+  .days > span { flex: 1; }
   .nav { width: 36px; height: 32px; border-radius: var(--radius-sm); border: 1px solid transparent; background: none; color: var(--text-secondary); font-size: 20px; cursor: pointer; }
   .nav:disabled { opacity: .3; cursor: default; }
+  .indays { border: 0; background: none; color: var(--text-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .grid label, .wide { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-muted); }
   .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--text-secondary); }
   .check input { width: auto; min-height: 0; }
   .row { display: flex; gap: 6px; }
-  .row button, .ownlink { min-height: 38px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
-  .row .primary { background: var(--id); border-color: var(--id); color: var(--on-light); font-weight: 500; }
+  .row button, .ownlink, .name button { min-height: 38px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
+  .primary { background: var(--id) !important; border-color: var(--id) !important; color: var(--on-light) !important; font-weight: 500; }
   .targets, .own { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-md); background: rgba(26,23,20,.9); border: 1px solid var(--line); }
 
-  /* totals: the headline number first */
-  .totals { display: grid; gap: 14px; padding: var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--line); background: rgba(13,12,11,.66); text-align: left; cursor: pointer; }
-  .hero { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 8px; row-gap: 6px; }
-  .big { font: 600 44px/0.9 var(--display); color: var(--text-bright); font-variant-numeric: tabular-nums; }
-  .big.over { color: var(--won-text); }
-  .unit { font: 500 16px var(--display); color: var(--text-secondary); }
-  .of { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-  .bar { grid-column: 1 / -1; display: block; height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; }
-  .bar b { display: block; height: 100%; background: var(--id); transition: width 520ms var(--ease-attack); }
-  .bar b.done { background: var(--won-text); }
-  .protein { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; column-gap: 10px; row-gap: 6px; }
-  .k { font-size: 12px; color: var(--text-muted); letter-spacing: .04em; }
-  .v { font: 500 20px/1 var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
-  .v small { font: 400 12px var(--body); color: var(--text-muted); }
-  .left { font-size: 12px; color: var(--text-secondary); }
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .mini { display: grid; gap: 4px; }
-  .mini .v { font-size: 16px; }
+  /* 1. at a glance: one big number, the rest quiet */
+  .totals { position: relative; display: grid; gap: 10px; padding: var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--line); background: rgba(13,12,11,.66); }
+  .edit-t { position: absolute; right: 10px; top: 10px; border: 0; background: none; color: var(--text-muted); font-size: 12px; cursor: pointer; padding: 4px; }
+  .hero { display: flex; align-items: baseline; gap: 8px; }
+  .big { font: 600 48px/0.9 var(--display); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+  .big.over { color: var(--m-f); }
+  .unit { font: 500 17px var(--display); color: var(--text-secondary); }
+  .kline { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .bar { display: block; height: 4px; background: rgba(58,52,45,.7); border-radius: 2px; overflow: hidden; }
+  .bar b { display: block; height: 100%; transition: width 520ms var(--ease-attack); }
+  .bar.k b { background: var(--m-kcal); }
+  .status { margin: 0; font-size: 13px; color: var(--text-secondary); }
+  .status.warn { color: var(--m-f); }
+  .macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 6px; border-top: 1px solid rgba(58,52,45,.6); }
+  .mac { display: grid; gap: 4px; }
+  .mac .k { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+  .mac.p .k { color: var(--m-p); } .mac.c .k { color: var(--m-c); } .mac.f .k { color: var(--m-f); }
+  .mac.p .bar b { background: var(--m-p); } .mac.c .bar b { background: var(--m-c); } .mac.f .bar b { background: var(--m-f); }
+  .mac .v { font: 500 19px/1 var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
+  .mac .v small { font: 400 11px var(--body); color: var(--text-muted); }
 
-  .log { position: relative; }
-  .flash { position: absolute; right: 10px; top: 10px; font-size: 13px; color: var(--won-text); opacity: 0; transition: opacity 180ms; pointer-events: none; }
+  /* 2. add food */
+  .add { display: flex; flex-direction: column; gap: 8px; }
+  .log { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+  .to { width: auto; max-width: 132px; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+  .flash { position: absolute; right: 148px; top: 11px; font-size: 13px; color: var(--won-text); opacity: 0; transition: opacity 180ms; pointer-events: none; }
   .flash.on { opacity: 1; }
   ul { list-style: none; margin: 0; padding: 0; }
-  #food-results { margin-top: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(20,18,16,.97); overflow: hidden; }
+  #food-results { border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(20,18,16,.97); overflow: hidden; }
   #food-results button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 12px; border: 0; background: none; text-align: left; cursor: pointer; }
   #food-results li[aria-selected='true'] button { background: var(--surface-raised); }
   #food-results .n { color: var(--text); }
   #food-results em { font-style: normal; color: var(--text-muted); }
   #food-results .m { font-size: 12px; color: var(--text-muted); }
-  .ownlink { margin-top: 4px; width: 100%; text-align: left; }
+  .ownlink { width: 100%; text-align: left; }
+  .picktabs { display: flex; gap: 4px; }
+  .picktabs button { border: 0; background: none; padding: 4px 8px; border-radius: var(--radius-full); font-size: 12px; color: var(--text-muted); cursor: pointer; }
+  .picktabs button[aria-selected='true'] { color: var(--text); background: rgba(58,52,45,.6); }
   .recent { display: flex; flex-wrap: wrap; gap: 6px; }
-  .recent button { min-height: 32px; padding: 0 10px; border-radius: var(--radius-full); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+  .recent button { display: inline-flex; align-items: baseline; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: var(--radius-full); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+  .recent small { color: var(--text-muted); font-size: 11px; }
+  .saved { display: inline-flex; }
+  .saved > button:first-child { border-radius: var(--radius-full) 0 0 var(--radius-full); }
+  .saved .x { border-radius: 0 var(--radius-full) var(--radius-full) 0; border-left: 0; padding: 0 9px; }
+  .hint { margin: 0; font-size: 12px; color: var(--text-muted); }
 
-  .meals { display: flex; flex-direction: column; gap: var(--space-3); }
-  .meal header { display: flex; justify-content: space-between; align-items: baseline; padding: 0 2px 4px; border-bottom: 1px solid var(--line); }
-  .meal header span { font: 600 15px var(--display); color: var(--text-secondary); letter-spacing: .02em; }
-  .meal header small { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  /* 3. meals */
+  .meals { display: flex; flex-direction: column; gap: var(--space-4); }
+  .meal header { display: grid; grid-template-columns: 1fr auto auto; align-items: baseline; column-gap: 10px; padding: 0 2px 6px; border-bottom: 1px solid var(--line); }
+  .mn { font: 600 15px var(--display); color: var(--text-secondary); letter-spacing: .03em; text-transform: uppercase; }
+  .mk { font: 600 20px/1 var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
+  .mk small { font: 400 11px var(--body); color: var(--text-muted); margin-left: 3px; }
+  .mm, .row3 { display: flex; gap: 10px; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .mm { grid-column: 1 / 3; margin-top: 2px; }
+  .keep { grid-row: 1; grid-column: 3; border: 0; background: none; color: var(--text-muted); font-size: 12px; cursor: pointer; padding: 2px 4px; }
+  .name { display: flex; gap: 6px; padding: 8px 0; }
   .meal li { border-bottom: 1px solid rgba(58,52,45,.45); }
-  .item { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; width: 100%; padding: 8px 4px; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+  .item { display: grid; grid-template-columns: 1fr auto; column-gap: 10px; row-gap: 3px; width: 100%; padding: 9px 4px; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
   .item .n { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .n small { margin-left: 8px; font-size: 12px; color: var(--text-muted); }
   .item .kc { font: 500 16px var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
-  .item .mm { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-  .editor { display: flex; align-items: center; gap: 6px; padding: 2px 4px 10px; }
-  .editor button { min-width: 38px; min-height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; font-size: 16px; }
-  .editor label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
-  .editor input { width: 82px; min-height: 36px; text-align: right; font-variant-numeric: tabular-nums; }
-  .editor .del { margin-left: auto; font-size: 13px; color: var(--text-secondary); padding: 0 12px; }
+  .row3 { grid-column: 1 / -1; }
+  .emptymeal { display: flex; justify-content: space-between; align-items: baseline; width: 100%; padding: 6px 2px; border: 0; border-bottom: 1px dashed rgba(58,52,45,.7); background: none; cursor: pointer; }
+  .emptymeal span { font: 600 15px var(--display); color: var(--text-muted); letter-spacing: .03em; text-transform: uppercase; }
+  .emptymeal small { font-size: 12px; color: var(--text-muted); }
+  .editor { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 12px; }
+  .grams { display: flex; align-items: center; gap: 6px; }
+  .grams button { min-width: 38px; min-height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; font-size: 16px; }
+  .grams label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+  .grams input { width: 82px; min-height: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+  .grams .del { margin-left: auto; font-size: 13px; color: var(--text-secondary); padding: 0 12px; }
+  .moveto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--text-muted); }
+  .moveto span { margin-right: 4px; }
+  .moveto button { min-height: 30px; padding: 0 10px; border-radius: var(--radius-full); border: 1px solid var(--line); background: none; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
   .empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+
+  /* 4. insights */
+  .insights { border-top: 1px solid var(--line); padding-top: 8px; }
+  .insights summary { cursor: pointer; font: 600 14px var(--display); letter-spacing: .03em; text-transform: uppercase; color: var(--text-muted); list-style: none; }
+  .insights summary::after { content: ' +'; } .insights[open] summary::after { content: ' −'; }
+  .ins { display: flex; flex-direction: column; gap: 12px; padding-top: 10px; font-size: 13px; color: var(--text-secondary); }
+  .ins p { margin: 0; }
+  .ik { font-size: 11px !important; color: var(--text-muted); margin-bottom: 4px !important; }
+  .spread { display: flex; gap: 2px; height: 22px; border-radius: 4px; overflow: hidden; }
+  .spread i { display: flex; align-items: center; padding: 0 6px; background: color-mix(in srgb, var(--m-p) 28%, transparent); border-left: 2px solid var(--m-p); min-width: 0; }
+  .spread span { font-style: normal; font-size: 11px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .src { margin: 0; font-size: 11px; color: var(--text-muted); }
 
   @media (hover: hover) {
     .nav:not(:disabled):hover { border-color: var(--line); color: var(--text); }
-    .totals { transition: border-color var(--hover-t) var(--ease-attack), background-color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack); }
-    .totals:hover { border-color: var(--line-strong); background: rgba(20,18,16,.74); transform: translateY(-1px); }
-    .item { transition: background-color var(--hover-t) var(--ease-attack); }
-    .item:hover { background: rgba(36,32,27,.55); }
-    .recent button, .row button, .ownlink, .editor button { transition: border-color var(--hover-t) var(--ease-attack), color var(--hover-t) var(--ease-attack); }
-    .recent button:hover, .row button:hover, .ownlink:hover, .editor button:hover { border-color: var(--id); color: var(--text); }
+    .item, .emptymeal { transition: background-color var(--hover-t) var(--ease-attack); }
+    .item:hover, .emptymeal:hover { background: rgba(36,32,27,.55); }
+    .recent button, .row button, .ownlink, .grams button, .moveto button, .keep, .edit-t { transition: border-color var(--hover-t) var(--ease-attack), color var(--hover-t) var(--ease-attack); }
+    .recent button:hover, .row button:hover, .ownlink:hover, .grams button:hover, .moveto button:hover { border-color: var(--id); color: var(--text); }
+    .keep:hover, .edit-t:hover { color: var(--text); }
   }
-  .totals:active, .item:active, .recent button:active, .editor button:active { transform: scale(.985); transition-duration: 80ms; }
+  .item:active, .recent button:active, .grams button:active { transform: scale(.985); transition-duration: 80ms; }
 </style>

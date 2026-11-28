@@ -11,6 +11,8 @@
   --text-muted: #8d8478; --text-secondary: #a89f92; --text: #e9e2d6; --text-bright: #f3e6cf;
   --light: #c98a3a; --on-light: #1d140a; --won-room: #2a2016; --won-text: #e8c48c;
   --id: var(--light);
+  /* one colour per macro, everywhere: food, Days, insights */
+  --m-kcal: #e6b061; --m-p: #6fc2b0; --m-c: #8fa8e0; --m-f: #e0897a;
   --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   --body: Inter, system-ui, sans-serif;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px;

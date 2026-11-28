@@ -36,7 +36,7 @@
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean } | null>(null), sealNudge = $state(false);
-  let cineTimer = 0;
+  let cineTimer = 0, daysOpen = $state<string | undefined>();
   let moment = $state<string | null>(null);
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
@@ -77,6 +77,7 @@
   function after(wonNow: boolean) {
     pushDay();
     if (!wonNow) return;
+    if (library.playing && songName) void app.saveDaySong(app.today, songName);
     void (async () => {
       // the cinematic plays once a day, on the tick that wins it; a re-win the same day gets the quiet version
       if (world && !(await app.cineOf(app.today))) { await playCine(app.today, false); return; }
@@ -312,9 +313,9 @@
               <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} />
             </div>
           {:else if tab === 'food'}
-            <FoodPanel onlogged={after} bind:day={foodDay} />
+            <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else}
-            <DaysView onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
+            <DaysView open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
           {/if}
         </div>
       {/key}
