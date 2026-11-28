@@ -1,0 +1,11 @@
+# Perseveer: rules for working in this repo
+
+- Source of truth for product decisions: Project doc `aura/AURA-CONCEPT.md` (feature list v1, tracker-not-game rules, motion system). Read it before adding features.
+- Tracker, not a game: no XP, levels, coins, unlocks, random rewards, login rewards, or notifications that pull people back. Real numbers stay at the centre of every screen.
+- Logging a task or meal takes under 10 seconds and is never blocked by an animation. Ticks are optimistic (UI first, write behind).
+- Motion: envelope tokens in `src/app.css` (attack, decay, release; named easings). No stock ease-in-out. Every cinematic is skippable; respect `prefers-reduced-motion`.
+- Copy: short, plain, honest. Verdict words are only "Won.", "Back.", "Logged."
+- Data is local-first. Song files and vault media never leave the device unencrypted.
+- Laptop (Windows, Tauri) first; keep everything Android-ready (no desktop-only APIs in `src/` without a fallback).
+- three.js is pinned to 0.128.0 so the world matches the prototypes; upgrading means re-tuning lights (r155+ uses physical light units).
+- Before pushing: `npm run check` and `npm run build` must pass.

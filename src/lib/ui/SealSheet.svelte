@@ -1,0 +1,33 @@
+<script lang="ts">
+  import { app } from '../state.svelte';
+  import { addDays, prettyDay } from '../time';
+  import AddTask from './AddTask.svelte';
+  import TaskBand from './TaskBand.svelte';
+  import HoldRing from './HoldRing.svelte';
+  let { onclose }: { onclose: () => void } = $props();
+  const k = $derived(addDays(app.today, 1));
+</script>
+<div class="sheet" role="dialog" aria-modal="true" aria-label="Set tomorrow">
+  <div class="label">Night · {prettyDay(k)}</div>
+  <h2 class="title">{app.tomorrowSealed ? 'Tomorrow is sealed. It will be waiting.' : 'Set tomorrow, then seal it.'}</h2>
+  <div class="list">
+    {#each app.tomorrow as t (t.id)}<TaskBand task={t} onremove={app.tomorrowSealed ? undefined : () => app.removeTask(t.id!)} />{/each}
+    {#if !app.tomorrowSealed}<AddTask onadd={(title, kind) => app.addTask(k, title, kind)} placeholder="Tomorrow's first must" />{/if}
+  </div>
+  <div class="foot">
+    {#if !app.tomorrowSealed && app.tomorrow.some((t) => t.kind === 'must')}
+      <HoldRing label="Hold to seal tomorrow" done="Sealed" onhold={() => app.sealTomorrow()} />
+    {/if}
+    <button class="close" onclick={onclose}>{app.tomorrowSealed ? 'Close' : 'Not now'}</button>
+  </div>
+</div>
+<style>
+  .sheet { position: fixed; right: max(3vw, 16px); bottom: max(3vh, 16px); width: min(420px, calc(100vw - 32px)); padding: var(--space-6); border-radius: var(--radius-md);
+    background: rgba(26,23,20,.94); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-4); backdrop-filter: blur(6px);
+    animation: arrive 420ms var(--ease-attack) both; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
+  .title { margin: 0; }
+  .list { display: flex; flex-direction: column; gap: var(--space-2); }
+  .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .close { min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; margin-left: auto; }
+</style>
