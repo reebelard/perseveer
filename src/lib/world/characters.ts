@@ -1,0 +1,151 @@
+/**
+ * The six characters: loading, materials, procedural posing (all share the same CC0 MakeHuman skeleton)
+ * and the phoenix's live wings. Used by the character select and by the home world.
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+export const L = (h: number | string) => new THREE.Color(h as number).convertSRGBToLinear();
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+export const CHARACTER_IDS = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'] as const;
+export type CharacterId = (typeof CHARACTER_IDS)[number];
+
+export interface Pose { time: number; dark: number; rise: number; open: number; headUp: number; wings: number; look?: number; reduce?: boolean }
+
+export interface Character {
+  id: CharacterId;
+  root: THREE.Object3D;
+  glow: (v: number) => void;   // ember / seam / eye glow
+  pose: (p: Pose) => void;
+  dispose: () => void;
+}
+
+const loader = new GLTFLoader();
+export function loadCharacter(id: CharacterId, base = 'characters/'): Promise<Character> {
+  return new Promise((resolve, reject) => {
+    loader.load(`${base}${id}/${id}.json`, (g) => resolve(build(id, g.scene)), undefined, reject);
+  });
+}
+
+function build(id: CharacterId, root: THREE.Object3D): Character {
+  const bones: Record<string, THREE.Bone> = {}, rest: Record<string, THREE.Quaternion> = {};
+  const glowMats: { m: THREE.MeshStandardMaterial; base: number }[] = [];
+  let wingMat: THREE.MeshStandardMaterial | null = null;
+  root.traverse((o) => {
+    if ((o as THREE.Bone).isBone) { bones[o.name] = o as THREE.Bone; rest[o.name] = o.quaternion.clone(); }
+    const mesh = o as THREE.Mesh; if (!mesh.isMesh) return;
+    mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+    const m = mesh.material as THREE.MeshStandardMaterial; if (!m) return;
+    m.metalness = Math.min(m.metalness || 0, m.name === 'Bronze' || m.name === 'Plate' ? 0.85 : 0.05);
+    if (m.name === 'Skin') { m.roughness = 0.55; if (id === 'phoenix') { m.emissive = L(0xffffff); glowMats.push({ m, base: 0.35 }); } else m.emissiveIntensity = 0; }
+    if (m.name === 'Feather') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; m.emissive = L(0xffffff); m.roughness = 0.75; wingMat = m; glowMats.push({ m, base: 0.5 }); }
+    if (m.name === 'Plate') { m.emissive = L(0xffffff); glowMats.push({ m, base: 1.2 }); }
+    if (m.name === 'Iris') {
+      if (id === 'phoenix') { m.emissive = L(0xff6a1a); glowMats.push({ m, base: 0.9 }); }
+      else if (id === 'machine') { m.color = L(0x2a2433); m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); }
+      else { m.color = L(0x3a2616); m.emissive = L(0x000000); }
+    }
+    if (m.name === 'Hair') { m.roughness = 0.6; m.metalness = 0; }
+    if (/Cloth|Cape|Tunic|Trousers|Robe|Pants|Hoodie|Shorts|Towel|Orange|Wraps|Wrap|Sash|Leather/.test(m.name)) { m.side = THREE.DoubleSide; m.roughness = Math.max(m.roughness, 0.8); }
+  });
+  root.updateMatrixWorld(true);
+
+  const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _bq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _ax = new THREE.Vector3();
+  const _tw = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
+  function turn(name: string, ax: number, ay: number, az: number, ang: number) {
+    const b = bones[name]; if (!b || !ang) return;
+    root.getWorldQuaternion(_hq); _ax.set(ax, ay, az).normalize().applyQuaternion(_hq);
+    b.parent!.getWorldQuaternion(_pq); b.getWorldQuaternion(_bq);
+    _q.setFromAxisAngle(_ax, ang).multiply(_bq); b.quaternion.copy(_pq.invert().multiply(_q)); b.updateMatrixWorld(true);
+  }
+  function twist(name: string, ang: number) { const b = bones[name]; if (!b || !ang) return; b.quaternion.multiply(_tw.setFromAxisAngle(_Y, ang)); b.updateMatrixWorld(true); }
+
+  const wings: ReturnType<typeof makeWing>[] = [];
+  if (id === 'phoenix' && bones['spine01'] && wingMat) [1, -1].forEach((sg) => wings.push(makeWing(root, bones['spine01'], wingMat!, sg)));
+
+  function pose(p: Pose) {
+    for (const k in rest) bones[k].quaternion.copy(rest[k]);
+    root.updateMatrixWorld(true);
+    const br = p.reduce ? 0 : Math.sin(p.time * 1.55), sway = p.reduce ? 0 : Math.sin(p.time * 0.43);
+    const { dark, rise, open, headUp } = p;
+    turn('spine04', 1, 0, 0, 0.05 * dark - 0.04 * open);
+    turn('spine02', 1, 0, 0, 0.07 * dark - 0.012 * br - 0.07 * open);
+    turn('spine01', 1, 0, 0, 0.05 * dark - 0.015 * br - 0.08 * open);
+    turn('spine01', 0, 0, 1, 0.012 * sway);
+    const down = 0.42 * (1 - headUp) * (1 - open) - 0.38 * open;
+    turn('neck01', 1, 0, 0, down * 0.45); turn('head', 1, 0, 0, down * 0.55);
+    turn('head', 0, 1, 0, 0.04 * sway * (1 - open) + (p.look ?? 0));
+    for (const [s, sg] of [['L', 1], ['R', -1]] as [string, number][]) {
+      turn('clavicle' + s, 0, 0, 1, -sg * 0.06 * dark + sg * 0.05 * open);
+      turn('upperarm01' + s, 0, 0, 1, sg * (0.04 + 0.16 * rise * (1 - open) + 0.72 * open) + sg * 0.02 * br);
+      turn('upperarm01' + s, 1, 0, 0, -0.12 * rise - 0.32 * open);
+      turn('lowerarm01' + s, 0, 0, 1, sg * (0.1 * rise + 0.28 * open));
+      twist('lowerarm01' + s, -sg * (0.5 * rise + 1.25 * open));
+      turn('wrist' + s, 0, 0, 1, sg * (0.1 * rise + 0.3 * open));
+    }
+    const beat = p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0;
+    wings.forEach((w) => w.update(p.wings, p.time, beat));
+  }
+  function glow(v: number) {
+    glowMats.forEach(({ m, base }) => (m.emissiveIntensity = base * (0.6 + v)));
+    wings.forEach((w) => (w.mat.emissiveIntensity = 0.5 * (0.6 + v)));
+  }
+  function dispose() {
+    root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } });
+  }
+  pose({ time: 0, dark: 1, rise: 0, open: 0, headUp: 0, wings: 0 });
+  return { id, root, glow, pose, dispose };
+}
+
+/* phoenix wings: three segments, ~80 feather cards rebuilt each frame from folded (0) to spread (1) */
+function makeWing(root: THREE.Object3D, anchor: THREE.Bone, wingMat: THREE.MeshStandardMaterial, sg: number) {
+  const O = new THREE.Vector3(sg, 0, 0), U = new THREE.Vector3(0, 1, 0), B = new THREE.Vector3(0, 0, -1);
+  const V3 = (o: number, u: number, b: number) => new THREE.Vector3().addScaledVector(O, o).addScaledVector(U, u).addScaledVector(B, b).normalize();
+  const seg = [{ S: V3(0.55, 1.3, 0.32), F: V3(0.22, 0.7, 0.8), len: 0.44 }, { S: V3(1, 0.78, 0.14), F: V3(0.06, -1, 0.3), len: 0.62 }, { S: V3(1, 0.12, 0.05), F: V3(0.02, -1, 0.16), len: 0.52 }];
+  type Fe = { s: number; t: number; dS: THREE.Vector3; dF: THREE.Vector3; len: number; wid: number; kind: number; layer: number; delay: number; ph: number };
+  const F: Fe[] = []; let r = 7 * (sg + 3); const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const add = (s: number, t: number, dS: THREE.Vector3, dF: THREE.Vector3, len: number, wid: number, kind: number, layer: number, delay: number) => F.push({ s, t, dS, dF, len, wid, kind, layer, delay, ph: rnd() * 6.28 });
+  for (let k = 0; k < 11; k++) { const f = k / 10; add(2, 0.05 + 0.95 * f, V3(0.55, -1, 0.12).lerp(V3(1, 0.5, 0.04), Math.pow(f, 0.8)).normalize().add(V3(rnd() - 0.5, rnd() - 0.5, 0).multiplyScalar(0.06)).normalize(), V3(0.03 + 0.008 * k, -1, 0.16), (0.95 + 0.4 * Math.sin(f * 2.6)) * (0.94 + 0.12 * rnd()), 0.24, 0, 0, 0.16 + k * 0.022); }
+  for (let k = 0; k < 14; k++) { const f = k / 13; add(1, f, V3(-0.12 + 0.6 * f + 0.08 * (rnd() - 0.5), -1, 0.16), V3(0.03, -1, 0.28), (0.74 + 0.12 * f) * (0.9 + 0.2 * rnd()), 0.26, 1, 0, 0.1); }
+  for (let k = 0; k < 6; k++) { const f = k / 5; add(0, 0.25 + 0.75 * f, V3(-0.25 + 0.1 * f, -1, 0.22), V3(0.06, -1, 0.32), 0.62 + 0.1 * f, 0.24, 1, 0, 0.05); }
+  F.slice().forEach((p) => add(p.s, p.t, p.dS, p.dF, p.len * (0.36 + 0.14 * rnd()), p.wid * 1.1, rnd() < 0.6 ? 3 : 2, 1, p.delay));
+  for (let s = 0; s < 3; s++) for (let k = 0; k < 8; k++) { const f = (k + 0.5) / 8; const b = F.find((p) => p.s === s && p.layer === 0) || F[0]; add(s, f, b.dS, b.dF, 0.17 + 0.06 * rnd(), 0.11, rnd() < 0.5 ? 3 : 2, 2, b.delay); }
+  for (let k = 0; k < 5; k++) add(0, (k / 5) * 0.4, V3(-0.3, -1, 0.3), V3(0.1, -1, 0.35), 0.3, 0.14, 3, 2, 0);
+  const SEGS = 4, n = F.length, vpc = (SEGS + 1) * 2;
+  const pos = new Float32Array(n * vpc * 3), uv = new Float32Array(n * vpc * 2), idx: number[] = [];
+  F.forEach((p, i) => {
+    for (let s = 0; s <= SEGS; s++) for (let e = 0; e < 2; e++) { const v = i * vpc + s * 2 + e; uv[v * 2] = (p.kind + e) / 4; uv[v * 2 + 1] = 1 - s / SEGS; }
+    for (let s = 0; s < SEGS; s++) { const a = i * vpc + s * 2; idx.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+  });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
+  const mat = wingMat.clone(); mat.name = 'Wing';
+  const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.frustumCulled = false;
+  const grp = new THREE.Group(); anchor.add(grp);
+  root.updateMatrixWorld(true);
+  grp.matrixAutoUpdate = false; grp.matrix.copy(anchor.matrixWorld.clone().invert().multiply(root.matrixWorld)); grp.add(mesh);
+  const rootP = new THREE.Vector3(sg * 0.07, 1.46, -0.12);
+  const J = [0, 1, 2, 3].map(() => new THREE.Vector3()), D = [0, 1, 2].map(() => new THREE.Vector3());
+  const d = new THREE.Vector3(), nv = new THREE.Vector3(), wv = new THREE.Vector3(), c = new THREE.Vector3(), ref = new THREE.Vector3(), tmp = new THREE.Vector3();
+  function update(s: number, time: number, beat: number) {
+    const e = s * s * (3 - 2 * s);
+    J[0].copy(rootP);
+    for (let k = 0; k < 3; k++) { D[k].copy(seg[k].F).lerp(seg[k].S, e).normalize(); if (k === 0 && beat) D[k].addScaledVector(U, beat).normalize(); J[k + 1].copy(J[k]).addScaledVector(D[k], seg[k].len); }
+    ref.copy(V3(0.35, 0, 1)).lerp(V3(0, 1, 0.3), e).normalize();
+    F.forEach((p, i) => {
+      const se = clamp((e - p.delay) / (1 - p.delay), 0, 1), ee = se * se * (3 - 2 * se);
+      d.copy(p.dF).lerp(p.dS, ee).normalize();
+      if (e > 0.05) d.addScaledVector(ref, 0.035 * Math.sin(time * 2.2 + p.ph) * e).normalize();
+      nv.crossVectors(d, D[p.s]); if (nv.lengthSq() < 1e-6) nv.copy(ref); nv.normalize(); if (nv.dot(ref) < 0) nv.negate();
+      wv.crossVectors(nv, d).normalize();
+      c.copy(J[p.s]).lerp(J[p.s + 1], p.t).addScaledVector(nv, 0.012 * p.layer + (0.004 * i) / F.length);
+      for (let s2 = 0; s2 <= SEGS; s2++) {
+        const t = s2 / SEGS, bend = 0.04 * p.len * Math.sin(Math.PI * t) - 0.06 * p.len * t * t * (1 - ee * 0.6);
+        tmp.copy(c).addScaledVector(d, p.len * t).addScaledVector(nv, bend);
+        for (let k = 0; k < 2; k++) { const v = (i * vpc + s2 * 2 + k) * 3, w = (k ? 0.5 : -0.5) * p.wid * (t < 0.08 ? 0.6 : 1); pos[v] = tmp.x + wv.x * w; pos[v + 1] = tmp.y + wv.y * w; pos[v + 2] = tmp.z + wv.z * w; }
+      }
+    });
+    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true; geo.computeVertexNormals();
+  }
+  update(0, 0, 0);
+  return { update, mat };
+}

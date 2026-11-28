@@ -14,10 +14,15 @@ export const IDENTITIES: Identity[] = [
 /** Worlds still being built fall back to the field of ash, and the app says so. */
 export const worldFor = (k: string) => IDENTITIES.find((i) => i.k === k)?.world ?? 'phoenix';
 
+let seq = 0;
+/** Unique per entry, even when two land in the same millisecond. */
+const uid = () => `${Date.now().toString(36)}-${(seq++).toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
 class App {
   ready = $state(false);
   onboarded = $state(false);
   identity = $state('phoenix');
+  chosen = $state(false);   // identity picked in the character select
   feeling = $state('');
   today = $state(dayKey());
   tasks = $state<Task[]>([]);
@@ -52,7 +57,8 @@ class App {
   async load() {
     this.today = dayKey();
     this.onboarded = await getSetting('onboarded', false);
-    this.identity = await getSetting('identity', 'phoenix');
+    this.identity = await getSetting('identity', 'hero');
+    this.chosen = (await getSetting('identityChosen', false)) || this.onboarded;
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
     this.muted = await getSetting('muted', false);
@@ -71,24 +77,42 @@ class App {
   }
 
   async refresh() {
-    this.tasks = await db.tasks.where('date').equals(this.today).sortBy('order');
-    this.tomorrow = await db.tasks.where('date').equals(addDays(this.today, 1)).sortBy('order');
+    const withUid = (t: Task) => ({ ...t, uid: t.uid ?? 'db' + t.id });
+    this.tasks = (await db.tasks.where('date').equals(this.today).sortBy('order')).map(withUid);
+    this.tomorrow = (await db.tasks.where('date').equals(addDays(this.today, 1)).sortBy('order')).map(withUid);
     this.tomorrowSealed = !!(await db.days.get(addDays(this.today, 1)))?.sealedAt;
-    this.entries = await db.entries.where('date').equals(this.today).sortBy('at');
+    this.entries = (await db.entries.where('date').equals(this.today).sortBy('at')).map((e) => ({ ...e, uid: e.uid ?? 'db' + e.id }));
     this.ownFoods = await db.foods.toArray();
     await this.loadRecent();
     this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
   }
 
-  async addTask(date: string, title: string, kind: Kind) {
+  private taskIds = new Map<string, Promise<number>>();
+  /** Optimistic: the task shows on this frame; the write happens behind it. */
+  addTask(date: string, title: string, kind: Kind): Promise<void> {
     const t = title.trim();
-    if (!t) return;
-    const order = (await db.tasks.where('date').equals(date).count()) + 1;
-    await db.tasks.add({ date, title: t, kind, done: false, order });
-    await this.refresh();
+    if (!t) return Promise.resolve();
+    const list = date === this.today ? 'tasks' : date === addDays(this.today, 1) ? 'tomorrow' : null;
+    const order = (list ? this[list].length : 0) + 1;
+    const task: Task = { date, title: t, kind, done: false, order, uid: uid() };
+    if (list) { this[list] = [...this[list], task]; this.wonToday = this.computeWon(); }
+    const write = db.tasks.add($state.snapshot(task) as Task);
+    this.taskIds.set(task.uid!, write);
+    return write.then((id) => {
+      const live = list ? this[list].find((x) => x.uid === task.uid) : null;
+      if (live) live.id = id;
+      if (list === 'tasks') return this.saveWon(this.wonToday);
+    });
   }
-  async removeTask(id: number) { await db.tasks.delete(id); await this.refresh(); }
+  private async idOf(task: Task) { return task.id ?? (task.uid ? await this.taskIds.get(task.uid) : undefined); }
+  removeTask(task: Task) {
+    this.tasks = this.tasks.filter((x) => x.uid !== task.uid);
+    this.tomorrow = this.tomorrow.filter((x) => x.uid !== task.uid);
+    this.wonToday = this.computeWon();
+    const won = this.wonToday;
+    void (async () => { const id = await this.idOf(task); if (id != null) await db.tasks.delete(id); await this.saveWon(won); })();
+  }
 
   /** Optimistic: the band, light and music respond on this frame; the write happens behind it. Returns true when this tick wins the day. */
   toggle(task: Task): boolean {
@@ -98,7 +122,8 @@ class App {
     this.wonToday = this.computeWon();
     const won = this.wonToday;
     void (async () => {
-      await db.tasks.update(task.id!, { done: task.done, doneAt: task.doneAt });
+      const id = await this.idOf(task);
+      if (id != null) await db.tasks.update(id, { done: task.done, doneAt: task.doneAt });
       await this.saveWon(won);
     })();
     return won && !wasWon;
@@ -121,7 +146,7 @@ class App {
   /** Optimistic like ticks. Returns true when this entry wins the day. */
   logFood(food: Food, grams: number): boolean {
     const wasWon = this.wonToday, r = grams / 100;
-    const e: Entry = { date: this.today, foodId: (food.own ? 'own:' : 'indb:') + food.id, name: food.n, grams: Math.round(grams),
+    const e: Entry = { uid: uid(), date: this.today, foodId: (food.own ? 'own:' : 'indb:') + food.id, name: food.n, grams: Math.round(grams),
       kcal: food.k * r, p: food.p * r, c: food.c * r, f: food.f * r, at: Date.now() };
     this.entries.push(e);
     const live = this.entries[this.entries.length - 1]; // the reactive copy; its id is set once saved
@@ -133,7 +158,7 @@ class App {
   relog(e: Entry): boolean {
     const wasWon = this.wonToday;
     const { id: _old, ...rest } = $state.snapshot(e) as Entry;
-    const copy: Entry = { ...rest, date: this.today, at: Date.now() };
+    const copy: Entry = { ...rest, uid: uid(), date: this.today, at: Date.now() };
     this.entries.push(copy);
     const live = this.entries[this.entries.length - 1];
     this.wonToday = this.computeWon();
@@ -186,6 +211,7 @@ class App {
   async decideMiss(choice: 'kept' | 'reset') {
     if (!this.pendingMiss) return;
     const k = this.pendingMiss;
+    this.pendingMiss = null; // UI first, write behind
     const day: Day = (await db.days.get(k)) ?? { date: k };
     await db.days.put({ ...day, missDecision: choice });
     if (choice === 'reset') await setSetting('streakResetOn', addDays(k, 1));
@@ -203,7 +229,7 @@ class App {
     return n;
   }
 
-  async choose(identity: string) { this.identity = identity; await setSetting('identity', identity); }
+  async choose(identity: string) { this.identity = identity; this.chosen = true; await setSetting('identity', identity); await setSetting('identityChosen', true); }
   async setFeeling(f: string) { this.feeling = f; await setSetting('feeling', f); }
   async finishOnboarding() { this.onboarded = true; await setSetting('onboarded', true); }
   async saveSong(file: File) {

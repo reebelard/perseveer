@@ -11,7 +11,7 @@
   <div class="label">Night · {prettyDay(k)}</div>
   <h2 class="title">{app.tomorrowSealed ? 'Tomorrow is sealed. It will be waiting.' : 'Set tomorrow, then seal it.'}</h2>
   <div class="list">
-    {#each app.tomorrow as t (t.id)}<TaskBand task={t} onremove={app.tomorrowSealed ? undefined : () => app.removeTask(t.id!)} />{/each}
+    {#each app.tomorrow as t (t.uid)}<TaskBand task={t} onremove={app.tomorrowSealed ? undefined : () => app.removeTask(t)} />{/each}
     {#if !app.tomorrowSealed}<AddTask onadd={(title, kind) => app.addTask(k, title, kind)} placeholder="Tomorrow's first must" />{/if}
   </div>
   <div class="foot">

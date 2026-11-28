@@ -132,7 +132,7 @@
 
   {#if app.entries.length}
     <ul class="entries" aria-label="Eaten today">
-      {#each app.entries as e (e.at)}
+      {#each app.entries as e (e.uid)}
         <li><span class="n">{e.name}</span><span class="m">{e.grams} g · {fmt(e.kcal)} kcal · {fmt(e.p)} g</span><button aria-label={'Remove ' + e.name} onclick={() => { app.removeEntry(e); onlogged(false); }}>×</button></li>
       {/each}
     </ul>

@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie';
 
 /** Everything lives on this device first. Sync comes later (milestone 3) and is opt-in. */
 export type Kind = 'must' | 'extra';
-export interface Task { id?: number; date: string; title: string; kind: Kind; done: boolean; doneAt?: number; order: number; goalId?: number; }
+export interface Task { id?: number; date: string; title: string; kind: Kind; done: boolean; doneAt?: number; order: number; goalId?: number; uid?: string; }
 export interface Day {
   date: string;
   sealedAt?: number;      // plan for this day was sealed the night before
@@ -16,7 +16,7 @@ export interface Setting { key: string; value: unknown; }
 /** A food the user added themselves; values per 100 g, plus one serving's unit and weight. */
 export interface OwnFood { id?: number; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
 /** One logged portion. Macros are stored as eaten so history never changes if a food is edited later. */
-export interface Entry { id?: number; date: string; foodId: string; name: string; grams: number; kcal: number; p: number; c: number; f: number; at: number; }
+export interface Entry { id?: number; uid?: string; date: string; foodId: string; name: string; grams: number; kcal: number; p: number; c: number; f: number; at: number; }
 export interface Targets { kcal: number; p: number; c?: number; f?: number; }
 
 class PerseveerDB extends Dexie {
