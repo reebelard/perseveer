@@ -9,10 +9,10 @@
   import type { Task, Entry } from '../db';
   import { attack, dur } from '../motion';
 
-  let { onfood }: { onfood: (date: string) => void } = $props();
+  let { onfood, onreplay }: { onfood: (date: string) => void; onreplay?: (date: string) => void } = $props();
   let data = $state<{ days: DayRecord[]; current: number; best: number } | null>(null);
   let picked = $state<string | null>(null);
-  let detail = $state<{ tasks: Task[]; entries: Entry[] } | null>(null);
+  let detail = $state<{ tasks: Task[]; entries: Entry[]; cine: { c: string; v: number; m: boolean } | null } | null>(null);
 
   $effect(() => { void app.streak; void app.wonToday; app.history().then((h) => (data = h)); });
 
@@ -70,7 +70,8 @@
         </div>
         {#if rec && mo.cells.some((c) => c?.date === picked)}
           <div class="detail" in:fly={{ y: -6, duration: dur(380), easing: attack }} out:fade={{ duration: dur(150) }}>
-            <p class="dt">{pretty(rec.date)} · <strong>{words[rec.status]}</strong>{rec.reset ? ' · started fresh' : rec.kept ? ' · kept the streak' : ''}</p>
+            <p class="dt">{pretty(rec.date)} · <strong>{words[rec.status]}</strong>{rec.reset ? ' · started fresh' : rec.kept ? ' · kept the streak' : ''}
+              {#if rec.status === 'won' && onreplay}<button class="replay" onclick={() => onreplay(rec.date)} aria-label={`Replay the cinematic for ${pretty(rec.date)}`}>Replay{detail?.cine?.m ? ' the milestone' : ''}</button>{/if}</p>
             {#if detail}
               {#if detail.tasks.length}
                 <ul class="tasks">
@@ -123,6 +124,9 @@
   @keyframes today { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--id) 30%, transparent); } }
   .cell.reset { box-shadow: inset 3px 0 0 var(--won-text); }
   .cell.sel { outline: 2px solid var(--text); outline-offset: 2px; }
+  .dt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .replay { margin-left: auto; min-height: 30px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; }
+  .replay:hover { color: var(--text); border-color: var(--text-muted); }
   .detail { margin-top: 10px; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--line); background: rgba(20,18,16,.9); display: flex; flex-direction: column; gap: 8px; }
   .dt { margin: 0; font-size: 13px; color: var(--text-secondary); }
   .dt strong { color: var(--text); font-weight: 500; }

@@ -205,6 +205,18 @@ export class Band {
     const k = Math.ceil((t - first) / step + 1e-6); const next = first + k * step;
     return ((next - t) / this.rate) * 1000;
   }
+  /**
+   * Where a moment `min`–`max` seconds from now should land: the first downbeat in that window, else the
+   * first beat after `min`. Returns seconds from now and the beat length, or null with no grid or no music.
+   */
+  landing(min: number, max: number): { at: number; period: number } | null {
+    const d = this.decks[this.on], a = d.id != null ? this.info?.(d.id)?.analysis : undefined, t = this.heard();
+    if (!a || t == null || !a.beats.length || !a.bpm) return null;
+    const step = 60 / a.bpm, first = a.beats[0], r = this.rate;
+    const k0 = Math.ceil((t + min * r - first) / step - 1e-6);
+    for (let k = k0; first + k * step <= t + max * r; k++) if (k >= 0 && k % 4 === 0) return { at: (first + k * step - t) / r, period: step / r };
+    return { at: Math.max(min, (first + k0 * step - t) / r), period: step / r };
+  }
   private hit(kind: 'snare' | 'hat', raw: number, now: number, gap: number) {
     const h = this.hits[kind], fl = Math.max(0, raw - h.prev); h.prev = raw;
     h.flux.push(fl); if (h.flux.length > 43) h.flux.shift();

@@ -12,6 +12,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { loadCharacter, type Character, type CharacterId } from './characters';
 import { createPipeline, renderPrefs, PRESETS } from './render';
+import { layout, viewAt, type Script, type Timeline, type View } from './cinema';
+import { attack } from '../motion';
 import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
 import type { Mood } from '../db';
@@ -29,7 +31,7 @@ const SILENT: AudioFrame = { bass: 0, mid: 0, high: 0, beat: 0, level: 0 };
 /** deterministic 0..1 from a string, so a task's mark always lands in the same place */
 function hash(s: string, salt = 0) { let h = 2166136261 ^ salt; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 100000) / 100000; }
 
-export interface WorldOptions { character: CharacterId; colour: string; music?: () => AudioFrame }
+export interface WorldOptions { character: CharacterId; colour: string; music?: () => AudioFrame; manual?: boolean }
 export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
@@ -68,9 +70,11 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const pipe = createPipeline(R, scene, cam, { bloom: [0.7, 0.55, 0.6], extra: [heat] });
   const bloom = pipe.bloom;
 
+  let baseFov = 38, portrait = false;
   function resize() {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
-    pipe.resize(w, h); cam.aspect = w / h; cam.fov = w < h ? 56 : 38; cam.updateProjectionMatrix();
+    portrait = w < h; baseFov = portrait ? 56 : 38;
+    pipe.resize(w, h); cam.aspect = w / h; cam.fov = baseFov; cam.updateProjectionMatrix();
   }
   addEventListener('resize', resize); resize();
 
@@ -204,7 +208,10 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   });
   loadCharacter(opts.character).then((c) => {
     if (disposed) { c.dispose(); return; }
-    hero = c; hero.root.scale.setScalar(1.3); hero.root.rotation.y = -0.32; scene.add(hero.root); done();
+    hero = c; hero.root.scale.setScalar(1.3); hero.root.rotation.y = 0; hero.root.updateMatrixWorld(true);
+    // where the body actually stands (models sit a little off their origin): the cinematic aims here
+    const spine = hero.root.getObjectByName('spine01') ?? hero.root.getObjectByName('spine02'); if (spine) { spine.getWorldPosition(heroC); heroC.y = 0; }
+    hero.root.rotation.y = -0.32; scene.add(hero.root); done();
   });
 
   /* ---------- state ---------- */
@@ -233,11 +240,35 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const camA = new THREE.Vector3(), camB = new THREE.Vector3(), lookA = new THREE.Vector3(), tmpC = new THREE.Color();
   // envelope follower: quick to rise, slow to fall, so light breathes instead of flickering
   const env = (cur: number, target: number, dt: number, up: number, down: number) => cur + (target - cur) * Math.min(1, dt / (target > cur ? up : down));
+  /* the all-done cinematic: it takes the camera, the pose and the light, then hands them back */
+  let cine: { tl: Timeline; t: number; w: number; skip: number; climaxed: boolean; onEnd?: () => void } | null = null;
+  let burst = 0, ring2 = -1, cineLit = 0, cineRoll = 0;
+  const cv: View = [0, 0, 0, 0, 0], cPos = new THREE.Vector3(), cLook = new THREE.Vector3(), heroC = new THREE.Vector3();
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
   function frame(now: number) {
-    if (!pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
+    if (!opts.manual && !pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
     for (const k of KEYS) V[k] += (T[k] - V[k]) * Math.min(1, dt * (reduce ? 20 : RATE[k]));
+    let cw = 0;
+    if (cine) {
+      const c = cine, tl = c.tl; c.t += dt;
+      if (c.skip >= 0) { c.skip += dt / 0.6; c.w = Math.max(0, 1 - attack(Math.min(1, c.skip))); }
+      else c.w = c.t < tl.length - 1.1 ? Math.min(1, c.t / 0.05) : Math.max(0, 1 - attack(Math.min(1, (c.t - (tl.length - 1.1)) / 1.1)));
+      const pre = c.t < tl.climax, k = Math.min(1, c.t / tl.climax);
+      cineLit = attack(clamp((c.t - tl.climax + 0.12) / 0.55, 0, 1));
+      if (!c.climaxed && c.t >= tl.climax - 0.04) {
+        c.climaxed = true; if (!reduce) { ringT = 0; burst = 1; if (tl.script.big) ring2 = 0; } reactAge = 0;
+      }
+      cw = c.w;
+      // lead-in: gathered and low, lit from behind; at the climax: open, head up, fully lit
+      V.flare = lerp(V.flare, cineLit, cw); V.wings = lerp(V.wings, cineLit, cw); V.push = lerp(V.push, 1, cw);
+      V.head = lerp(V.head, pre ? 0.22 + 0.3 * k : 1, cw); V.slow = lerp(V.slow, pre ? 0.75 * (1 - k * k) : 0, cw); V.most = lerp(V.most, 0, cw);
+      cineRoll = (tl.script.roll ?? 0) * cineLit;
+      if (c.w <= 0 && (c.skip >= 1 || c.t >= tl.length)) { cine = null; c.onEnd?.(); }
+    }
+    const hush = cw ? lerp(1, cineLit ? lerp(1 - (cine?.tl.script.hush ?? 0) * 0.6, 1.12, cineLit) : 1 - (cine?.tl.script.hush ?? 0) * (1 - 0.4 * Math.min(1, (cine?.t ?? 0) / (cine?.tl.climax ?? 1))), cw) : 1;
+    burst = Math.max(0, burst - dt / 1.8);
     // music, scaled by how much of the day is done
     const a = phase === 'day' ? music() : SILENT, r = V.react;
     bass = env(bass, a.bass, dt, reduce ? 0.4 : 0.07, reduce ? 0.9 : 0.32);
@@ -261,8 +292,11 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
 
     // light: total brightness moves at most ~12% with the music, eased in and out (no flashes)
     key.position.set(-4.6 - (1 - V.key) * 9, 6, 4.4 + (1 - V.key) * 2);
-    key.intensity = 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
-    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(V.rim, 2) * (1 + V.flare * 0.6) * (1 + 0.16 * B + 0.22 * snareP + 0.1 * mA);
+    // from high or far, a glossy floor mirrors the key into a hot spot: the key eases down as the camera pulls away
+    const camD = Math.hypot(cam.position.x - heroC.x, cam.position.z - heroC.z);
+    const high2 = cw ? 1 - Math.max(0.4 * clamp((cam.position.y - 2.4) / 3, 0, 1), 0.5 * clamp((camD - 6.5) / 5, 0, 1)) * cw : 1;
+    key.intensity = high2 * hush * 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
+    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(Math.max(V.rim, cw), 2) * (1 + V.flare * 0.6 + cw * (1 - cineLit) * 0.5) * (1 + 0.16 * B + 0.22 * snareP + 0.1 * mA);
     if (time - todAt > 60) { todAt = time; tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60); }
     todTint.lerp(tod.tint, Math.min(1, dt * 0.2)); todLight += (tod.light - todLight) * Math.min(1, dt * 0.2);
     const tw = 0.28; // how much the real hour colours each world
@@ -274,13 +308,14 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     hemi.intensity = ((pal?.hemi ?? 0.14) + V.grade * 0.12) * todLight;
     envW?.update(time, { B, M, H, beat: a.beat * r, day: V.key });
     // embers ride the kick upward; ash shimmers with the high end
-    emberClock += dt * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r) * (1 + 0.8 * mA + 0.5 * mE + 0.6 * dropLift - 0.45 * mC - 0.4 * mD + 0.2 * mW); ashClock += dt * (1 + lift * 0.3 * r);
-    embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55; embers.uniforms.tw.value = H * 0.8 + hatP * 0.6;
+    emberClock += dt * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r + burst * 2.4) * (1 + 0.8 * mA + 0.5 * mE + 0.6 * dropLift - 0.45 * mC - 0.4 * mD + 0.2 * mW); ashClock += dt * (1 + lift * 0.3 * r);
+    embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55 + burst * 0.9; embers.uniforms.tw.value = H * 0.8 + hatP * 0.6;
     ash.uniforms.t.value = ashClock; ash.uniforms.b.value = 0.18 + V.atmo * 0.5; ash.uniforms.tw.value = H * 0.5 + hatP * 0.4;
-    shaftMat.uniforms.o.value = 0.05 * V.key + 0.16 * V.atmo + 0.14 * V.flare + 0.08 * M + 0.08 * mE + 0.08 * dropLift;
+    shaftMat.uniforms.o.value = cw * cineLit * (cine?.tl.script.big ? 0.22 : 0.1) + 0.05 * V.key + 0.16 * V.atmo + 0.14 * V.flare + 0.08 * M + 0.08 * mE + 0.08 * dropLift;
     emberMats.forEach((m) => (m.emissiveIntensity = 0.6 + V.key * 0.6 + V.flare * 4 + B * 1.4));
     coalMats.forEach((m) => (m.emissiveIntensity = 0.35 + V.key * 0.5 + V.flare * 2.2 + Math.sin(time * 2.3) * 0.08 + B * 0.9));
-    bloom.strength = 0.55 + V.flare * 0.6 + breathe * 0.12 + 0.12 * mE + 0.08 * mW + 0.1 * dropLift; bloom.radius = 0.55 + 0.25 * mC + 0.15 * mW; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
+    bloom.strength = (0.55 + cw * 0.18 * cineLit * (1 - burst * 0.3) + V.flare * 0.6 + breathe * 0.12 + 0.12 * mE + 0.08 * mW + 0.1 * dropLift) * (0.6 + 0.4 * high2); bloom.radius = 0.55 + 0.25 * mC + 0.15 * mW; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
+    if (ring2 >= 0) { ring2 += dt; if (ring2 > 0.55) { ring2 = -1; const rp = ripples[ripI++ % ripples.length]; rp.t = 0; } }
     if (ringT >= 0) { ringT += dt / 2.2; const s = 0.5 + ringT * 15; ring.scale.set(s, s, s); ringMat.opacity = Math.max(0, 0.9 * (1 - ringT)); if (ringT >= 1) ringT = -1; }
     for (const rp of ripples) {
       if (rp.t < 0) continue; rp.t += dt / 1.8; const e = 1 - Math.pow(1 - rp.t, 2); rp.r.scale.setScalar(0.8 + e * 7);
@@ -300,19 +335,29 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * (1 - V.flare), lookY: lookY * (1 - V.flare),
         most: V.most, slow: V.slow, react: reactAge < 0 ? 0 : reactAge, wind: 0.35 + V.atmo * 0.3, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
-      hero.root.rotation.y = -0.32 + 0.32 * V.push;
+      hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, 0, cw);
     }
     const dly = 1 - V.dolly;
     camA.set(3.0, 2.0, 8.8); camB.set(1.1, 2.05, 5.6); camA.lerp(camB, clamp(V.push + breathe * 0.025, 0, 1));
     camA.z += dly * 9; camA.y += dly * 1.6;
     if (!reduce) { camA.x += Math.sin(time * 0.23) * 0.08; camA.y += Math.sin(time * 0.31) * 0.05; }
-    camA.x += frameX;
+    camA.x += frameX; lookA.set(frameX, 1.55 + V.push * 0.45, 0);
+    let fov = baseFov;
+    if (cine && cw > 0) {
+      viewAt(cine.tl, cine.t, cv);
+      const az = cv[0] * Math.PI / 180, d = cv[2] * (portrait ? 1.18 : 1), hand = reduce ? 0 : cine.tl.script.hand ?? 0;
+      cPos.set(heroC.x + Math.sin(az) * d, cv[1], heroC.z + Math.cos(az) * d);
+      if (hand) cPos.add(shakeV.set(Math.sin(time * 1.7) + Math.sin(time * 2.9 + 1) * 0.5, Math.sin(time * 2.3 + 2) * 0.7, Math.sin(time * 1.3 + 3) * 0.4).multiplyScalar(hand));
+      cLook.set(heroC.x, cv[3], heroC.z);
+      const e = attack(cw); camA.lerp(cPos, e); lookA.lerp(cLook, e); fov = lerp(baseFov, Math.min(72, cv[4] * (portrait ? 1.45 : 1)), e);
+    }
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
-    cam.position.copy(camA); lookA.set(frameX, 1.55 + V.push * 0.45, 0); cam.lookAt(lookA);
-    pipe.render(now, lookA); raf = requestAnimationFrame(frame);
+    cam.position.copy(camA); cam.lookAt(lookA); if (cw && cineRoll) cam.rotateZ(cineRoll * cw * Math.PI / 180);
+    pipe.render(now, lookA); if (!opts.manual) raf = requestAnimationFrame(frame);
   }
-  raf = requestAnimationFrame(frame);
-  if (perfMode || location.search.includes('debug')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam };
+  if (!opts.manual) raf = requestAnimationFrame(frame);
+  if (perfMode || location.search.includes('debug')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam, heroC };
 
   return {
     onReady(cb: () => void) { onReady = cb; if (ready) cb(); },
@@ -339,6 +384,22 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     setMarks(list: Mark[]) { marks = list; placeMarks(); },
     /** A task was just completed: the character reacts in its own way. */
     react() { if (phase === 'day' && !reduce) reactAge = 0; },
+    /**
+     * Play the all-done cinematic. `landing`: seconds until the downbeat the climax should hit, and the beat
+     * length, from the song (null without music). Calls onEnd once the camera is back.
+     */
+    cinematic(script: Script, landing: number | null, period: number | null, onEnd?: () => void) {
+      if (phase !== 'day') { onEnd?.(); return; }
+      cine = { tl: layout(script, landing, period), t: 0, w: 0, skip: -1, climaxed: false, onEnd }; ringT = -1;
+      return cine.tl.climax;
+    },
+    /** The day is sealed: a slow ring outward from the character, the embers settle. */
+    seal() { if (phase === 'day' && !reduce) { ringT = 0; ring2 = 0; burst = 0.35; } },
+    /** A tap: the camera glides home in 0.6 s and the day is back. */
+    skipCinematic() { if (cine && cine.skip < 0) cine.skip = 0; },
+    get playing() { return cine != null; },
+    /** Recording only: advance one frame by hand. */
+    step(now: number) { frame(now); },
     /** Stop drawing while something covers the whole screen (the wall), so the GPU rests. */
     pause(on: boolean) { if (on === paused) return; paused = on; if (on) cancelAnimationFrame(raf); else { last = performance.now(); raf = requestAnimationFrame(frame); } },
     dispose() { disposed = true; cancelAnimationFrame(raf); envW?.dispose(); removeEventListener('resize', resize); removeEventListener('pointermove', onMove); removeEventListener('pointerdown', onMove); removeEventListener('deviceorientation', onTilt); hero?.dispose(); pipe.dispose(); R.dispose(); R.forceContextLoss(); canvas.remove(); }

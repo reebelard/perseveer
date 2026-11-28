@@ -130,13 +130,22 @@ class App {
     task.doneAt = task.done ? Date.now() : undefined;
     this.wonToday = this.computeWon();
     const won = this.wonToday;
-    void (async () => {
+    this.settle = (async () => {
       const id = await this.idOf(task);
       if (id != null) await db.tasks.update(id, { done: task.done, doneAt: task.doneAt });
       await this.saveWon(won);
     })();
     return won && !wasWon;
   }
+
+  private settle: Promise<unknown> = Promise.resolve();
+  /** Won days in the current run, today included, once the latest tick is written. */
+  async wonRun() { await this.settle.catch(() => {}); return (await this.history()).current; }
+  /** Which cinematic a day had, so Days can replay the same one. */
+  async cineOf(date: string) { return getSetting<{ c: string; v: number; m: boolean } | null>('cine:' + date, null); }
+  async saveCine(date: string, rec: { c: string; v: number; m: boolean }) { await setSetting('cine:' + date, rec); }
+  /** Copy today's musts to tomorrow in one tap. */
+  async repeatMusts() { for (const t of this.musts) if (!this.tomorrow.some((x) => x.title === t.title)) await this.addTask(addDays(this.today, 1), t.title, 'must'); }
 
   private computeWon() { return this.mustsTotalAll > 0 && this.mustsDoneAll === this.mustsTotalAll; }
   private async saveWon(won: boolean) {
@@ -161,7 +170,7 @@ class App {
     const live = this.entries[this.entries.length - 1]; // the reactive copy; its id is set once saved
     this.wonToday = this.computeWon();
     const won = this.wonToday;
-    void (async () => { live.id = await db.entries.add({ ...e }); await this.loadRecent(); await this.saveWon(won); })();
+    this.settle = (async () => { live.id = await db.entries.add({ ...e }); await this.loadRecent(); await this.saveWon(won); })();
     return won && !wasWon;
   }
   relog(e: Entry): boolean {
@@ -172,7 +181,7 @@ class App {
     const live = this.entries[this.entries.length - 1];
     this.wonToday = this.computeWon();
     const won = this.wonToday;
-    void (async () => { live.id = await db.entries.add({ ...copy }); await this.loadRecent(); await this.saveWon(won); })();
+    this.settle = (async () => { live.id = await db.entries.add({ ...copy }); await this.loadRecent(); await this.saveWon(won); })();
     return won && !wasWon;
   }
   async removeEntry(e: Entry) {
@@ -269,7 +278,7 @@ class App {
   async dayDetail(date: string) {
     const tasks = (await db.tasks.where('date').equals(date).sortBy('order'));
     const entries = await db.entries.where('date').equals(date).sortBy('at');
-    return { tasks, entries };
+    return { tasks, entries, cine: await this.cineOf(date) };
   }
 
   /* ---------- food on any day ---------- */

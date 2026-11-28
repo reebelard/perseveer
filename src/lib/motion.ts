@@ -1,5 +1,5 @@
 /** Envelope easings from the design system, as functions for Svelte transitions and JS animation. */
-function bezier(x1: number, y1: number, x2: number, y2: number) {
+export function bezier(x1: number, y1: number, x2: number, y2: number) {
   const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
   const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
   const sx = (t: number) => ((ax * t + bx) * t + cx) * t;

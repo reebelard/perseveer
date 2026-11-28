@@ -1,0 +1,219 @@
+/**
+ * The all-tasks-done cinematic, one per character.
+ *
+ * Each script is a list of shots around the character (polar: azimuth from the front, height, distance, the
+ * height looked at, lens). A shot with `from` cuts; without it, the camera keeps moving from where the last
+ * shot ended. Everything before the climax is stretched or squeezed (at most about a third) so the climax,
+ * the final pose and camera stop, lands on a downbeat of the song. Shots marked `beats` are placed on the
+ * beats before the climax instead, so their cuts land on the music too.
+ *
+ * Lengths: about 7 s for the daily versions and 11 s for milestones. Long enough to feel earned, short
+ * enough to watch every day, and skippable with a tap.
+ */
+import { attack, camera, release, bezier } from '../motion';
+import type { CharacterId } from './characters';
+
+/** [azimuth deg (0 = in front, + = screen right), camera height m, distance m, look-at height m, lens fov deg] */
+export type View = [number, number, number, number, number];
+export interface Shot { dur: number; to: View; from?: View; ease?: 'camera' | 'release' | 'attack' | 'land' | 'track'; beats?: number }
+export interface Script {
+  name: string;
+  shots: Shot[];
+  /** seconds from the start (nominal) when the climax lands */
+  climax: number;
+  /** handheld drift, in metres */
+  hand?: number;
+  /** dutch angle at the climax, degrees */
+  roll?: number;
+  /** how dark the lead-in is (0 none, 1 silhouette only) */
+  hush: number;
+  /** extra rings and shafts for milestones */
+  big?: boolean;
+}
+
+const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
+  /* The hero: classic, warm, a crane that rises with him. Storm ruins. */
+  hero: {
+    daily: [
+      { name: 'Rise', climax: 4.3, hush: 0.7, shots: [
+        { dur: 0.01, from: [34, 0.22, 2.9, 1.25, 36], to: [34, 0.22, 2.9, 1.25, 36] },
+        { dur: 4.29, to: [-14, 1.75, 5.0, 2.05, 32], ease: 'land' },
+        { dur: 2.8, to: [-9, 1.9, 5.4, 2.05, 31], ease: 'release' }] },
+      { name: 'Orbit', climax: 4.4, hush: 0.6, shots: [
+        { dur: 0.01, from: [72, 1.5, 6.2, 1.8, 30], to: [72, 1.5, 6.2, 1.8, 30] },
+        { dur: 4.39, to: [-18, 1.9, 4.8, 2.05, 30], ease: 'land' },
+        { dur: 2.7, to: [-22, 2.0, 5.1, 2.05, 30], ease: 'release' }] },
+      { name: 'Reveal', climax: 4.2, hush: 0.55, shots: [
+        { dur: 0.01, from: [4, 3.6, 13, 1.6, 34], to: [4, 3.6, 13, 1.6, 34] },
+        { dur: 4.19, to: [8, 1.9, 4.9, 2.05, 30], ease: 'land' },
+        { dur: 2.9, to: [10, 1.95, 4.6, 2.1, 30], ease: 'track' }] }
+    ],
+    milestone: { name: 'Ascent', climax: 6.6, hush: 0.8, big: true, shots: [
+      { dur: 1.6, from: [6, 2.0, 1.95, 2.15, 24], to: [4, 2.0, 1.8, 2.15, 24], ease: 'track' },
+      { dur: 2.2, from: [40, 0.4, 8.5, 1.4, 34], to: [22, 0.6, 7.2, 1.6, 34], ease: 'track' },
+      { dur: 2.8, to: [-12, 1.8, 5.0, 2.05, 30], ease: 'land' },
+      { dur: 4.4, to: [-4, 3.4, 12.5, 1.6, 34], ease: 'release' }] }
+  },
+  /* The warrior: still, symmetric, telephoto. Deliberate moves, clean cuts. Bamboo courtyard. */
+  warrior: {
+    daily: [
+      { name: 'Approach', climax: 4.6, hush: 0.65, shots: [
+        { dur: 0.01, from: [0, 1.6, 15, 1.8, 20], to: [0, 1.6, 15, 1.8, 20] },
+        { dur: 4.59, to: [0, 1.85, 7.6, 1.95, 22], ease: 'land' },
+        { dur: 2.5, to: [0, 1.85, 7.3, 1.95, 22], ease: 'track' }] },
+      { name: 'Profile', climax: 4.4, hush: 0.7, shots: [
+        { dur: 2.2, from: [84, 1.6, 5.6, 1.9, 26], to: [78, 1.6, 5.4, 1.9, 26], ease: 'track' },
+        { dur: 2.2, from: [-30, 1.2, 6.2, 1.9, 26], to: [-14, 1.7, 6.0, 2.0, 26], ease: 'land' },
+        { dur: 2.7, to: [-12, 1.75, 6.2, 2.0, 26], ease: 'track' }] },
+      { name: 'Stillness', climax: 4.2, hush: 0.75, shots: [
+        { dur: 2.0, from: [18, 1.6, 2.5, 2.05, 24], to: [14, 1.62, 2.35, 2.05, 24], ease: 'track' },
+        { dur: 2.2, from: [0, 2.1, 9.5, 1.9, 22], to: [0, 2.0, 8.6, 1.95, 22], ease: 'track' },
+        { dur: 2.8, to: [0, 2.0, 8.2, 1.95, 22], ease: 'track' }] }
+    ],
+    milestone: { name: 'Discipline', climax: 6.4, hush: 0.8, big: true, roll: 0, shots: [
+      { dur: 1.8, from: [0, 2.0, 2.2, 2.15, 22], to: [0, 2.0, 2.05, 2.15, 22], ease: 'track' },
+      { dur: 2.0, from: [90, 1.4, 6.0, 1.8, 24], to: [70, 1.5, 6.0, 1.8, 24], ease: 'track' },
+      { dur: 2.6, from: [0, 1.4, 16, 1.8, 22], to: [0, 1.85, 8.0, 1.95, 22], ease: 'land' },
+      { dur: 4.6, to: [0, 3.2, 14, 1.7, 28], ease: 'release' }] }
+  },
+  /* Glossy floors (hangar, rooftop) mirror the key light from above, so these two pull back level, never high. */
+  /* The machine: locked-off shots that cut on the beat, then one hard push. Forge hangar. */
+  machine: {
+    daily: [
+      { name: 'Sequence', climax: 4.0, hush: 0.8, roll: -3, shots: [
+        { dur: 1, beats: 4, from: [38, 0.55, 4.6, 1.5, 30], to: [30, 0.6, 4.4, 1.55, 30], ease: 'track' },
+        { dur: 1, beats: 3, from: [-55, 2.6, 3.0, 2.0, 30], to: [-53, 2.6, 2.9, 2.0, 30], ease: 'track' },
+        { dur: 1, beats: 2, from: [0, 2.05, 1.85, 2.15, 24], to: [0, 2.05, 1.75, 2.15, 24], ease: 'track' },
+        { dur: 1, beats: 1, from: [0, 1.6, 8.5, 1.8, 30], to: [0, 1.7, 7.5, 1.9, 30], ease: 'attack' },
+        { dur: 2.8, to: [0, 1.75, 6.6, 1.95, 30], ease: 'track' }] },
+      { name: 'Scan', climax: 4.4, hush: 0.75, shots: [
+        { dur: 4.4, from: [-70, 2.4, 4.6, 1.2, 28], to: [-12, 1.8, 5.2, 2.0, 28], ease: 'land' },
+        { dur: 2.7, to: [-8, 1.8, 5.4, 2.0, 28], ease: 'track' }] },
+      { name: 'Ignition', climax: 4.0, hush: 0.85, roll: 4, shots: [
+        { dur: 2, beats: 4, from: [0, 0.3, 4.2, 0.8, 28], to: [0, 0.3, 4.0, 0.9, 28], ease: 'track' },
+        { dur: 2, beats: 2, from: [28, 1.3, 6.0, 1.9, 30], to: [20, 1.5, 5.3, 2.0, 30], ease: 'attack' },
+        { dur: 3, to: [16, 1.6, 5.1, 2.0, 30], ease: 'track' }] }
+    ],
+    milestone: { name: 'Online', climax: 8.0, hush: 0.9, big: true, roll: -3, shots: [
+      { dur: 2, beats: 16, from: [0, 2.05, 1.8, 2.15, 24], to: [0, 2.05, 1.7, 2.15, 24], ease: 'track' },
+      { dur: 2, beats: 12, from: [75, 0.5, 3.6, 1.3, 30], to: [72, 0.5, 3.5, 1.3, 30], ease: 'track' },
+      { dur: 2, beats: 8, from: [-75, 2.8, 3.4, 2.0, 30], to: [-72, 2.8, 3.3, 2.0, 30], ease: 'track' },
+      { dur: 2, beats: 4, from: [0, 1.6, 9, 1.8, 30], to: [0, 1.75, 6.8, 1.95, 30], ease: 'attack' },
+      { dur: 4.2, to: [0, 2.1, 8.5, 1.8, 34], ease: 'release' }] }
+  },
+  /* The underdog: handheld, close, wide lens, never quite still. Rooftop gym. */
+  underdog: {
+    daily: [
+      { name: 'Corner', climax: 4.2, hush: 0.6, hand: 0.05, shots: [
+        { dur: 4.2, from: [48, 1.2, 3.2, 1.7, 46], to: [-10, 1.6, 3.6, 2.0, 44], ease: 'land' },
+        { dur: 2.8, to: [-16, 1.5, 3.9, 2.0, 44], ease: 'release' }] },
+      { name: 'Last rep', climax: 4.4, hush: 0.7, hand: 0.06, roll: -4, shots: [
+        { dur: 2.0, from: [-20, 1.0, 2.2, 1.3, 50], to: [-12, 1.05, 2.1, 1.4, 50], ease: 'track' },
+        { dur: 2.4, from: [26, 0.4, 4.0, 1.7, 46], to: [8, 0.6, 3.6, 1.9, 46], ease: 'land' },
+        { dur: 2.8, to: [4, 0.65, 3.8, 1.95, 46], ease: 'release' }] },
+      { name: 'Skyline', climax: 4.3, hush: 0.55, hand: 0.04, shots: [
+        { dur: 4.3, from: [-6, 2.0, 6.8, 1.75, 40], to: [14, 1.5, 4.0, 2.0, 42], ease: 'land' },
+        { dur: 2.8, to: [20, 1.6, 4.3, 2.0, 42], ease: 'release' }] }
+    ],
+    milestone: { name: 'Made it', climax: 6.5, hush: 0.75, big: true, hand: 0.05, roll: -3, shots: [
+      { dur: 1.8, from: [8, 2.0, 1.85, 2.15, 36], to: [6, 2.0, 1.75, 2.15, 36], ease: 'track' },
+      { dur: 2.0, from: [-40, 0.5, 3.0, 1.4, 50], to: [-30, 0.6, 3.0, 1.5, 50], ease: 'track' },
+      { dur: 2.7, from: [40, 0.5, 4.6, 1.8, 46], to: [6, 0.7, 3.7, 1.95, 46], ease: 'land' },
+      { dur: 4.4, to: [0, 2.0, 7.0, 1.8, 42], ease: 'release' }] }
+  },
+  /* The monk: slow, high, wide. The climax arrives like a bell. Bell temple. */
+  monk: {
+    daily: [
+      { name: 'Descent', climax: 4.6, hush: 0.5, shots: [
+        { dur: 4.6, from: [10, 3.8, 9.5, 1.4, 40], to: [6, 1.9, 6.4, 1.9, 36], ease: 'land' },
+        { dur: 2.6, to: [5, 1.9, 6.6, 1.9, 36], ease: 'track' }] },
+      { name: 'Circle', climax: 4.8, hush: 0.45, shots: [
+        { dur: 4.8, from: [-50, 1.6, 6.8, 1.6, 38], to: [10, 1.8, 6.2, 1.85, 38], ease: 'land' },
+        { dur: 2.4, to: [14, 1.8, 6.3, 1.85, 38], ease: 'track' }] },
+      { name: 'Breath', climax: 4.5, hush: 0.6, shots: [
+        { dur: 4.5, from: [0, 1.75, 3.2, 1.9, 30], to: [0, 1.9, 7.6, 1.85, 36], ease: 'land' },
+        { dur: 2.6, to: [0, 1.95, 8.0, 1.85, 36], ease: 'track' }] }
+    ],
+    milestone: { name: 'Stillpoint', climax: 7.0, hush: 0.65, big: true, shots: [
+      { dur: 2.4, from: [0, 2.0, 2.1, 2.1, 30], to: [0, 2.0, 2.6, 2.1, 30], ease: 'track' },
+      { dur: 4.6, from: [-35, 4.2, 11, 1.4, 40], to: [4, 1.9, 6.6, 1.9, 36], ease: 'land' },
+      { dur: 4.2, to: [4, 3.8, 14, 1.6, 40], ease: 'release' }] }
+  },
+  /* The phoenix: from the embers at its feet up into the open wings. Ash field. */
+  phoenix: {
+    daily: [
+      { name: 'Ignite', climax: 4.3, hush: 0.8, shots: [
+        { dur: 0.01, from: [10, 0.25, 3.0, 0.4, 34], to: [10, 0.25, 3.0, 0.4, 34] },
+        { dur: 4.29, to: [4, 1.8, 6.6, 2.1, 34], ease: 'land' },
+        { dur: 2.8, to: [2, 1.9, 7.1, 2.1, 34], ease: 'release' }] },
+      { name: 'Wingspan', climax: 4.4, hush: 0.7, shots: [
+        { dur: 4.4, from: [-40, 1.5, 6.0, 1.9, 32], to: [0, 1.9, 7.4, 2.1, 36], ease: 'land' },
+        { dur: 2.7, to: [0, 2.0, 7.8, 2.1, 36], ease: 'track' }] },
+      { name: 'Pyre', climax: 4.2, hush: 0.75, shots: [
+        { dur: 2.0, from: [0, 2.05, 1.95, 2.2, 28], to: [0, 2.05, 2.05, 2.2, 28], ease: 'track' },
+        { dur: 2.2, from: [24, 0.6, 8.6, 1.6, 34], to: [12, 1.4, 7.0, 2.0, 34], ease: 'land' },
+        { dur: 2.9, to: [10, 1.5, 7.3, 2.05, 34], ease: 'release' }] }
+    ],
+    milestone: { name: 'Rebirth', climax: 6.6, hush: 0.9, big: true, shots: [
+      { dur: 1.8, from: [0, 0.2, 2.6, 0.3, 30], to: [0, 0.22, 2.4, 0.35, 30], ease: 'track' },
+      { dur: 2.0, from: [0, 2.05, 1.95, 2.2, 26], to: [0, 2.05, 1.85, 2.2, 26], ease: 'track' },
+      { dur: 2.8, from: [-50, 1.0, 7.0, 1.7, 34], to: [0, 1.85, 7.6, 2.1, 36], ease: 'land' },
+      { dur: 4.4, to: [0, 3.8, 15, 1.9, 40], ease: 'release' }] }
+  }
+};
+
+/** A calm still version for reduced motion: no camera moves, the light and the pose do the work. */
+export const STILL: Script = { name: 'Still', climax: 1.4, hush: 0.5, shots: [{ dur: 4, from: [8, 1.9, 5.6, 2.0, 34], to: [8, 1.9, 5.6, 2.0, 34], ease: 'track' }] };
+
+export const MILESTONES = [7, 30, 100, 365];
+const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+
+/** Which cinematic a day gets: the same day always replays the same one. */
+export function pick(character: CharacterId, date: string, wonCount: number, reduce = false): { script: Script; variant: number; milestone: boolean } {
+  if (reduce) return { script: STILL, variant: -1, milestone: false };
+  const set = C[character] ?? C.hero;
+  if (MILESTONES.includes(wonCount)) return { script: set.milestone, variant: 3, milestone: true };
+  const v = Math.floor(hash(character + date) * set.daily.length);
+  return { script: set.daily[v], variant: v, milestone: false };
+}
+export function scriptOf(character: CharacterId, variant: number): Script {
+  const set = C[character] ?? C.hero;
+  return variant < 0 ? STILL : variant >= set.daily.length ? set.milestone : set.daily[variant];
+}
+export const variantsOf = (character: CharacterId) => [...(C[character] ?? C.hero).daily, (C[character] ?? C.hero).milestone];
+
+/* ---------- a script laid out in real seconds ---------- */
+/** land: already moving at the start, settling into a stop exactly at the end (the climax). */
+const EASE = { camera, release, attack, land: bezier(0.25, 0.4, 0.2, 1), track: (x: number) => x * (0.7 + 0.3 * x) } as const;
+export interface Timeline { shots: { start: number; end: number; from: View; to: View; ease: (x: number) => number }[]; climax: number; length: number; script: Script }
+
+/**
+ * Lay a script out so its climax lands `landing` seconds from now (on a downbeat), with beat-placed shots
+ * on the beats before it (`period` seconds apart). With no music, landing is the script's own climax.
+ */
+export function layout(script: Script, landing: number | null, period: number | null): Timeline {
+  const c = landing ?? script.climax, k = c / script.climax, p = period ?? 0.5;
+  const map = (n: number) => (n <= script.climax ? n * k : c + (n - script.climax));
+  const starts: number[] = []; let nominal = 0;
+  script.shots.forEach((s, i) => {
+    let st = i === 0 ? 0 : s.beats != null ? c - s.beats * p : map(nominal);
+    if (i > 0) st = Math.max(st, starts[i - 1] + 0.05);
+    starts.push(st); nominal += s.dur;
+  });
+  const total = map(nominal); let prev: View | null = null;
+  const shots = script.shots.map((s, i) => {
+    const from: View = s.from ?? prev ?? s.to; prev = s.to;
+    return { start: starts[i], end: i < starts.length - 1 ? starts[i + 1] : total, from, to: s.to, ease: EASE[s.ease ?? 'land'] };
+  });
+  return { shots, climax: c, length: total, script };
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** The camera view at time t (seconds from the start). */
+export function viewAt(tl: Timeline, t: number, out: View): View {
+  let s = tl.shots[0];
+  for (const x of tl.shots) { if (t >= x.start) s = x; else break; }
+  const u = s.ease(Math.max(0, Math.min(1, (t - s.start) / (s.end - s.start))));
+  for (let i = 0; i < 5; i++) out[i] = lerp(s.from[i], s.to[i], u);
+  return out;
+}

@@ -1,0 +1,40 @@
+import { describe, it, expect } from 'vitest';
+import { layout, pick, variantsOf, viewAt, type View } from './cinema';
+import type { CharacterId } from './characters';
+const ALL: CharacterId[] = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'];
+describe('cinematics', () => {
+  it('every script ends a shot at its climax, so the camera stops on the beat', () => {
+    for (const c of ALL) for (const s of variantsOf(c)) {
+      const tl = layout(s, null, null);
+      expect(tl.shots.some((x) => Math.abs(x.end - tl.climax) < 1e-6), `${c} ${s.name}`).toBe(true);
+    }
+  });
+  it('stretches the lead-in to land the climax on the given downbeat', () => {
+    for (const c of ALL) for (const s of variantsOf(c)) {
+      const at = s.climax * 1.2, tl = layout(s, at, 0.5);
+      expect(tl.climax).toBeCloseTo(at);
+      expect(tl.shots.some((x) => Math.abs(x.end - at) < 1e-6), `${c} ${s.name}`).toBe(true);
+      for (let i = 1; i < tl.shots.length; i++) expect(tl.shots[i].start).toBeGreaterThan(tl.shots[i - 1].start);
+    }
+  });
+  it('places machine cuts on the beats before the climax', () => {
+    const tl = layout(variantsOf('machine')[0], 4.4, 0.55);
+    expect(tl.shots[1].start).toBeCloseTo(4.4 - 3 * 0.55); expect(tl.shots[3].start).toBeCloseTo(4.4 - 0.55);
+  });
+  it('daily versions run about 7 s, milestones about 11', () => {
+    for (const c of ALL) variantsOf(c).forEach((s, i, a) => {
+      const len = layout(s, null, null).length;
+      if (i < a.length - 1) { expect(len).toBeGreaterThan(6.5); expect(len).toBeLessThan(7.8); } else { expect(len).toBeGreaterThan(10.4); expect(len).toBeLessThan(12.6); }
+    });
+  });
+  it('the same day always gets the same version, milestones on 7, 30, 100, 365', () => {
+    expect(pick('hero', '2026-11-28', 3).variant).toBe(pick('hero', '2026-11-28', 3).variant);
+    expect(pick('monk', '2026-11-28', 30).milestone).toBe(true);
+    const seen = new Set(Array.from({ length: 30 }, (_, i) => pick('warrior', `2026-12-${String(i + 1).padStart(2, '0')}`, 2).variant));
+    expect(seen.size).toBe(3);
+  });
+  it('the view is continuous within a shot', () => {
+    const tl = layout(variantsOf('hero')[1], null, null), a: View = [0, 0, 0, 0, 0], b: View = [0, 0, 0, 0, 0];
+    viewAt(tl, 2, a); viewAt(tl, 2.01, b); expect(Math.abs(a[0] - b[0])).toBeLessThan(1);
+  });
+});

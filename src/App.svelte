@@ -3,6 +3,7 @@
   import { fly, fade } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
+  import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
   import type { CharacterId } from './lib/world/characters';
   import { renderPrefs, isPhone, autoPreset, type Preset } from './lib/world/render';
   import { persistStorage, isTauri } from './lib/platform';
@@ -33,6 +34,9 @@
   let tab = $state<'day' | 'food' | 'days'>('day'), foodDay = $state(app.today);
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
+  /* the all-done cinematic and the nudge to seal the day after it */
+  let cine = $state<{ milestone: boolean; count: number; replay: boolean } | null>(null), sealNudge = $state(false);
+  let cineTimer = 0;
   let moment = $state<string | null>(null);
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
@@ -73,12 +77,43 @@
   function after(wonNow: boolean) {
     pushDay();
     if (!wonNow) return;
-    const milestone = [7, 30, 100, 365].includes(app.streak + 1);
-    onBeat(() => sounds.play(milestone ? 'milestone' : 'allDone'));
-    verdict = true; setTimeout(() => (verdict = false), 2600);
-    // the end of a won day is a moment for one picture from the wall (at most once a day)
+    void (async () => {
+      // the cinematic plays once a day, on the tick that wins it; a re-win the same day gets the quiet version
+      if (world && !(await app.cineOf(app.today))) { await playCine(app.today, false); return; }
+      onBeat(() => sounds.play('allDone'));
+      verdict = true; setTimeout(() => (verdict = false), 2600);
+    })();
+  }
+  /** The end of a won day is a moment for one picture from the wall (at most once a day). */
+  function wallMoment() {
     wall.moment().then((m) => { if (!m) return; moment = m.url; setTimeout(() => { moment = null; setTimeout(() => URL.revokeObjectURL(m.url), 1200); }, 4200); });
   }
+  /**
+   * Play a day's cinematic. Live: the variation comes from the date (milestones on 7, 30, 100, 365 won) and is
+   * saved so Days replays the same one. The climax lands on a downbeat of the song when one is playing.
+   */
+  async function playCine(date: string, replay: boolean) {
+    if (!world || cine) return;
+    const c = app.identity as CharacterId, reduce = renderPrefs.reduce;
+    let script, m: boolean, count = 0;
+    if (replay) {
+      const r = await app.cineOf(date), p = pickCine(c, date, 0);
+      m = !!r?.m; script = reduce ? STILL : scriptOf(c, m ? 99 : (r?.v ?? p.variant));
+    } else {
+      count = await app.wonRun(); const p = pickCine(c, date, count, reduce);
+      script = p.script; m = p.milestone; void app.saveCine(date, { c, v: p.variant, m });
+    }
+    sheet = null; sealNudge = false; verdict = false;
+    const land = library.playing ? band.landing(script.climax * 0.8, script.climax * 1.35) : null;
+    cine = { milestone: m, count, replay };
+    const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
+      cine = null; verdict = false; clearTimeout(cineTimer);
+      if (!replay) { wallMoment(); if (!app.tomorrowSealed) sealNudge = true; }
+    }) ?? script.climax;
+    // the sound and the verdict arrive with the climax
+    cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone'); verdict = true; }, Math.max(0, at * 1000 - 25));
+  }
+  function skipCine() { if (!cine) return; clearTimeout(cineTimer); world?.skipCinematic(); }
   /**
    * Completions land on the music: the reaction and its sound wait for the next half beat when it's close
    * (at most 140 ms, so the tap still feels instant). The tick itself shows at once. No music: no wait.
@@ -206,10 +241,10 @@
 </script>
 
 <div bind:this={host} class="world" class:on={worldReady && !showSelect} aria-hidden="true"></div>
-<div class="scrim" class:on={worldReady && !showSelect}></div>
+<div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 {#if moment}<div class="moment" style:background-image={`url(${moment})`} transition:fade={{ duration: dur(1200), easing: release }} aria-hidden="true"></div>{/if}
 
-<div class="root" style:--id={app.colour}>
+<div class="root" class:cinema={!!cine} style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if restoreOffer}
@@ -279,7 +314,7 @@
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} />
           {:else}
-            <DaysView onfood={(d) => { foodDay = d; tab = 'food'; }} />
+            <DaysView onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
           {/if}
         </div>
       {/key}
@@ -297,12 +332,23 @@
       </div>
       {#if library.blocked}<p class="hint">Tap anywhere to start your song.</p>{/if}
     </section>
-    {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} />{/if}
+    {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
     {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} />{/if}
   {/if}
-  <p class="verdict" class:on={verdict} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small></p>
+  {#if sealNudge && !cine && sheet !== 'seal'}
+    <div class="nudge" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:fade={{ duration: dur(200) }}>
+      <p>The day is won. Seal it and set tomorrow.</p>
+      <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={() => (sealNudge = false)}>Later</button></div>
+    </div>
+  {/if}
+  <p class="verdict" class:on={verdict} class:film={!!cine} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? (cine?.milestone && cine.count ? `${cine.count} days won` : cine?.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}`) : ''}</small></p>
 </div>
+{#if cine}
+  <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>
+  <button class="skip" onclick={skipCine} aria-label="Skip the cinematic"><span>Tap to skip</span></button>
+{/if}
+<svelte:window onkeydown={(e) => { if (cine && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); skipCine(); } }} />
 
 {#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
 {#if app.perfOverlay}<PerfOverlay />{/if}
@@ -320,6 +366,20 @@
     -webkit-mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); filter: brightness(.6) saturate(.9); }
   @keyframes push { from { transform: scale(1); } to { transform: scale(1.06); } }
   .root { position: fixed; inset: 0; pointer-events: none; }
+  .root > :global(.head), .root > :global(.day) { transition: opacity 520ms var(--ease-release); }
+  .root.cinema > :global(.head), .root.cinema > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 380ms; }
+  .bars { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  .bars i { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: bar 700ms var(--ease-attack) both; }
+  .bars i:first-child { top: 0; transform-origin: top; } .bars i:last-child { bottom: 0; transform-origin: bottom; }
+  @keyframes bar { from { transform: scaleY(0); } }
+  .skip { position: fixed; inset: 0; z-index: 6; border: 0; background: none; cursor: pointer; display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 max(4vw, 20px) calc(9vh + 14px); }
+  .skip span { font-size: 12px; letter-spacing: .04em; color: var(--text-muted); opacity: .7; }
+  .skip:focus-visible span { outline: 1px solid var(--line); outline-offset: 4px; }
+  .nudge { position: fixed; left: max(4vw, 24px); bottom: calc(max(5vh, 24px) + 132px); max-width: 360px; padding: var(--space-4); border-radius: var(--radius-md); background: rgba(26,23,20,.92); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); backdrop-filter: blur(6px); }
+  .nudge p { margin: 0; color: var(--text); }
+  .nudge .row { display: flex; gap: var(--space-2); }
+  .nudge button { min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
+  .nudge button.primary { background: var(--id); border-color: transparent; color: #120f0d; font-weight: 600; }
   .root > :global(*) { pointer-events: auto; }
   .loading { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; color: var(--text-muted); }
   .head { position: fixed; left: max(4vw, 24px); bottom: max(5vh, 24px); max-width: 520px; display: flex; flex-direction: column; gap: 6px; }
@@ -372,6 +432,7 @@
   .verdict { position: fixed; left: max(4vw, 24px); top: 16vh; margin: 0; font: 600 clamp(72px, 11vw, 112px)/.9 var(--display); color: var(--text-bright); opacity: 0; transform: translateY(10px);
     transition: opacity 900ms var(--ease-release), transform 1200ms var(--ease-attack); pointer-events: none; }
   .verdict.on { opacity: 1; transform: none; }
+  .verdict.film { z-index: 7; top: auto; bottom: calc(9vh + 28px); pointer-events: none; }
   .verdict small { display: block; font: 400 15px var(--body); color: var(--text-secondary); margin-top: 12px; }
   @media (hover: hover) {
     .tabs button:hover { color: var(--text); }

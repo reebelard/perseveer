@@ -5,19 +5,22 @@
   import TaskBand from './TaskBand.svelte';
   import HoldRing from './HoldRing.svelte';
   import { sounds } from '../audio/sounds.svelte';
-  let { onclose }: { onclose: () => void } = $props();
+  let { onclose, onsealed }: { onclose: () => void; onsealed?: () => void } = $props();
+  const canRepeat = $derived(!app.tomorrowSealed && app.musts.length > 0 && !app.tomorrow.some((t) => t.kind === 'must'));
   const k = $derived(addDays(app.today, 1));
 </script>
 <div class="sheet" role="dialog" aria-modal="true" aria-label="Set tomorrow">
   <div class="label">Night · {prettyDay(k)}</div>
+  <p class="today">Today · {app.wonToday ? 'Won.' : app.mustsTotalAll ? `${app.mustsDoneAll} of ${app.mustsTotalAll} musts` : 'nothing planned'}{app.streak ? ` · ${app.streak} won in a row` : ''}</p>
   <h2 class="title">{app.tomorrowSealed ? 'Tomorrow is sealed. It will be waiting.' : 'Set tomorrow, then seal it.'}</h2>
   <div class="list">
     {#each app.tomorrow as t (t.uid)}<TaskBand task={t} onremove={app.tomorrowSealed ? undefined : () => app.removeTask(t)} />{/each}
+    {#if canRepeat}<button class="repeat" onclick={() => app.repeatMusts()}>Same musts as today</button>{/if}
     {#if !app.tomorrowSealed}<AddTask onadd={(title, kind) => app.addTask(k, title, kind)} placeholder="Tomorrow's first must" />{/if}
   </div>
   <div class="foot">
     {#if !app.tomorrowSealed && app.tomorrow.some((t) => t.kind === 'must')}
-      <HoldRing label="Hold to seal tomorrow" done="Sealed" onhold={() => { app.sealTomorrow(); sounds.play('seal'); }} />
+      <HoldRing label="Hold to seal tomorrow" done="Sealed" onhold={() => { app.sealTomorrow(); sounds.play('seal'); onsealed?.(); }} />
     {/if}
     <button class="close" onclick={onclose}>{app.tomorrowSealed ? 'Close' : 'Not now'}</button>
   </div>
@@ -28,6 +31,9 @@
     animation: arrive 420ms var(--ease-attack) both; }
   @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
   .title { margin: 0; }
+  .today { margin: 0; font-size: 13px; color: var(--text-muted); }
+  .repeat { align-self: flex-start; min-height: 36px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px dashed var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
+  .repeat:hover { color: var(--text); }
   .list { display: flex; flex-direction: column; gap: var(--space-2); }
   .foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
   .close { min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; margin-left: auto; }
