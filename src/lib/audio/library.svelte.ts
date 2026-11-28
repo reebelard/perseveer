@@ -13,8 +13,9 @@ export interface Track { id: number; name: string; duration: number; order: numb
 
 function duration(blob: Blob): Promise<number> {
   return new Promise((res) => {
-    const a = new Audio(), u = URL.createObjectURL(blob);
-    const done = (d: number) => { URL.revokeObjectURL(u); res(isFinite(d) ? d : 0); };
+    const a = new Audio(), u = URL.createObjectURL(blob); let over = false;
+    // stop the probe before letting go of its file, so it never tries to read a released URL
+    const done = (d: number) => { if (over) return; over = true; a.onloadedmetadata = a.onerror = null; a.removeAttribute('src'); a.load(); URL.revokeObjectURL(u); res(isFinite(d) ? d : 0); };
     a.preload = 'metadata'; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(0); a.src = u;
     setTimeout(() => done(0), 8000);
   });

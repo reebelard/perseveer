@@ -14,15 +14,9 @@ npm run tauri dev    # Windows desktop app (needs Rust + WebView2)
 
 Every push to `main` runs the checks and builds the Windows installer on GitHub Actions. Download it from the run's **Artifacts** (`perseveer-windows`).
 
-## What's in this first build (M0 / start of M1)
+## What's in it
 
-- First run: identity, how you want to feel, your walk-out song, today's musts.
-- Today: musts and extras as bands; ticking is instant; all musts = **Won.**
-- Band mode: your own song file (kept on this device) plays behind a wall; musts open it, the last one drops it. Speed control keeps pitch.
-- The phoenix world, lit live by your day: key, fill, rim; extras add atmosphere; a won day is the ascension.
-- Night ritual: set tomorrow and hold to seal it. Morning reveal of a sealed day.
-- Streaks you control: a missed day asks whether to keep the streak or start fresh.
-- Food: type it how you say it ("2 chapathi", "moong dal 200g", "dahi"); Enter logs the top match. Protein, calories, carbs and fat against your targets; recent foods are one tap; add your own foods (whey, milk, paneer). Hitting your targets can count as a must.
+See [CHANGELOG.md](CHANGELOG.md) for everything in the current release, and [MAINTENANCE.md](MAINTENANCE.md) for releasing, data safety, sound themes and cinematics.
 
 ## Food data
 
