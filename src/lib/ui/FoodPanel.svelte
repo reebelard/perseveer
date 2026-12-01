@@ -11,32 +11,41 @@
   import { fly, slide } from 'svelte/transition';
   import { app, mealOf, mealNow, MEAL_NAMES } from '../state.svelte';
   import type { Entry, Meal, SavedMeal } from '../db';
-  import foodsRaw from '../food/indb.json';
-  import { index, search, parse, grams, servingLabel, type Food, type Indexed } from '../food/search';
+  import { grams, portionLabel, type Food, type Match } from '../food/search';
+  import { warm, load, ready, resolveNow, learn, sourceOf, claudeEstimate } from '../food/store';
+  import { getSetting } from '../db';
   import { addDays, prettyDay } from '../time';
   import { attack, dur } from '../motion';
   import { sounds } from '../audio/sounds.svelte';
 
   let { onlogged, ondays, day = $bindable(app.today) }: { onlogged: (wonNow: boolean) => void; ondays?: (date: string) => void; day?: string } = $props();
 
-  /* the search index is built while the app is idle, so the first keystroke never stalls */
-  let ix: Indexed[] | null = null;
-  const buildIndex = () => (ix ??= index(foodsRaw as Food[]));
+  /* the food list loads while the app is idle, so the first keystroke never waits */
+  let loaded = $state(ready());
+  const warmUp = () => { warm(); if (!loaded) load().then(() => (loaded = true)); };
   onMount(() => {
     const ric = (window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    if (ric) ric(buildIndex, { timeout: 2500 }); else setTimeout(buildIndex, 600);
+    if (ric) ric(warmUp, { timeout: 2500 }); else setTimeout(warmUp, 600);
   });
   const own = $derived(app.ownFoods.map((f) => ({ id: String(f.id), n: f.n, a: [], u: f.u, g: f.g, k: f.k, p: f.p, c: f.c, f: f.f, own: true }) as Food));
-  const ownIx = $derived(index(own));
   const recentIds = $derived(new Set(app.recent.map((e) => e.foodId)));
   let q = $state(''), sel = $state(0), flash = $state(false), adding = $state(false), input = $state<HTMLInputElement>();
-  const parsed = $derived(parse(q));
-  const results = $derived.by(() => {
-    if (!q.trim() || !parsed.query) return [];
-    return search([...ownIx, ...buildIndex()], parsed.query, 5, (f) => (f.own ? 0.12 : 0) + (recentIds.has('indb:' + f.id) ? 0.1 : 0));
-  });
-  $effect(() => { void results; sel = 0; });
 
+  /* what you typed, as foods: one line can hold a whole meal ("2 rotis with dal fry, a bowl of curd and a banana") */
+  let extra = $state<Food | null>(null); // a Claude estimate you asked for, for the current text
+  const matches = $derived.by((): Match[] => {
+    void loaded; if (!q.trim()) return [];
+    const t0 = performance.now(), r = resolveNow(q, own, recentIds);
+    (window as unknown as { __foodMs?: number[] }).__foodMs?.push(performance.now() - t0); // timing, when a test asks for it
+    return r;
+  });
+  const cands = (m: Match) => [m.food, ...m.alts.filter((a, i, all) => a.id !== m.food.id && all.findIndex((b) => b.id === a.id) === i)].slice(0, 5);
+  const single = $derived(matches.length === 1 ? (extra ? [extra, ...cands(matches[0])] : cands(matches[0])) : []);
+  let picks = $state<number[]>([]); // which candidate each food in a meal line is on (tap a food to change it)
+  $effect(() => { void q; sel = 0; picks = matches.map(() => 0); });
+  $effect(() => { void q; extra = null; });
+  const gramsFor = (m: Match, f: Food, first: boolean) => (first ? m.grams : grams(f, m.parsed.qty, m.parsed.unit));
+  const parsed = $derived(matches[0]?.parsed ?? { query: q.trim(), qty: 1, unit: null });
   const isToday = $derived(day === app.today);
   let past = $state<Entry[]>([]);
   async function loadPast() { past = isToday ? [] : await app.entriesOn(day); }
@@ -52,30 +61,60 @@
   $effect(() => { if (!picked) target = mealNow(); });
   function aim(m: Meal) { target = m; picked = true; input?.focus(); }
   function done(won: boolean) { q = ''; flash = true; setTimeout(() => (flash = false), 1200); sounds.play('foodLogged'); onlogged(won); }
-  function log(food: Food) { done(app.logFood(food, grams(food, parsed.qty, parsed.unit), target)); }
+  /** Log one food from a single-food line; picking anything but the first teaches search what you meant. */
+  function log(i: number) {
+    const m = matches[0], f = single[i]; if (!m || !f) return;
+    if (i > 0 || (extra && f === extra)) void learn(m.parsed.query, f);
+    done(app.logFood(f, gramsFor(m, f, i === 0 && !extra), target));
+  }
+  /** Log every food in a meal line at once. */
+  function logAll() {
+    let won = false;
+    matches.forEach((m, i) => {
+      const c = cands(m), k = picks[i] ?? 0, f = c[k];
+      if (k > 0) void learn(m.parsed.query, f);
+      won = app.logFood(f, gramsFor(m, f, k === 0), target) || won;
+    });
+    done(won);
+  }
   function key(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, results.length - 1); }
-    if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); }
-    if (e.key === 'Enter') { e.preventDefault(); if (results[sel]) log(results[sel].food); else if (q.trim()) openOwn(); }
+    const n = single.length;
+    if (e.key === 'ArrowDown' && n) { e.preventDefault(); sel = Math.min(sel + 1, n - 1); }
+    if (e.key === 'ArrowUp' && n) { e.preventDefault(); sel = Math.max(sel - 1, 0); }
+    if (e.key === 'Enter') { e.preventDefault(); if (matches.length > 1) logAll(); else if (n) log(sel); else if (q.trim()) openOwn(); }
     if (e.key === 'Escape') q = '';
   }
+  /* a Claude estimate: only with your own key, only when you tap */
+  let asking = $state(false), askErr = $state('');
+  async function askClaude() {
+    const keyv = await getSetting('claudeKey', ''); if (!keyv) return;
+    asking = true; askErr = '';
+    try { extra = await claudeEstimate(parsed.query, keyv); sel = 0; } catch (err) { askErr = (err as Error).message; } finally { asking = false; }
+  }
+  let hasKey = $state(false);
+  onMount(async () => { hasKey = !!(await getSetting('claudeKey', '')); });
+  const dot = (m: Match) => (m.food.est ? 'est' : m.confidence);
+  const DOT_LABEL: Record<string, string> = { high: 'Close match', medium: 'Likely match', low: 'Check this match', est: 'Estimate' };
 
   /* quick picks */
-  let picks = $state<'often' | 'recent' | 'saved'>(app.frequent.length ? 'often' : 'recent');
-  const chips = $derived(picks === 'often' ? app.frequent : picks === 'recent' ? app.recent : []);
+  let tab = $state<'often' | 'recent' | 'saved'>(app.frequent.length ? 'often' : 'recent');
+  const chips = $derived(tab === 'often' ? app.frequent : tab === 'recent' ? app.recent : []);
   const short = (n: string) => (n.length > 22 ? n.slice(0, 21) + '…' : n);
 
   /* own food: entered per serving, stored per 100 g */
   let of = $state({ n: '', u: 'serving', g: 100, k: 0, p: 0, c: 0, f: 0 });
-  function openOwn() {
+  function openOwn(from?: Food) {
     const u = parsed.unit && !['g', 'ml', 'kg', 'l'].includes(parsed.unit) ? parsed.unit : 'serving';
-    of = { n: parsed.query || q, u, g: 100, k: 0, p: 0, c: 0, f: 0 }; adding = true;
+    // saving an estimate starts from its numbers (per serving), so you only fix what you know is different
+    if (from) { const r = from.g / 100; of = { n: parsed.query || from.n, u: from.u, g: from.g, k: Math.round(from.k * r), p: +(from.p * r).toFixed(1), c: +(from.c * r).toFixed(1), f: +(from.f * r).toFixed(1) }; }
+    else of = { n: parsed.query || q, u, g: 100, k: 0, p: 0, c: 0, f: 0 };
+    adding = true;
   }
   async function saveOwn(e: Event) {
     e.preventDefault(); if (!of.n.trim() || !of.g || !of.k) return;
     const r = 100 / of.g;
     const food = await app.addOwnFood({ n: of.n.trim(), u: of.u.trim() || 'serving', g: of.g, k: of.k * r, p: of.p * r, c: of.c * r, f: of.f * r });
-    adding = false; log(food);
+    adding = false; done(app.logFood(food, food.g, target));
   }
 
   /* targets */
@@ -136,7 +175,7 @@
 
   /* saving a meal */
   let naming = $state<Meal | null>(null), mealName = $state('');
-  async function keepMeal(m: { k: Meal; es: Entry[] }) { if (!mealName.trim()) return; await app.saveMeal(mealName, m.es); naming = null; mealName = ''; sounds.play('confirm'); picks = 'saved'; }
+  async function keepMeal(m: { k: Meal; es: Entry[] }) { if (!mealName.trim()) return; await app.saveMeal(mealName, m.es); naming = null; mealName = ''; sounds.play('confirm'); tab = 'saved'; }
   function logSaved(m: SavedMeal) { done(app.logSaved(m, target)); }
 
   /* insights */
@@ -190,28 +229,51 @@
   {#if isToday}
     <section class="add" aria-label="Add food">
       <div class="log">
-        <input bind:this={input} bind:value={q} onkeydown={key} onfocus={buildIndex} placeholder="Type a food: 2 roti, dal 200 g, poha…" aria-label="Log food" autocomplete="off"
-          role="combobox" aria-expanded={results.length > 0} aria-controls="food-results" aria-activedescendant={results.length ? 'fr-' + sel : undefined} />
+        <input bind:this={input} bind:value={q} onkeydown={key} onfocus={warmUp} placeholder="2 rotis with dal fry, a bowl of curd…" aria-label="Log food" autocomplete="off"
+          role="combobox" aria-expanded={single.length > 0 || matches.length > 1} aria-controls="food-results" aria-activedescendant={single.length ? 'fr-' + sel : undefined} />
         <select class="to" bind:value={target} onchange={() => (picked = true)} aria-label="Meal to add to">
           {#each MOVE as m (m)}<option value={m}>{MEAL_NAMES[m]}</option>{/each}
         </select>
         <span class="flash" class:on={flash} aria-live="polite">{flash ? 'Logged.' : ''}</span>
       </div>
-      {#if results.length}
+      {#if matches.length > 1}
+        <!-- a whole meal on one line: each food once; tap one to switch it to the next match -->
+        <ul id="food-results" class="meal-line" aria-label="Foods in this line">
+          {#each matches as m, i (i)}
+            {@const c = cands(m)}
+            {@const f = c[picks[i] ?? 0]}
+            {@const gr = gramsFor(m, f, (picks[i] ?? 0) === 0)}
+            <li>
+              <button onclick={() => (picks[i] = ((picks[i] ?? 0) + 1) % c.length)} title={c.length > 1 ? 'Not it? Tap for the next match' : ''}>
+                <i class="dot {(picks[i] ?? 0) === 0 ? dot(m) : 'high'}" title={DOT_LABEL[(picks[i] ?? 0) === 0 ? dot(m) : 'high']}></i>
+                <span class="n">{f.n}{#if f.est}<em class="tag">estimate</em>{:else if f.calc}<em class="tag">from a recipe</em>{/if}</span>
+                <span class="m">{portionLabel(f, m.parsed, gr)} · <b class="ck">{fmt(f.k * gr / 100)} kcal</b> · <b class="cp">{fmt(f.p * gr / 100)} g protein</b>{#if (picks[i] ?? 0) > 0}<span class="alt"> · match {(picks[i] ?? 0) + 1} of {c.length}</span>{/if}</span>
+              </button>
+            </li>
+          {/each}
+          <li class="all">
+            <button class="primary" onclick={logAll}>Log {matches.length} foods · {fmt(matches.reduce((a, m, i) => { const f = cands(m)[picks[i] ?? 0]; return a + f.k * gramsFor(m, f, (picks[i] ?? 0) === 0) / 100; }, 0))} kcal</button>
+          </li>
+        </ul>
+      {:else if single.length}
         <ul id="food-results" role="listbox">
-          {#each results as r, i (r.food.id + (r.food.own ? 'o' : ''))}
-            {@const gr = grams(r.food, parsed.qty, parsed.unit)}
+          {#each single as f, i (f.id + (f.own ? 'o' : '') + i)}
+            {@const m = matches[0]}
+            {@const gr = gramsFor(m, f, i === 0 && !extra)}
             <li id={'fr-' + i} role="option" aria-selected={i === sel}>
-              <button onclick={() => log(r.food)} onmouseenter={() => (sel = i)}>
-                <span class="n">{r.food.n}{#if r.food.own}<em> · yours</em>{/if}</span>
-                <span class="m">{['g', 'ml', 'kg', 'l'].includes(parsed.unit ?? '') ? '' : parsed.qty !== 1 || parsed.unit ? `${parsed.qty}${parsed.unit ? ' ' + parsed.unit : ' ×'} · ` : servingLabel(r.food) + ' · '}{Math.round(gr)} g · <b class="ck">{fmt(r.food.k * gr / 100)} kcal</b> · <b class="cp">{fmt(r.food.p * gr / 100)} g protein</b></span>
+              <button onclick={() => log(i)} onmouseenter={() => (sel = i)}>
+                <span class="n">{#if i === 0}<i class="dot {extra ? 'est' : dot(m)}" title={DOT_LABEL[extra ? 'est' : dot(m)]}></i>{/if}{f.n}{#if f.own}<em class="tag">yours</em>{:else if f.est}<em class="tag">{f.db === 'Claude estimate' ? 'Claude estimate' : 'estimate'}</em>{:else if f.calc}<em class="tag">from a recipe</em>{/if}</span>
+                <span class="m">{portionLabel(f, parsed, gr)} · <b class="ck">{fmt(f.k * gr / 100)} kcal</b> · <b class="cp">{fmt(f.p * gr / 100)} g protein</b></span>
               </button>
             </li>
           {/each}
         </ul>
+        {#if single[sel]}<p class="why">{sourceOf(single[sel])}{#if single[sel].est && single[sel].db !== 'Claude estimate'} · <button class="linkish" onclick={() => openOwn(single[sel])}>Save as your food</button>{#if hasKey} · <button class="linkish" disabled={asking} onclick={askClaude}>{asking ? 'Asking Claude…' : 'Ask Claude'}</button>{/if}{:else if single[sel].db === 'Claude estimate'} · <button class="linkish" onclick={() => openOwn(single[sel])}>Check and save</button>{/if}{#if askErr}<span class="err"> · {askErr}</span>{/if}</p>{/if}
+      {:else if q.trim() && !loaded}
+        <p class="why">Loading foods…</p>
       {/if}
-      {#if q.trim().length > 2}
-        <button class="ownlink" onclick={openOwn}>{results.length ? 'Not it? ' : ''}Add “{parsed.query || q}” as your own food</button>
+      {#if q.trim().length > 2 && matches.length < 2}
+        <button class="ownlink" onclick={() => openOwn()}>{single.length ? 'Not it? ' : ''}Add “{parsed.query || q}” as your own food</button>
       {/if}
       {#if adding}
         <form class="own" onsubmit={saveOwn}>
@@ -230,12 +292,12 @@
       {/if}
       {#if !q && (app.recent.length || app.savedMeals.length)}
         <div class="picktabs" role="tablist" aria-label="Quick picks">
-          {#if app.frequent.length}<button role="tab" aria-selected={picks === 'often'} onclick={() => (picks = 'often')}>Often</button>{/if}
-          <button role="tab" aria-selected={picks === 'recent'} onclick={() => (picks = 'recent')}>Recent</button>
-          <button role="tab" aria-selected={picks === 'saved'} onclick={() => (picks = 'saved')}>Saved meals{app.savedMeals.length ? ' · ' + app.savedMeals.length : ''}</button>
+          {#if app.frequent.length}<button role="tab" aria-selected={tab === 'often'} onclick={() => (tab = 'often')}>Often</button>{/if}
+          <button role="tab" aria-selected={tab === 'recent'} onclick={() => (tab = 'recent')}>Recent</button>
+          <button role="tab" aria-selected={tab === 'saved'} onclick={() => (tab = 'saved')}>Saved meals{app.savedMeals.length ? ' · ' + app.savedMeals.length : ''}</button>
         </div>
         <div class="recent" aria-label="One tap to log">
-          {#if picks === 'saved'}
+          {#if tab === 'saved'}
             {#each app.savedMeals as m (m.id)}
               <span class="saved"><button onclick={() => logSaved(m)} title={`${m.items.length} foods · ${fmt(m.items.reduce((a, i) => a + i.kcal, 0))} kcal`}>{short(m.name)}<small>{fmt(m.items.reduce((a, i) => a + i.kcal, 0))}</small></button><button class="x" aria-label={`Remove saved meal ${m.name}`} onclick={() => app.removeSavedMeal(m.id)}>×</button></span>
             {:else}<p class="hint">Save a meal from its header to log it again in one tap.</p>{/each}
@@ -321,7 +383,7 @@
       </div>
     </details>
   {/if}
-  <p class="src">Food values: Indian Nutrient Databank (Vijayakumar et al., 2024) and UK CoFID / USDA via INDB.</p>
+  <p class="src">Food values: Indian Nutrient Databank (Vijayakumar et al., 2024); IFCT 2017 (ICMR-NIN); USDA FoodData Central SR Legacy, via TempoLife (tempolife.app, CC BY 4.0); dishes marked “from a recipe” are calculated from these.</p>
 </div>
 
 <style>
@@ -382,6 +444,21 @@
   #food-results em { font-style: normal; color: var(--text-muted); }
   #food-results .m { font-size: 12px; color: var(--text-muted); }
   .ownlink { width: 100%; text-align: left; }
+  /* how sure the match is: quiet unless it matters */
+  .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 8px 1px 0; vertical-align: middle; flex: none; }
+  .dot.high { background: var(--won-text); opacity: .55; }
+  .dot.medium { border: 1.5px solid var(--won-text); opacity: .6; }
+  .dot.low { border: 1.5px solid var(--m-f); }
+  .dot.est { border: 1.5px dashed var(--m-f); }
+  .meal-line button { display: grid !important; grid-template-columns: auto 1fr; column-gap: 0; }
+  .meal-line .dot { grid-row: 1; margin-top: 7px; }
+  .meal-line .m { grid-column: 2; }
+  .meal-line .alt { color: var(--text-muted); }
+  .meal-line .all button { display: block !important; text-align: center !important; min-height: 40px; border-radius: 0; }
+  .tag { margin-left: 6px; } .tag::before { content: '· '; }
+  .why { margin: 0; font-size: 12px; color: var(--text-muted); }
+  .why .err { color: var(--m-f); }
+  .linkish { border: 0; background: none; padding: 0; color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: inherit; }
   .picktabs { display: flex; gap: 4px; }
   .picktabs button { border: 0; background: none; padding: 4px 8px; border-radius: var(--radius-full); font-size: 12px; color: var(--text-muted); cursor: pointer; }
   .picktabs button[aria-selected='true'] { color: var(--text); background: rgba(58,52,45,.6); }

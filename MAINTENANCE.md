@@ -20,11 +20,19 @@ Tag pushes from the command line are blocked in this setup; use the GitHub page.
 - Restore: Settings → Your data → Restore from file. A safety copy is written first.
 
 ## Sound themes
-- The pack files are licensed for use inside the app only. **Never commit them**: `*.aurasound` is in `.gitignore`.
-- To rebuild the themes from the source packs: `python3 tools/sounds/build_packs.py` (needs `ffmpeg`, the unzipped packs path set at the top of the script). It writes `aura-modern.aurasound`, `aura-orchestral.aurasound` and `sound-map.md`.
-- To map a different sound to an event, edit the table in `build_packs.py`, rebuild, and bump the theme's `version`.
-- Hosting: upload the `.aurasound` files to your Cloudflare R2 bucket under unguessable names, allow `GET` from the app's origins in the bucket's CORS policy, and paste each link in Settings → Sound. Or use **Import a theme file**.
-- Credit "Music by Romain Raynal" must stay in Settings → Credits while Orchestral is offered.
+- The pack files are licensed for use inside the app only. **Never commit them, plain or encrypted**: `*.aurasound`, `*.enc` and `public/sounds/` are in `.gitignore`.
+- Rebuild from the source packs: `python3 tools/sounds/build_packs.py "<Modern UI Vol.1 folder>" <orchestral folder> <out folder>` (needs `ffmpeg`). It writes `modern.aurasound`, `orchestral.aurasound` and `sound-map.md`.
+- Encrypt for shipping: `AURA_SOUND_KEY=<64 hex chars> node tools/sounds/encrypt.mjs <out>/*.aurasound --out public/sounds`. The key lives in `.env.local` as `VITE_SOUND_KEY` (never committed) and in the GitHub secret `AURA_SOUND_KEY`.
+- How a build gets them: CI downloads `modern.aurasound.enc` and `orchestral.aurasound.enc` from the private folder in the secret `AURA_SOUND_URL` into `public/sounds/`, and bakes `VITE_SOUND_KEY` and `VITE_SOUND_CLOUD` into the app. On first launch Aura installs both themes from the bundled files; "Download again" in Settings fetches the same files from `AURA_SOUND_URL`.
+- To map a different sound to an event, edit the table in `build_packs.py`, rebuild, re-encrypt, upload, and bump the theme's `version`.
+- Check every sound: Settings → Sound plays each event; the QA script `snd.py` checks that all 20 events decode and play in both themes.
+- Credit "Sounds and music by Romain Raynal" stays in Settings → Credits.
+
+## Food
+- The list is `src/lib/food/foods.json`, built by `python3 tools/food/build_world.py <IFCT index.csv> <tempolife-foods.json>` from INDB (`indb.json`), IFCT 2017 (npm `@ifct2017/compositions`), USDA SR Legacy (npm `tempo-food-db`, CC BY 4.0) and `tools/food/recipes.py`. Sources, licences, what's left out and why: `tools/food/SOURCES.md`.
+- Add a missing dish: a recipe in `recipes.py` (every ingredient an exact food name; grams; `yld` = cooked weight / ingredient weight), or an alias in `aliases.py` if the food exists under another name. Rebuild, then run `npm test`.
+- `src/lib/food/coverage.ts` is the accuracy test. When you add a list, score it once before tuning and write that number down: tuning against a list makes its score flatter you.
+- What search learned from someone's picks lives in the setting `foodLearn`; Settings → Food clears it.
 
 ## Cinematics
 - Scripts live in `src/lib/world/cinema.ts`: per character, three daily versions and a milestone cut. Each shot is `[azimuth, height, distance, look-at height, lens]` around the character.
@@ -43,6 +51,6 @@ Tag pushes from the command line are blocked in this setup; use the GitHub page.
 Settings → Look and motion → **Show frame rate**. Use the app for a minute on each screen and note fps, p95 and worst. For a repeatable run, open the app with `?perf`: it plays through every screen on a separate test database and prints a table.
 
 ## Licences to keep in mind
-- Food data: Indian Nutrient Databank. No licence file; get the authors' written permission before a public release.
+- Food data: Indian Nutrient Databank: no licence file; get the authors' written permission before a public release. IFCT 2017: cite ICMR-NIN. USDA SR Legacy: public domain, reached through TempoLife's tempo-food-db (CC BY 4.0): keep the credit "Food nutrition data from TempoLife (tempolife.app), CC BY 4.0".
 - Characters: MakeHuman base (CC0), built in Blender.
 - Sounds: Romain Raynal (Open Sounds): fine inside the app; never redistribute the files on their own; no AI training.

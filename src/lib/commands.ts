@@ -4,7 +4,7 @@
  * "focus 50", "set tomorrow", "open wall".
  */
 export type Intent =
-  | { kind: 'log'; items: string[] }
+  | { kind: 'log'; items: string[]; text: string }
   | { kind: 'done'; task: string } | { kind: 'undo'; task: string }
   | { kind: 'add'; title: string; extra: boolean; tomorrow: boolean }
   | { kind: 'song'; to: 'next' | 'prev' | 'play' | 'pause' }
@@ -21,7 +21,7 @@ export function interpret(raw: string): Intent {
   const s = strip(raw).toLowerCase().replace(/\s+/g, ' ');
   if (!s) return { kind: 'none' };
   let m: RegExpMatchArray | null;
-  if ((m = s.match(/^(?:log|ate|had|eat)\s+(.+)$/))) return { kind: 'log', items: splitFoods(m[1]) };
+  if ((m = s.match(/^(?:log|ate|had|eat)\s+(.+)$/))) return { kind: 'log', items: splitFoods(m[1]), text: m[1] };
   if ((m = s.match(/^(?:complete|completed|done|did|finish|finished|tick|check)\s+(.+)$/))) return { kind: 'done', task: m[1] };
   if ((m = s.match(/^(?:undo|untick|uncheck|not done)\s+(.+)$/))) return { kind: 'undo', task: m[1] };
   if ((m = s.match(/^(?:add|new)\s+(?:(extra|must)\s+)?(?:task\s+)?(.+?)(\s+(?:for\s+)?tomorrow)?$/))) {

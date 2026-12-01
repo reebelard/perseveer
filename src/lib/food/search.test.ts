@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import foods from './indb.json';
+import foods from './foods.json';
 import { index, search, parse, grams, type Food } from './search';
 
 const ix = index(foods as Food[]);
@@ -25,5 +25,17 @@ describe('quantities', () => {
     const roti = (foods as Food[]).find((f) => f.n === 'Chapati')!;
     expect(grams(roti, 2, null)).toBe(roti.g * 2);
     expect(grams(roti, 80, 'g')).toBe(80);
+  });
+});
+
+import { portionLabel, parse as parseQ } from './search';
+describe('portion labels', () => {
+  const roti = { id: 'r', n: 'Chapati', a: [], u: 'piece', g: 36, k: 300, p: 9, c: 60, f: 3 };
+  it('reads like a person would say it', () => {
+    expect(portionLabel(roti, parseQ('2 rotis'), 72)).toBe('2 pieces · 72 g');
+    expect(portionLabel(roti, parseQ('roti'), 36)).toBe('1 piece · 36 g');
+    expect(portionLabel(roti, parseQ('roti 50g'), 50)).toBe('50 g');
+    expect(portionLabel({ ...roti, u: 'g' }, parseQ('oats'), 100)).toBe('100 g');
+    expect(portionLabel(roti, parseQ('1 katori dal'), 150)).toBe('1 katori · 150 g');
   });
 });

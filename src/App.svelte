@@ -182,12 +182,16 @@
   async function run(i: Intent): Promise<string> {
     switch (i.kind) {
       case 'log': {
-        const { findFood } = await import('./lib/food/quick');
+        const { resolveText } = await import('./lib/food/store');
         const own = app.ownFoods.map((f) => ({ id: String(f.id), n: f.n, a: [], u: f.u, g: f.g, k: f.k, p: f.p, c: f.c, f: f.f, own: true }));
-        const recent = new Set(app.recent.map((e) => e.foodId)), ok: string[] = [], miss: string[] = []; let won = false;
-        for (const it of i.items) { const r = findFood(it, own, recent); if (r) { won = app.logFood(r.food, r.grams) || won; ok.push(`${r.food.n.split(',')[0]} ${Math.round(r.grams)} g`); } else miss.push(it); }
+        const recent = new Set(app.recent.map((e) => e.foodId)), ok: string[] = []; let won = false;
+        // the whole line at once, so "mac and cheese" stays one food and "rice and dal" is two
+        for (const m of await resolveText(i.text ?? i.items.join(', '), own, recent)) {
+          won = app.logFood(m.food, m.grams) || won;
+          ok.push(`${m.food.n.split(',')[0]} ${Math.round(m.grams)} g${m.food.est ? ' (estimate)' : ''}`);
+        }
         if (ok.length) { sounds.play('foodLogged'); after(won); }
-        return (ok.length ? `Logged. ${ok.join(' · ')}` : '') + (miss.length ? `${ok.length ? '. ' : ''}Couldn't find ${miss.join(', ')}; add it in Food.` : '');
+        return ok.length ? `Logged. ${ok.join(' · ')}` : '';
       }
       case 'done': case 'undo': {
         const t = taskOf(i.task, i.kind === 'undo'); if (!t) return describe(i);

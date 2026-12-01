@@ -10,6 +10,11 @@
   import { canNotify } from '../reminders';
   import { attack, dur, reduced } from '../motion';
 
+  import { getSetting, setSetting } from '../db';
+  let claudeKey = $state(''), learnedCount = $state(0);
+  onMount(async () => { claudeKey = await getSetting('claudeKey', ''); learnedCount = Object.keys(await getSetting<Record<string, unknown>>('foodLearn', {})).length; });
+  async function saveKey(v: string) { claudeKey = v.trim(); await setSetting('claudeKey', claudeKey); }
+  async function forgetLearned() { await setSetting('foodLearn', {}); learnedCount = 0; }
   let { onclose, onblur, onquality }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void } = $props();
   let name = $state(app.name);
   const auto = !isPhone();
@@ -81,6 +86,18 @@
     </div>
     <label class="check"><input type="checkbox" checked={app.perfOverlay} onchange={(e) => app.setPerfOverlay((e.target as HTMLInputElement).checked)} /> Show frame rate</label>
     <p class="note">Reduced motion follows your system setting: the world stays still, the music only glows, and transitions are instant.</p>
+  </section>
+
+  <section>
+    <h3>Food</h3>
+    <div class="field">
+      <label for="ck">Claude API key <small>optional: lets you ask Claude to estimate a food the list doesn't have. Stays on this device; sent only to Anthropic, only when you tap “Ask Claude”.</small></label>
+      <input id="ck" type="password" autocomplete="off" value={claudeKey} placeholder="sk-ant-…" onchange={(e) => saveKey((e.target as HTMLInputElement).value)} />
+    </div>
+    <div class="field">
+      <span>Food search learns when you pick a different match{learnedCount ? ` (${learnedCount} so far)` : ''}.</span>
+      {#if learnedCount}<button class="btn" onclick={forgetLearned}>Forget what it learned</button>{/if}
+    </div>
   </section>
 
   <section>
@@ -174,7 +191,7 @@
 
   <section>
     <h3>Credits</h3>
-    <p class="note">Sounds by Romain Raynal (Open Sounds). Music by Romain Raynal. Food values: Indian Nutrient Databank. Characters built on MakeHuman (CC0).</p>
+    <p class="note">Sounds by Romain Raynal (Open Sounds). Music by Romain Raynal. Food values: Indian Nutrient Databank (Vijayakumar et al., 2024); IFCT 2017 (ICMR-NIN); USDA FoodData Central, via TempoLife (tempolife.app), CC BY 4.0. Characters built on MakeHuman (CC0).</p>
   </section>
   <button class="close" onclick={onclose}>Close</button>
 </div>

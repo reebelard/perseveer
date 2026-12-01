@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased · The Next Level
+
+Built from the brief "Aura · The Next Level", one working commit per stage.
+
+### Stage 1 · Sound and the moment after a win
+- Sound themes actually ship now. They never did before: nothing was bundled, so Aura sat on "Off". Both themes come encrypted inside the app, install on first launch, and can be downloaded again. All 20 events play in both themes.
+- The picture that appeared after a day was won is gone.
+
+### Stage 2 · Day One
+- A visible way to start a new run: press and hold "Day One" (rename it in Settings). The streak goes to zero, your history and best stay, and you can undo for 10 seconds.
+
+### Stage 3 · Food
+- About 7,800 foods (from about 1,160): Indian dishes and ingredients (INDB, IFCT 2017 with names in Indian languages), world foods, drinks, restaurant and fast food (USDA), and about 360 dishes calculated from recipes, marked as such.
+- 115 INDB dishes whose numbers counted all the frying oil (poori at 738 kcal) are out; the everyday ones are back, calculated properly.
+- Type a whole meal in one line ("2 rotis with dal fry, a bowl of curd and a banana"); tap a food to switch it to the next match; log all in one tap.
+- Indian portions (katori, plate, piece, glass, scoop, handful), sizes (small, large), misspellings and regional names.
+- A quiet dot says how sure each match is. Nothing is ever "no results": an unknown dish gets a labelled estimate you can save; with your own API key, Claude can estimate it.
+- Search learns: pick a different match once and that phrase means that food from then on.
+- On a list of 150 phrases written after the work and scored once: 92.7% right.
+
 ## 0.4.0 · The Final Update (29 Nov 2026)
 
 Built from the brief "Aura · The Final Update" in seven stages, each a working commit.

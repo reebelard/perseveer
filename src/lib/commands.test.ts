@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { interpret, matchTask, splitFoods } from './commands';
 describe('command bar', () => {
   it('logs several foods in one line', () => {
-    expect(interpret('log 2 rotis and dal')).toEqual({ kind: 'log', items: ['2 rotis', 'dal'] });
+    expect(interpret('log 2 rotis and dal')).toEqual({ kind: 'log', items: ['2 rotis', 'dal'], text: '2 rotis and dal' });
     expect(splitFoods('poha, chai + 1 banana')).toEqual(['poha', 'chai', '1 banana']);
   });
   it('completes, undoes and adds tasks', () => {
