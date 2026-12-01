@@ -51,6 +51,6 @@ Tag pushes from the command line are blocked in this setup; use the GitHub page.
 Settings → Look and motion → **Show frame rate**. Use the app for a minute on each screen and note fps, p95 and worst. For a repeatable run, open the app with `?perf`: it plays through every screen on a separate test database and prints a table.
 
 ## Licences to keep in mind
-- Food data: Indian Nutrient Databank: no licence file; get the authors' written permission before a public release. IFCT 2017: cite ICMR-NIN. USDA SR Legacy: public domain, reached through TempoLife's tempo-food-db (CC BY 4.0): keep the credit "Food nutrition data from TempoLife (tempolife.app), CC BY 4.0".
+- Food data: Indian Nutrient Databank: no licence file; get the authors' written permission before a public release. IFCT 2017: the npm package is MIT, but the values are ICMR-NIN's: cite them and ask NIN before a public launch. USDA SR Legacy: public domain, reached through TempoLife's tempo-food-db (CC BY 4.0): keep the credit "Food nutrition data from TempoLife (tempolife.app), CC BY 4.0".
 - Characters: MakeHuman base (CC0), built in Blender.
 - Sounds: Romain Raynal (Open Sounds): fine inside the app; never redistribute the files on their own; no AI training.

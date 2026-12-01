@@ -22,7 +22,8 @@ export async function run() {
   const world = createWorld(host, { character: id, colour, music, manual: true });
   await new Promise<void>((r) => world.onReady(r));
   world.setPhase('day');
-  world.setDay({ musts: 3, mustsTotal: 3, extras: 2, extrasTotal: 2, won: true, fuel: 1 });
+  // &won=0: a day still in progress (the wide home camera), for recording how the world answers the music
+  world.setDay(q.get('won') === '0' ? { musts: 2, mustsTotal: 3, extras: 2, extrasTotal: 2, won: false, fuel: 0.6 } : { musts: 3, mustsTotal: 3, extras: 2, extrasTotal: 2, won: true, fuel: 1 });
   world.setMarks(['a', 'b', 'c', 'd', 'e'].map((k, i) => ({ key: 'rec-' + k, kind: i < 3 ? 'must' : 'extra' })));
   const FPS = +(q.get('fps') ?? 30);
   let now = performance.now(), ct = 0; const step = () => { now += 1000 / FPS; clock += 1 / FPS; world.step(now); ct += 1 / FPS; (window as unknown as { __cineT: number }).__cineT = ct; };

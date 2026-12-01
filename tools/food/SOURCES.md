@@ -6,7 +6,7 @@
 | Source | What it gives | Licence / terms | How it got here |
 | --- | --- | --- | --- |
 | **INDB**, Indian Nutrient Databank (Vijayakumar et al., 2024) | ~1,000 Indian dishes as cooked and served, with serving sizes | Research data; **ask the authors before a public launch** (already noted) | `src/lib/food/indb.json`, built earlier by `tools/build-foods.py` |
-| **IFCT 2017**, Indian Food Composition Tables (ICMR-NIN) | 525 Indian ingredients, measured; local names in Indian languages | Package `@ifct2017/compositions` 2.0.9 is MIT; the data is ICMR-NIN's, published for public use with citation | npm |
+| **IFCT 2017**, Indian Food Composition Tables (ICMR-NIN) | 525 Indian ingredients, measured; local names in Indian languages | Package `@ifct2017/compositions` 2.0.9 is MIT (Subhajit Sahu). The values are ICMR-NIN's published tables, and the package doesn't state NIN's reuse terms: cite ICMR-NIN, and **ask NIN before a public launch**, as for INDB. (The ifct2017 website repo is AGPL-3.0; it isn't used.) | npm |
 | **USDA FoodData Central, SR Legacy** | 5,897 generic foods, drinks, restaurant and fast food | Public domain (US government work) | Through `tempo-food-db` 1.0.0 (TempoLife), **CC BY 4.0**: credit "Food nutrition data from TempoLife (tempolife.app), CC BY 4.0". Only its USDA rows are used, not its own curated rows |
 | **Calculated from a recipe** | ~360 dishes the tables don't have (momos, jalebi, chicken biryani, pad thai…) | Ours | `tools/food/recipes.py`: each ingredient is an exact row from the sources above, with grams and a cooked-weight yield. Shown as "from a recipe" |
 
@@ -53,4 +53,4 @@ Speed: 3–5 ms per phrase on the build machine, list already loaded; the list l
 1. Allow `world.openfoodfacts.org` and `static.openfoodfacts.org` (Open Food Facts, ODbL) for packaged brands with
    real label values, and `fdc.nal.usda.gov` for USDA Foundation Foods (fresher than SR Legacy).
 2. The seven real misses above go in the next data batch.
-3. Ask INDB's authors for permission before a public launch.
+3. Ask INDB's authors and ICMR-NIN (IFCT 2017) for permission before a public launch.

@@ -26,6 +26,12 @@ Built from the brief "Aura · The Next Level", one working commit per stage.
 - A new reaction blends over one still playing; every movement starts and ends at rest.
 - The camera is held by a person everywhere (home, character select, celebrations): a slow drift, a breath, a small correction now and then. A slider in Settings → Look and motion sets how much; at zero, or with reduced motion, it's steady.
 
+### Stage 5 · The world hears more
+- A gust that follows the bass and jumps on the kick: hair and cloth lift with it, the air's particles drift with it, the bamboo leans into it.
+- Dust lifts around the feet on the first beat of a bar and on drops (not every beat, so it stays a moment).
+- Each world has its own: the underdog's heavy bag swings on the kick and twists on the snare; the monk's bell swings slowly on strong downbeats and takes its time to settle; the hangar's crane hook swings; the storm's light shafts swell with the bass; the hangar's floor strips glow harder with it.
+- All of it is physical (springs and gusts), never a flash, and all of it stops with reduced motion.
+
 ## 0.4.0 · The Final Update (29 Nov 2026)
 
 Built from the brief "Aura · The Final Update" in seven stages, each a working commit.

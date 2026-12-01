@@ -28,7 +28,21 @@ export interface Palette {
   /** this world's own hour, before the real time of day is mixed in (0..24) */
   hour: number;
 }
-export interface Env { group: THREE.Group; palette: Palette; update: (t: number, a: { B: number; M: number; H: number; beat: number; day: number }) => void; dispose: () => void }
+/** What the world hears each frame: bass, mids, highs, the beat, how far the day is, hits (kick, snare,
+ * downbeat: 0..1 on the frame they land) and the gust (a bass-driven wind, smoothed, 0..1). */
+export interface EnvAudio { B: number; M: number; H: number; beat: number; day: number; kick?: number; snare?: number; down?: number; gust?: number }
+export interface Env { group: THREE.Group; palette: Palette; update: (t: number, a: EnvAudio) => void; dispose: () => void }
+
+/** A damped spring for things that swing: a heavy bag, a bell, a crane hook. A hit adds speed (rad/s); it settles on
+ * its own. Peak swing is about push / sqrt(k) radians: the bag ~8°, the bell ~4°, the hook ~5°. */
+class Swing {
+  x = 0; v = 0; private last = -1;
+  constructor(private k: number, private c: number) {}
+  step(t: number, push: number) {
+    const dt = this.last < 0 ? 0 : Math.min(0.05, t - this.last); this.last = t;
+    this.v += push - (this.k * this.x + this.c * this.v) * dt; this.x += this.v * dt; return this.x;
+  }
+}
 
 /* ---------- shared pieces ---------- */
 function ground(size: number, seg: number, a: number, b: number, opts: { rough?: number; metal?: number; pattern?: (x: number, z: number) => number; light?: (x: number, z: number) => number } = {}) {
@@ -75,6 +89,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
   const add = <T extends THREE.Object3D>(o: T) => { g.add(o); o.traverse((x) => { const m = x as THREE.Mesh; if (m.geometry) disposeList.push(m.geometry); if (m.material) disposeList.push(...([] as THREE.Material[]).concat(m.material)); }); return o; };
   const far = lite ? 0 : 1, N = (k: number) => Math.max(1, Math.round(k * (lite ? 0.35 : 1)));
   let update: Env['update'] = () => {};
+  let hookSwing: Env['update'] = () => {};
   let palette: Palette;
 
   if (id === 'hero') {
@@ -100,7 +115,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
         vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader: 'uniform float o;varying vec2 vUv;void main(){float a=pow(sin(vUv.x*3.1416),3.)*smoothstep(0.,.6,vUv.y)*o;gl_FragColor=vec4(vec3(1.,.76,.45)*a,a);}' });
       const shaft = new THREE.Mesh(new THREE.PlaneGeometry(7, 44), shaftM); shaft.position.set(-9, 18, -22); shaft.rotation.z = 0.32; add(shaft);
-      update = (t, a) => { shaftM.uniforms.o.value = 0.05 + 0.1 * a.day + 0.04 * a.M; };
+      update = (t, a) => { shaftM.uniforms.o.value = 0.05 + 0.1 * a.day + 0.04 * a.M + 0.05 * a.B; };
     }
   } else if (id === 'warrior') {
     palette = { skyTop: L(0x04060d), skyHor: L(0x131c2c), skyTopLive: L(0x070c1a), skyHorLive: L(0x2a3b58), fog: L(0x0c1220), fogLive: L(0x152034), fogDensity: 0.045,
@@ -128,7 +143,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
         vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader: 'uniform float o;varying vec2 vUv;void main(){float d=length(vUv-.5)*2.;float a=pow(max(0.,1.-d),2.5)*o;gl_FragColor=vec4(vec3(.75,.82,1.)*a,a);}' }));
       halo.position.copy(moon.position).add(new THREE.Vector3(0, 0, -0.5)); add(halo);
-      update = (t, a) => { (halo.material as THREE.ShaderMaterial).uniforms.o.value = 0.3 + 0.12 * a.day + 0.08 * a.M; bamboo.rotation.z = Math.sin(t * 0.4) * 0.004; };
+      update = (t, a) => { (halo.material as THREE.ShaderMaterial).uniforms.o.value = 0.3 + 0.12 * a.day + 0.08 * a.M; bamboo.rotation.z = Math.sin(t * 0.4) * 0.004 - (a.gust ?? 0) * 0.022; };
     }
   } else if (id === 'machine') {
     palette = { skyTop: L(0x06050b), skyHor: L(0x120e20), skyTopLive: L(0x0c0818), skyHorLive: L(0x2a1a4a), fog: L(0x0b0916), fogLive: L(0x160f2a), fogDensity: 0.05,
@@ -153,8 +168,12 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
       const wall = new THREE.Mesh(new THREE.PlaneGeometry(60, 14), new THREE.MeshStandardMaterial({ color: L(0x121118), roughness: 0.9 })); wall.position.set(0, 7, -9.4); add(wall);
       add(instanced(beam, steel, [{ p: [-9, 4, -5], s: [0.3, 8, 0.3] }, { p: [5, 4, -5], s: [0.3, 8, 0.3] }, { p: [-2, 8, -5], s: [14.5, 0.5, 0.5] }, { p: [-1, 6.4, -5], s: [0.08, 3.2, 0.08] }]));
       const hook = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.06, 6, 16, Math.PI * 1.4), steel); hook.position.set(-1, 4.7, -5); add(hook);
+      // the hook hangs from a pivot at the trolley, so it swings like it has weight
+      const pivot = new THREE.Group(); pivot.position.set(-1, 8, -5); g.add(pivot); hook.position.set(0, -3.3, 0); pivot.add(hook);
+      const sw = new Swing(4.2, 0.7);
+      hookSwing = (t, a) => { pivot.rotation.z = sw.step(t, (a.kick ?? 0) * 0.18 * (0.4 + a.B)); };
     }
-    update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.55 + 0.45 * a.day) * (1 + 0.35 * (gl.k === 'B' ? a.B : a.H)); };
+    update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.55 + 0.45 * a.day) * (1 + 0.45 * (gl.k === 'B' ? a.B : a.H)); hookSwing(t, a); };
   } else if (id === 'underdog') {
     palette = { skyTop: L(0x070912), skyHor: L(0x1a1f2e), skyTopLive: L(0x0c0f1e), skyHorLive: L(0x3a2440), fog: L(0x10141d), fogLive: L(0x1a1424), fogDensity: 0.038,
       key: L(0xcfe8ff), rim: L(0x4fe0d0), hemiSky: L(0x3a4258), hemiGround: L(0x0a0b10), hemi: 0.22, dust: { col: L(0xa8c4e0), add: false, size: 14, kind: 'rain' }, hour: 21 };
@@ -168,8 +187,11 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     // AC units and a vent, and the heavy bag on its chain
     add(instanced(box, new THREE.MeshStandardMaterial({ color: L(0x2c3036), roughness: 0.7 }), [{ p: [-6.5, 0.6, -4.2], s: [2, 1.2, 1.2] }, { p: [-8.8, 0.45, -3], s: [1.2, 0.9, 1.2] }, { p: [4.5, 0.8, -5], s: [1, 1.6, 1] }]));
     const bag = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 1.25, 16), new THREE.MeshStandardMaterial({ color: L(0x5a1a1a), roughness: 0.55 }));
-    bag.position.set(-3.4, 1.4, -2.2); bag.castShadow = true; add(bag);
-    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4), metal); chain.position.set(-3.4, 2.7, -2.2); add(chain);
+    bag.castShadow = true; const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4), metal);
+    // bag and chain hang from one point, so a kick in the music swings them together, like a punched bag
+    const hang = new THREE.Group(); hang.position.set(-3.4, 3.4, -2.2); bag.position.set(0, -2, 0); chain.position.set(0, -0.7, 0); hang.add(bag, chain); add(hang);
+    const bagSw = new Swing(3.1, 0.55), bagTw = new Swing(2.2, 0.5);
+    const swingBag: Env['update'] = (t, a) => { hang.rotation.z = Math.sin(t * 0.9) * 0.012 + bagSw.step(t, (a.kick ?? 0) * 0.3 * (0.3 + a.B)); hang.rotation.y = bagTw.step(t, (a.snare ?? 0) * 0.25); };
     const neon = glowMat(0xff4fa8, 2.4), teal = glowMat(0x3ff0d8, 2); glows.push({ m: neon, base: 2.4, k: 'B' }, { m: teal, base: 2, k: 'H' });
     add(instanced(box, neon, [{ p: [3.6, 2.4, -6.4], s: [2.4, 0.1, 0.05] }, { p: [3.6, 2.9, -6.4], s: [1.6, 0.1, 0.05] }], false));
     add(instanced(box, teal, [{ p: [-10, 0.05, -6.3], s: [0.05, 0.05, 0.05] }], false));
@@ -181,8 +203,8 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
         vertexShader: '#include <fog_pars_vertex>\nvarying vec3 wp;void main(){vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);wp=w.xyz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
         fragmentShader: '#include <fog_pars_fragment>\nuniform float lit;varying vec3 wp;float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec2 c=floor(vec2(wp.x+wp.z,wp.y)*vec2(2.,1.6));vec2 f=fract(vec2(wp.x+wp.z,wp.y)*vec2(2.,1.6));float win=step(.25,f.x)*step(f.x,.75)*step(.3,f.y)*step(f.y,.8)*step(.62,h(c));vec3 col=vec3(.03,.035,.05)+win*mix(vec3(1.,.75,.45),vec3(.55,.8,1.),h(c+3.))*lit;gl_FragColor=vec4(col,1.);\n#include <fog_fragment>\n}' });
       add(instanced(box, city, towers, false));
-      update = (t, a) => { (city.uniforms.lit as { value: number }).value = 0.45 + 0.25 * a.day + 0.15 * a.M; for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); bag.rotation.z = Math.sin(t * 0.9) * 0.02 + a.beat * 0.01; };
-    } else update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); };
+      update = (t, a) => { (city.uniforms.lit as { value: number }).value = 0.45 + 0.25 * a.day + 0.15 * a.M; for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
+    } else update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
   } else {
     palette = { skyTop: L(0x2b3a5c), skyHor: L(0xc98a64), skyTopLive: L(0x3a4a70), skyHorLive: L(0xffb070), fog: L(0x8a6a5a), fogLive: L(0xc98a64), fogDensity: 0.032,
       key: L(0xffb27a), rim: L(0xffd9a0), hemiSky: L(0xe0b090), hemiGround: L(0x2a1c16), hemi: 0.35, dust: { col: L(0xffc8c0), add: false, size: 12, kind: 'drift' }, hour: 6.5 };
@@ -205,7 +227,10 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
       const sun = new THREE.Mesh(new THREE.CircleGeometry(4, 48), new THREE.MeshBasicMaterial({ color: L(0xfff0d0), fog: false }));
       sun.position.set(-18, 6, -120); add(sun);
     }
-    update = (t, a) => { bell.rotation.z = Math.sin(t * 0.6) * 0.012 + a.beat * 0.006; };
+    // the bell hangs from the beam: strong downbeats set it swinging, slowly, and it takes its time to settle
+    const bellPivot = new THREE.Group(); bellPivot.position.set(-5, 5.15, -9.5); g.add(bellPivot); bell.position.set(0, -0.25, 0); g.remove(bell); bellPivot.add(bell);
+    const bellSw = new Swing(1.6, 0.22);
+    update = (t, a) => { bellPivot.rotation.z = Math.sin(t * 0.6) * 0.01 + bellSw.step(t, (a.down ?? 0) * 0.11 * (0.3 + a.B)) - (a.gust ?? 0) * 0.01; };
   }
   return { group: g, palette, update, dispose: () => disposeList.forEach((d) => d.dispose()) };
 }

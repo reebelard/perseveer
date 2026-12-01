@@ -138,14 +138,15 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     mat.customProgramCacheKey = () => 'sway';
   });
   // a damped spring: pushed by wind, music and the body's own movement, so loose parts lag and settle
-  const sw = { x: 0, z: 0, vx: 0, vz: 0 }; let lastT = 0, lastOpen = 0, lastReact = 0;
+  const sw = { x: 0, z: 0, vx: 0, vz: 0 }; let lastT = 0, lastOpen = 0, lastReact = 0, lastBass = 0;
   function swayStep(p: Pose) {
     const dt = Math.min(0.05, Math.max(0, p.time - lastT)); lastT = p.time;
     if (p.reduce || (p.detail ?? 1) < 0.5) { swayU.uSway.value.set(0, 0, 0); return; }
     const wind = (p.wind ?? 0.3) * (0.6 + 0.4 * Math.sin(p.time * 0.37) * Math.sin(p.time * 0.91 + 1));
     const rv = (p.reacts ?? []).reduce((a, r) => Math.max(a, shape('hit', r.t) * r.k), p.react ?? 0);
-    const kick = (p.open - lastOpen) * 18 + (rv - lastReact) * 6; lastOpen = p.open; lastReact = rv;
-    const tx = 0.05 * wind + 0.02 * (p.bass ?? 0), tz = -0.035 * wind - 0.012 * (p.bass ?? 0);
+    // bass rising pushes loose parts like a gust (D1)
+    const kick = (p.open - lastOpen) * 18 + (rv - lastReact) * 6 + Math.max(0, (p.bass ?? 0) - lastBass) * 9; lastOpen = p.open; lastReact = rv; lastBass = p.bass ?? 0;
+    const tx = 0.05 * wind + 0.045 * (p.bass ?? 0), tz = -0.035 * wind - 0.028 * (p.bass ?? 0);
     const k = 38, c = 7;
     sw.vx += ((tx - sw.x) * k - sw.vx * c) * dt + kick * dt * 0.4; sw.vz += ((tz - sw.z) * k - sw.vz * c) * dt - kick * dt * 0.6;
     sw.x += sw.vx * dt; sw.z += sw.vz * dt;

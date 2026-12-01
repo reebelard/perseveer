@@ -102,7 +102,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   }
   addEventListener('resize', resize); resize();
 
-  const pxU = { value: pipe.pixelRatio };
+  const pxU = { value: pipe.pixelRatio }, wdU = { value: 0 }; // wdU: the gust, pushing the air's particles sideways
   function pointsLayer(n: number, col: number | THREE.Color, add: boolean, size: string, move: string, shape = 'float d=length(gl_PointCoord-.5);float a=smoothstep(.5,.0,d);') {
     const g = new THREE.BufferGeometry(), p = new Float32Array(n * 3), a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -112,15 +112,28 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aux', new THREE.BufferAttribute(a, 3));
     const m = new THREE.ShaderMaterial({
-      uniforms: { t: { value: 0 }, b: { value: 0 }, tw: { value: 0 }, col: { value: typeof col === 'number' ? L(col) : col }, px: pxU }, transparent: true, depthWrite: false,
+      uniforms: { t: { value: 0 }, b: { value: 0 }, tw: { value: 0 }, col: { value: typeof col === 'number' ? L(col) : col }, px: pxU, wd: wdU }, transparent: true, depthWrite: false,
       blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
       // tw: high-end shimmer, each point twinkles on its own phase
-      vertexShader: 'attribute vec3 aux;uniform float t;uniform float tw;uniform float px;varying float f;void main(){vec3 q=position;' + move + 'f=smoothstep(0.,.8,q.y)*(1.-smoothstep(5.,7.,q.y))*(1.+tw*(.5+.5*sin(t*9.+aux.y*7.)));vec4 mv=modelViewMatrix*vec4(q,1.);gl_PointSize=aux.z*px*' + size + '/-mv.z;gl_Position=projectionMatrix*mv;}',
+      vertexShader: 'attribute vec3 aux;uniform float t;uniform float tw;uniform float px;uniform float wd;varying float f;void main(){vec3 q=position;' + move + 'q.x+=wd*(.25+.18*q.y)*aux.z;f=smoothstep(0.,.8,q.y)*(1.-smoothstep(5.,7.,q.y))*(1.+tw*(.5+.5*sin(t*9.+aux.y*7.)));vec4 mv=modelViewMatrix*vec4(q,1.);gl_PointSize=aux.z*px*' + size + '/-mv.z;gl_Position=projectionMatrix*mv;}',
       fragmentShader: 'uniform vec3 col;uniform float b;varying float f;void main(){' + shape + 'gl_FragColor=vec4(col*' + (add ? '(1.+b)' : '1.') + ',a*f*b);}'
     });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts); return m;
   }
   const PF = PRESETS[renderPrefs.preset].particles;
+  /* dust kicked up around the feet on hard kicks (D2): one low puff at a time, only when the music hits hard */
+  const puffU = { pt: { value: 9 }, k: { value: 0 }, c: { value: new THREE.Vector3() }, px: pxU, col: { value: L(0x9a8f84) } };
+  {
+    const n = 44, g = new THREE.BufferGeometry(), d = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { d[i * 3] = Math.random() * 6.283; d[i * 3 + 1] = 0.35 + Math.random() * 0.9; d[i * 3 + 2] = Math.random(); }
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('d', new THREE.BufferAttribute(d, 3));
+    const m = new THREE.ShaderMaterial({ uniforms: puffU, transparent: true, depthWrite: false,
+      vertexShader: 'attribute vec3 d;uniform float pt;uniform float k;uniform vec3 c;uniform float px;varying float f;void main(){float e=1.-exp(-pt*3.2);'
+        + 'vec3 q=vec3(c.x+cos(d.x)*d.y*e*1.1,.04+d.z*e*.38-pt*pt*.05,c.z+sin(d.x)*d.y*e*.8);f=k*(1.-smoothstep(.15,1.5,pt))*(.4+.6*d.z);'
+        + 'vec4 mv=modelViewMatrix*vec4(q,1.);gl_PointSize=(70.+170.*e)*(.6+d.z)*px/-mv.z;gl_Position=projectionMatrix*mv;}',
+      fragmentShader: 'uniform vec3 col;varying float f;void main(){float r=length(gl_PointCoord-.5);float a=smoothstep(.5,.0,r)*.2;gl_FragColor=vec4(col,a*f);}' });
+    const p = new THREE.Points(g, m); p.frustumCulled = false; scene.add(p);
+  }
   // each world's air: embers and ash for the phoenix; rain, fireflies, sparks or petals for the others
   const MOVES = {
     rise: 'q.y=mod(q.y+t*aux.x,7.);q.x+=sin(t*.7+aux.y+q.y)*.35;q.z+=cos(t*.5+aux.y)*.2;',
@@ -260,7 +273,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const KEYS = Object.keys(T) as K[];
   let paused = false, snapWant: ((b: Blob | null) => void) | null = null;
   let phase: Phase = 'dark', time = 0, emberClock = 0, ashClock = 0, last = performance.now(), raf = 0, frameX = 0;
-  let bass = 0, mid = 0, high = 0, lvl = 0, lift = 0, breathe = 0;
+  let bass = 0, mid = 0, high = 0, lvl = 0, lift = 0, breathe = 0, gust = 0, puffT = 9;
   /* the music's mood, eased so it changes gracefully (a song shifting, or the next song starting) */
   const MOODS: Mood[] = ['aggressive', 'calm', 'warm', 'dark', 'euphoric'];
   const mood: Record<Mood, number> = { aggressive: 0, calm: 0.2, warm: 0, dark: 0, euphoric: 0 };
@@ -325,6 +338,12 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     }
     lift = Math.max(0, lift - dt * 2.4);
     const B = bass * r, M = mid * r, H = high * r;
+    // the gust (D1): a wind that follows the bass and jumps on the kick; hair, cloth, the air and the bamboo all feel it
+    if (reduce) gust = 0; else { gust += (clamp(B * 0.85 + lift * 0.25, 0, 1) - gust) * Math.min(1, dt * 2.2); if (a.kick) gust = Math.min(1, gust + a.kick * 0.22 * r); }
+    wdU.value = gust * 0.7;
+    // only on the first beat of a bar or a drop, so it marks the big moments instead of becoming a tic
+    puffT += dt; if (!reduce && (a.downbeat || a.drop) && puffT > 1.2 && a.bass * r > 0.45 && renderPrefs.preset !== 'battery') { puffT = 0; puffU.k.value = Math.min(1, Math.max(a.kick ?? 0, a.drop ?? 0) * a.bass * r * 1.3 + 0.2); puffU.c.value.copy(heroC); }
+    puffU.pt.value = puffT;
     for (const m of MOODS) mood[m] += ((a.mood === m ? 1 : a.mood ? 0 : m === 'calm' ? 0.2 : 0) - mood[m]) * Math.min(1, dt * 0.35);
     const mA = mood.aggressive * r, mC = mood.calm * r, mW = mood.warm * r, mD = mood.dark * r, mE = mood.euphoric * r;
     // snares are sharp accents on the rim light, hats a fine shimmer, a drop lifts the whole scene (eased, never a flash)
@@ -352,7 +371,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     tmpC.copy(cDead.fog).lerp(cLive.fog, Math.max(V.grade * 0.7, V.flare * 0.8)).multiplyScalar(todLight); (scene.fog as THREE.FogExp2).color.copy(tmpC);
     (scene.fog as THREE.FogExp2).density = (pal?.fogDensity ?? 0.034) * (1 + 0.35 * mD + 0.2 * mC - 0.15 * mE);
     hemi.intensity = ((pal?.hemi ?? 0.14) + V.grade * 0.12) * todLight;
-    envW?.update(time, { B, M, H, beat: a.beat * r, day: V.key });
+    envW?.update(time, { B, M, H, beat: a.beat * r, day: V.key, kick: reduce ? 0 : (a.kick ?? 0) * r, snare: reduce ? 0 : (a.snare ?? 0) * r, down: reduce ? 0 : (a.downbeat ?? 0) * r, gust });
     // embers ride the kick upward; ash shimmers with the high end
     emberClock += dt * (1 - 0.6 * focusK) * (0.35 + V.key * 0.5 + V.flare * 1.2 + lift * 1.1 * r + burst * 2.4) * (1 + 0.8 * mA + 0.5 * mE + 0.6 * dropLift - 0.45 * mC - 0.4 * mD + 0.2 * mW); ashClock += dt * (1 + lift * 0.3 * r);
     embers.uniforms.t.value = emberClock; embers.uniforms.b.value = 0.12 + V.key * 0.5 + V.flare * 1.1 + B * 0.55 + burst * 0.9; embers.uniforms.tw.value = H * 0.8 + hatP * 0.6;
@@ -384,7 +403,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
         lookX += (clamp(az * 0.6, -0.28, 0.28) * gz - lookX) * Math.min(1, dt * 3); lookY += (clamp(el * 0.5, -0.14, 0.14) * gz - lookY) * Math.min(1, dt * 3); }
       const lk = gz > 0 ? 1 : 1 - V.flare;
       hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * lk, lookY: lookY * lk,
-        most: V.most, slow: V.slow, reacts: reacts.map((r) => ({ v: r.v, t: r.t, k: r.k * (r.fade ? r.fade : 1) })), wind: 0.35 + V.atmo * 0.3, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
+        most: V.most, slow: V.slow, reacts: reacts.map((r) => ({ v: r.v, t: r.t, k: r.k * (r.fade ? r.fade : 1) })), wind: 0.35 + V.atmo * 0.3 + gust * 0.55, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
       hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, 0, cw);
     }
