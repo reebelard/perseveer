@@ -84,6 +84,14 @@
   </section>
 
   <section>
+    <h3>Starting a new run</h3>
+    <div class="field">
+      <label for="d1n">Name of the button <small>press and hold it on the home screen or in Days; your history stays</small></label>
+      <input id="d1n" value={app.dayOneName} maxlength="24" onchange={(e) => app.setDayOneName((e.target as HTMLInputElement).value)} />
+    </div>
+  </section>
+
+  <section>
     <h3>Comfort</h3>
     <div class="field">
       <span class="fl">Motion</span>

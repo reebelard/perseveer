@@ -2,7 +2,7 @@ import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry,
 import type { Food } from './food/search';
 import { dayKey, addDays } from './time';
 
-export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
+export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
 export interface Identity { k: string; name: string; colour: string; world: string | null; line: string }
 export const IDENTITIES: Identity[] = [
   { k: 'hero', name: 'The hero', colour: '#d9a441', world: 'storm ruins', line: 'Stands up when it counts.' },
@@ -115,6 +115,7 @@ class App {
     await this.loadRecent();
     this.savedMeals = await getSetting<SavedMeal[]>('savedMeals', []);
     this.focus = await getSetting<{ start: number; minutes: number } | null>('focus', null);
+    this.dayOneName = await getSetting('dayOneName', 'Day One');
     this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
   }
@@ -298,6 +299,18 @@ class App {
     this.pendingMiss = await this.findUndecidedMiss();
     this.streak = await this.computeStreak();
   }
+  /* ---------- Day One: start a new run (never deletes a log; the best streak stays on record) ---------- */
+  dayOneName = $state('Day One');
+  async dayOne() {
+    const prev = this.streak, d = (await db.days.get(this.today)) ?? { date: this.today };
+    await db.days.put({ ...d, dayOne: Date.now() }); this.streak = await this.computeStreak();
+    return prev;
+  }
+  async undoDayOne() {
+    const d = await db.days.get(this.today); if (d) { delete d.dayOne; await db.days.put(d); }
+    this.streak = await this.computeStreak();
+  }
+  async setDayOneName(n: string) { this.dayOneName = n.trim() || 'Day One'; await setSetting('dayOneName', this.dayOneName); }
   private async computeStreak() {
     const h = await this.history();
     this.best = h.best;
@@ -330,9 +343,11 @@ class App {
       const status: DayRecord['status'] = won ? 'won' : isToday ? 'today' : !planned ? 'empty' : musts.some((t) => t.done) ? 'partial' : 'missed';
       // the run ends only where the user chose to start fresh; kept misses are bridged
       const reset = !won && !isToday && d?.missDecision === 'reset';
+      // Day One: a new run starts here; this day's own win (if any) is the first of it
+      if (d?.dayOne) run = 0;
       if (won) run++; else if (reset) run = 0;
       best = Math.max(best, run);
-      out.push({ date: k, status, reset, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
+      out.push({ date: k, status, reset, dayOne: !!d?.dayOne, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
         extrasDone: ts.filter((t) => t.kind === 'extra' && t.done).length, extras: ts.filter((t) => t.kind === 'extra').length, kcal, p });
     }
     return { days: out, current: run, best };
@@ -374,3 +389,4 @@ class App {
 }
 
 export const app = new App();
+if (typeof location !== "undefined" && location.search.includes("debug")) (window as unknown as Record<string, unknown>).__app = app;

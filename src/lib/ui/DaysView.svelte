@@ -11,7 +11,8 @@
   import { attack, release, dur } from '../motion';
   import { MILESTONES } from '../world/cinema';
 
-  let { onfood, onreplay, onreview, open }: { onfood: (date: string) => void; onreplay?: (date: string) => void; onreview?: () => void; open?: string } = $props();
+  import DayOne from './DayOne.svelte';
+  let { onfood, onreplay, onreview, ondayone, open }: { onfood: (date: string) => void; onreplay?: (date: string) => void; onreview?: () => void; ondayone?: () => void; open?: string } = $props();
   let data = $state<{ days: DayRecord[]; current: number; best: number } | null>(null);
   let picked = $state<string | null>(null);
   let detail = $state<{ tasks: Task[]; entries: Entry[]; cine: { c: string; v: number; m: boolean } | null; song: string | null } | null>(null);
@@ -56,6 +57,7 @@
     const out: { start: string; end: string; len: number; reset: boolean; ms: number[] }[] = [];
     let cur: (typeof out)[number] | null = null;
     for (const d of data?.days ?? []) {
+      if (d.dayOne && cur) { cur.reset = true; out.push(cur); cur = null; }
       if (d.status === 'won') { cur ??= { start: d.date, end: d.date, len: 0, reset: false, ms: [] }; cur.len++; cur.end = d.date; if (MILESTONES.includes(cur.len)) cur.ms.push(cur.len); }
       else if (d.reset && cur) { cur.reset = true; out.push(cur); cur = null; }
     }
@@ -136,7 +138,7 @@
               {#each cells(curMonth) as c, i (c?.date ?? 'pad' + i)}
                 {#if c?.d}
                   {@const d = c.d}
-                  <button class="cell {d.status}" class:reset={d.reset} class:kept={d.kept} class:sel={picked === d.date} style:--f={fill(d)}
+                  <button class="cell {d.status}" class:reset={d.reset || d.dayOne} class:kept={d.kept} class:sel={picked === d.date} style:--f={fill(d)}
                     style:animation-delay={dur(Math.min(500, i * 12)) + 'ms'}
                     aria-label={`${pretty(d.date)}: ${words[d.status]}${d.musts ? `, ${d.mustsDone} of ${d.musts} musts` : ''}${d.reset ? ', started fresh' : ''}`}
                     onclick={() => pick(d.date)}><span>{+d.date.slice(8)}</span></button>
@@ -194,7 +196,7 @@
     <!-- streaks over time -->
     {#if runs.length}
       <section class="block">
-        <h4>Streaks</h4>
+        <h4>Streaks{#if ondayone}<span class="d1"><DayOne compact onstart={ondayone} /></span>{/if}</h4>
         <div class="runs" aria-label="Streaks since you started">
           {#each runs as r, i (r.start)}
             <div class="run" class:now={i === runs.length - 1 && !r.reset} title={`${short(r.start)} – ${short(r.end)}: ${r.len} won${r.reset ? ', then started fresh' : ''}`}>
@@ -337,6 +339,7 @@
 
   .block { display: flex; flex-direction: column; gap: 8px; }
   .rev { float: right; border: 0; background: none; color: var(--text-secondary); font: 400 12px var(--body); text-transform: none; letter-spacing: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .d1 { float: right; text-transform: none; }
   .block h4 { margin: 0; font: 600 14px var(--display); letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
   .runs { display: flex; flex-direction: column; gap: 5px; }
   .run { position: relative; display: flex; align-items: center; gap: 8px; }

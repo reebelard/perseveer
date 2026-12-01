@@ -14,7 +14,7 @@ import { loadCharacter, type Character, type CharacterId } from './characters';
 import { createPipeline, renderPrefs, PRESETS } from './render';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { layout, viewAt, speedAt, type Script, type Timeline, type View } from './cinema';
-import { attack } from '../motion';
+import { attack, release } from '../motion';
 import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
 import type { Mood } from '../db';
@@ -267,6 +267,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   let burst = 0, ring2 = -1, cineLit = 0, cineRoll = 0;
   /* deep work: the world calms and dims, the music moves it less */
   let focusT = 0, focusK = 0;
+  /* Day One: the world drops to dark, then one light comes back on and the rest follows */
+  let dropT = -1, dropK = 0;
   let handT = 0, handNext = 1.4, handInit = false, handRoll = 0;
   const handOff = new THREE.Vector3(), handGoal = new THREE.Vector3(), handPos = new THREE.Vector3(), handLook = new THREE.Vector3();
   const cv: View = [0, 0, 0, 0, 0], cPos = new THREE.Vector3(), cLook = new THREE.Vector3(), heroC = new THREE.Vector3();
@@ -300,6 +302,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     burst = Math.max(0, burst - dt / 1.8);
     // music, scaled by how much of the day is done
     focusK += (focusT - focusK) * Math.min(1, dt * 0.5);
+    if (dropT >= 0) { dropT += rdt; dropK = dropT < 0.35 ? attack(dropT / 0.35) * 0.88 : Math.max(0, 0.88 * (1 - release(Math.min(1, (dropT - 0.35) / 2.2))));
+      if (dropT > 0.55 && ringT < 0 && !reduce) ringT = 0; if (dropT > 2.6) { dropT = -1; dropK = 0; } }
     const a = phase === 'day' ? music() : SILENT, r = V.react * (1 - 0.7 * focusK);
     bass = env(bass, a.bass, dt, reduce ? 0.4 : 0.07, reduce ? 0.9 : 0.32);
     mid = env(mid, a.mid, dt, 0.15, 0.6); high = env(high, a.high, dt, 0.05, 0.25); lvl = env(lvl, a.level, dt, 0.5, 1.6);
@@ -325,8 +329,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     // from high or far, a glossy floor mirrors the key into a hot spot: the key eases down as the camera pulls away
     const camD = Math.hypot(cam.position.x - heroC.x, cam.position.z - heroC.z);
     const high2 = cw ? 1 - Math.max(0.4 * clamp((cam.position.y - 2.4) / 3, 0, 1), 0.5 * clamp((camD - 6.5) / 5, 0, 1)) * cw : 1;
-    key.intensity = (1 - 0.4 * focusK) * high2 * hush * 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
-    fill.intensity = 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = 6 * Math.pow(Math.max(V.rim, cw), 2) * (1 + V.flare * 0.6 + cw * (1 - cineLit) * 0.5) * (1 + 0.16 * B + 0.22 * snareP + 0.1 * mA);
+    key.intensity = (1 - dropK) * (1 - 0.4 * focusK) * high2 * hush * 5.2 * Math.pow(V.key, 1.2) * (1 + V.flare * 0.4) * (1 + 0.12 * B) * (1 + 0.14 * mA + 0.1 * mE - 0.1 * mC - 0.12 * mD + 0.12 * dropLift);
+    fill.intensity = (1 - dropK) * 0.55 * V.fill * (1 + 0.1 * M); rim.intensity = (1 - dropK * 0.7) * 6 * Math.pow(Math.max(V.rim, cw), 2) * (1 + V.flare * 0.6 + cw * (1 - cineLit) * 0.5) * (1 + 0.16 * B + 0.22 * snareP + 0.1 * mA);
     if (time - todAt > 60) { todAt = time; tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60); }
     todTint.lerp(tod.tint, Math.min(1, dt * 0.2)); todLight += (tod.light - todLight) * Math.min(1, dt * 0.2);
     const tw = 0.28; // how much the real hour colours each world
@@ -444,6 +448,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     },
     /** Deep work: calm and dim the world (eased over a few seconds), or bring it back. */
     focus(on: boolean) { focusT = on ? 1 : 0; },
+    /** Day One: dark, then one light, then the world comes back. */
+    dayOne() { if (phase === 'day') dropT = 0; },
     /** The day is sealed: a slow ring outward from the character, the embers settle. */
     seal() { if (phase === 'day' && !reduce) { ringT = 0; ring2 = 0; burst = 0.35; } },
     /** A tap: the camera glides home in 0.6 s and the day is back. */

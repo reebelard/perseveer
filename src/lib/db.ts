@@ -10,6 +10,7 @@ export interface Day {
   revealedAt?: number;    // morning reveal has been shown
   wonAt?: number;         // all musts done
   missDecision?: 'kept' | 'reset'; // user's call on a missed day (streak reset is theirs to make)
+  dayOne?: number;        // the user pressed Day One: a new run starts here (logs untouched)
 }
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
 export type Mood = 'aggressive' | 'calm' | 'warm' | 'dark' | 'euphoric';

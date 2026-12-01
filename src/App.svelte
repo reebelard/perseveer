@@ -12,6 +12,7 @@
   import { saveAs } from './lib/platform';
   import { addDays as plusDays } from './lib/time';
   import FocusCard from './lib/ui/FocusCard.svelte';
+  import DayOne from './lib/ui/DayOne.svelte';
   import { matchTask, type Intent } from './lib/commands';
   import { MEAL_NAMES, mealNow } from './lib/state.svelte';
   import type { CharacterId } from './lib/world/characters';
@@ -231,6 +232,14 @@
       song: library.playing ? cur?.name : null, mood: library.playing ? (cur?.mood ?? cur?.auto ?? null) : null, character: ident.name });
     await saveAs(`aura-day-${app.dayNumber}.png`, blob); sealNudge = false;
   }
+  /* ---------- Day One: a new run, with a short moment and a 10 s undo ---------- */
+  let back = $state<{ best: number; prev: number } | null>(null), backT = 0;
+  async function startDayOne() {
+    sheet = null; const prev = await app.dayOne();
+    world?.dayOne(); sounds.play('reset'); pushDay();
+    back = { best: app.best, prev }; clearTimeout(backT); backT = setTimeout(() => (back = null), 10000);
+  }
+  async function undoDayOne() { clearTimeout(backT); back = null; await app.undoDayOne(); pushDay(); sounds.play('taskUndo'); }
   function skipCine() { if (!cine) return; clearTimeout(cineTimer); world?.skipCinematic(); }
   /**
    * Completions land on the music: the reaction and its sound wait for the next half beat when it's close
@@ -379,7 +388,7 @@
 <div bind:this={host} class="world" class:on={worldReady && !showSelect} aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 
-<div class="root" class:cinema={!!cine} class:focusing={!!app.focus} style:--id={app.colour}>
+<div class="root" class:cinema={!!cine} class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if restoreOffer}
@@ -419,6 +428,7 @@
       <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.mustsTotalAll ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
       <h1 class="title">{statement}</h1>
       <p class="ident"><i style:background={ident.colour}></i>{ident.name}<button class="change" onclick={() => (reselect = true)}>Change</button></p>
+      <DayOne onstart={startDayOne} />
     </header>
 
     <section class="day" aria-label="Today" in:fly={{ x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
@@ -449,7 +459,7 @@
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else}
-            <DaysView onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
+            <DaysView ondayone={startDayOne} onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
           {/if}
         </div>
       {/key}
@@ -461,7 +471,7 @@
       {/if}
       <div class="tools">
         <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sheet = 'seal')}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
-        <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add your songs'}</span></button>
+        <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add songs'}</span></button>
         <button onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}>Focus</button>
         <button onclick={() => (wallOpen = true)}>Wall</button>
         <button class="icon" aria-label="Settings" title="Settings" onclick={() => (sheet = 'settings')}><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M10.3 3h3.4l.5 2.4 1.8.8 2.1-1.3 2.4 2.4-1.3 2.1.8 1.8 2.4.5v3.4l-2.4.5-.8 1.8 1.3 2.1-2.4 2.4-2.1-1.3-1.8.8-.5 2.4h-3.4l-.5-2.4-1.8-.8-2.1 1.3-2.4-2.4 1.3-2.1-.8-1.8L3 13.7v-3.4l2.4-.5.8-1.8-1.3-2.1 2.4-2.4 2.1 1.3 1.8-.8.5-2.4Z"/></svg></button>
@@ -485,6 +495,13 @@
   <button class="skip" onclick={skipCine} aria-label="Skip the cinematic"><span>Tap to skip</span></button>
 {/if}
 <svelte:window onkeydown={(e) => { if (cine && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); skipCine(); return; } shortcut(e); }} />
+{#if back}
+  <div class="back" role="status" in:fade={{ duration: dur(500), delay: dur(450) }} out:fade={{ duration: dur(400) }}>
+    <p class="bw">Back.</p>
+    <p class="bs">Day 1 of the next run. Best: {back.best}.</p>
+    <button onclick={undoDayOne}>Undo</button>
+  </div>
+{/if}
 {#if reviewOpen}<WeeklyReview week={reviewWeek} onclose={() => (reviewOpen = false)} />{/if}
 {#if cmdOpen}<CommandBar {run} {describe} onclose={() => (cmdOpen = false)} />{/if}
 {#if (app.focus || focusPick) && intro === 'done' && !cine}<FocusCard onstart={startFocus} onend={endFocus} oncancel={() => (focusPick = false)} />{/if}
@@ -506,6 +523,7 @@
   .root > :global(.head), .root > :global(.day) { transition: opacity 520ms var(--ease-release); }
   .root.cinema > :global(.head), .root.cinema > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 380ms; }
   .root.focusing > :global(.head), .root.focusing > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 1600ms; }
+  .root.backing > :global(.head) { opacity: 0; pointer-events: none; transition-duration: 300ms; }
   .bars { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
   .bars i { position: absolute; left: 0; right: 0; height: 9vh; background: #000; animation: bar 700ms var(--ease-attack) both; }
   .bars i:first-child { top: 0; transform-origin: top; } .bars i:last-child { bottom: 0; transform-origin: bottom; }
@@ -513,6 +531,10 @@
   .skip { position: fixed; inset: 0; z-index: 6; border: 0; background: none; cursor: pointer; display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 max(4vw, 20px) calc(9vh + 14px); }
   .skip span { font-size: 12px; letter-spacing: .04em; color: var(--text-muted); opacity: .7; }
   .skip:focus-visible span { outline: 1px solid var(--line); outline-offset: 4px; }
+  .back { position: fixed; left: max(4vw, 24px); bottom: max(10vh, 40px); z-index: 9; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+  .bw { margin: 0; font: 600 clamp(64px, 8vw, 110px)/0.9 var(--display); color: var(--text-bright); text-shadow: 0 0 40px rgba(0,0,0,.6); }
+  .bs { margin: 0; font-size: 15px; color: var(--text-secondary); }
+  .back button { align-self: flex-start; margin-top: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text-secondary); cursor: pointer; }
   .nudge { position: fixed; left: max(4vw, 24px); bottom: calc(max(5vh, 24px) + 132px); max-width: 360px; padding: var(--space-4); border-radius: var(--radius-md); background: rgba(26,23,20,.92); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); backdrop-filter: blur(6px); }
   .nudge p { margin: 0; color: var(--text); }
   .nudge .row { display: flex; gap: var(--space-2); }
