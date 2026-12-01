@@ -46,6 +46,7 @@ class App {
   quality = $state<'auto' | 'ultra' | 'high' | 'balanced' | 'battery'>('auto');
   perfOverlay = $state(false);
   shake = $state(0.35);
+  handheld = $state(0.5);
   /** comfort: motion (follow the system, or force reduce / full), text size, higher contrast */
   motion = $state<'system' | 'reduce' | 'full'>('system');
   textSize = $state(1);
@@ -96,6 +97,7 @@ class App {
     this.quality = await getSetting('quality', 'auto');
     this.perfOverlay = await getSetting('perfOverlay', false);
     this.shake = await getSetting('shake', 0.35);
+    this.handheld = await getSetting('handheld', 0.5);
     this.motion = await getSetting('motion', 'system'); this.textSize = await getSetting('textSize', 1); this.contrast = await getSetting('contrast', false);
     this.reminders = { ...this.reminders, ...(await getSetting('reminders', {})) };
     await this.refresh();
@@ -383,6 +385,7 @@ class App {
   async setComfort(k: 'motion' | 'textSize' | 'contrast', v: unknown) { (this as unknown as Record<string, unknown>)[k] = v; await setSetting(k, v); }
   async setReminders(r: Partial<typeof this.reminders>) { this.reminders = { ...this.reminders, ...r }; await setSetting('reminders', $state.snapshot(this.reminders)); }
   async setShake(v: number) { this.shake = v; await setSetting('shake', v); }
+  async setHandheld(v: number) { this.handheld = v; await setSetting('handheld', v); }
   async setPerfOverlay(v: boolean) { this.perfOverlay = v; await setSetting('perfOverlay', v); }
   async setSpeed(s: number) { this.speed = s; await setSetting('speed', s); }
   async setMuted(m: boolean) { this.muted = m; await setSetting('muted', m); }

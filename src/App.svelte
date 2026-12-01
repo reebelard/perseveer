@@ -255,7 +255,8 @@
   }
   function toggle(t: (typeof app.tasks)[number]) {
     const won = app.toggle(t);
-    if (t.done) onBeat(() => { world?.react(); if (!won) sounds.play('taskDone'); }); else sounds.play('taskUndo');
+    const all = app.tasks.length, done = app.tasks.filter((x) => x.done).length;
+    if (t.done) onBeat(() => { world?.react(all ? done / all : 0.5); if (!won) sounds.play('taskDone'); }); else sounds.play('taskUndo');
     after(won);
   }
   async function onSong(f: File) {
@@ -300,7 +301,7 @@
   let lastSong: number | null | undefined;
   $effect(() => { const c = library.current; if (lastSong !== undefined && c != null && c !== lastSong) sounds.play('songChange'); lastSong = c; });
   $effect(() => { if (intro === 'on') setTimeout(() => sounds.play('welcome'), 380); });
-  $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); renderPrefs.shake = app.shake; });
+  $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); renderPrefs.shake = app.shake; renderPrefs.hand = app.handheld; });
   /* comfort settings live on the document so every screen follows them */
   $effect(() => {
     const d = document.documentElement;

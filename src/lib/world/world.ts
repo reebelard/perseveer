@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { loadCharacter, type Character, type CharacterId } from './characters';
+import { REACTIONS, ReactionPicker } from './reactions';
+import { Handheld } from './handheld';
 import { createPipeline, renderPrefs, PRESETS } from './render';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { layout, viewAt, speedAt, type Script, type Timeline, type View } from './cinema';
@@ -239,7 +241,17 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   /* ---------- state ---------- */
   const T = { key: 0, fill: 0, rim: 0, atmo: 0, grade: 0, wings: 0, head: 0, flare: 0, push: 0, dolly: 0, react: 0, most: 0, slow: 0 } as Record<K, number>;
   /* awareness: a glance toward the cursor (laptop) or a touch / tilt (phone); it drifts back when you stop */
-  let lookX = 0, lookY = 0, gazeX = 0, gazeY = 0, lastMove = -10, reactAge = -1;
+  let lookX = 0, lookY = 0, gazeX = 0, gazeY = 0, lastMove = -10;
+  /* reactions playing now (newest last); a new one fades the others out over a quarter second */
+  const reacts: { v: number; t: number; k: number; dur: number; fade: number }[] = [];
+  const picker = new ReactionPicker(REACTIONS[opts.character]);
+  function startReaction(progress: number) {
+    for (const r of reacts) r.fade = r.fade || 1;
+    const { v, k } = picker.next(progress);
+    ((window as unknown as { __world?: { picks: string[] } }).__world?.picks)?.push(`${REACTIONS[opts.character][v].name} @${k.toFixed(2)}`);
+    reacts.push({ v, t: 0, k, dur: REACTIONS[opts.character][v].dur, fade: 0 });
+  }
+  const idleHand = new Handheld(1), idleOff = new THREE.Vector3();
   const _hp = new THREE.Vector3();
   const onMove = (e: PointerEvent) => { gazeX = e.clientX / innerWidth; gazeY = e.clientY / innerHeight; lastMove = time; };
   const onTilt = (e: DeviceOrientationEvent) => { if (e.gamma == null) return; gazeX = 0.5 + Math.max(-1, Math.min(1, e.gamma / 35)) * 0.3; gazeY = 0.45; lastMove = time; };
@@ -289,7 +301,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       const pre = c.t < tl.climax, k = Math.min(1, c.t / tl.climax);
       cineLit = attack(clamp((c.t - tl.climax + 0.12) / 0.55, 0, 1));
       if (!c.climaxed && c.t >= tl.climax - 0.04) {
-        c.climaxed = true; if (!reduce) { ringT = 0; burst = 1; if (tl.script.big) ring2 = 0; } reactAge = 0;
+        c.climaxed = true; if (!reduce) { ringT = 0; burst = 1; if (tl.script.big) ring2 = 0; startReaction(1); }
       }
       cw = c.w;
       // lead-in: gathered and low, lit from behind; at the climax: open, head up, fully lit
@@ -365,26 +377,27 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       if (active) { _hp.set(0, 2.3, 0).project(cam); const hx = (_hp.x + 1) / 2, hy = (1 - _hp.y) / 2;
         lookX += (clamp((gazeX - hx) * 0.55, -0.28, 0.28) - lookX) * Math.min(1, dt * 2.2); lookY += (clamp((hy - gazeY) * 0.35, -0.12, 0.14) - lookY) * Math.min(1, dt * 2.2);
       } else { lookX += (0 - lookX) * Math.min(1, dt * 0.8); lookY += (0 - lookY) * Math.min(1, dt * 0.8); }
-      if (reactAge >= 0) { reactAge += dt / 1.1; if (reactAge >= 1) reactAge = -1; }
+      for (let i = reacts.length - 1; i >= 0; i--) { const r = reacts[i]; r.t += dt / r.dur; if (r.fade) r.fade = Math.max(0, r.fade - dt / 0.25); if (r.t >= 1 || (r.fade === 0 && i < reacts.length - 1 && r.t > 0)) reacts.splice(i, 1); }
       // a celebration can end with the character looking into the lens
       const gz = cine && cine.tl.script.gaze != null ? clamp((cine.t - cine.tl.climax - cine.tl.script.gaze) / 0.9, 0, 1) * cw : 0;
       if (gz > 0) { _hp.copy(cam.position).sub(heroC); const az = Math.atan2(_hp.x, _hp.z), el = Math.atan2(_hp.y - 2.2, Math.hypot(_hp.x, _hp.z));
         lookX += (clamp(az * 0.6, -0.28, 0.28) * gz - lookX) * Math.min(1, dt * 3); lookY += (clamp(el * 0.5, -0.14, 0.14) * gz - lookY) * Math.min(1, dt * 3); }
       const lk = gz > 0 ? 1 : 1 - V.flare;
       hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * lk, lookY: lookY * lk,
-        most: V.most, slow: V.slow, react: reactAge < 0 ? 0 : reactAge, wind: 0.35 + V.atmo * 0.3, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
+        most: V.most, slow: V.slow, reacts: reacts.map((r) => ({ v: r.v, t: r.t, k: r.k * (r.fade ? r.fade : 1) })), wind: 0.35 + V.atmo * 0.3, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
       hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, 0, cw);
     }
     const dly = 1 - V.dolly;
     camA.set(3.0, 2.0, 8.8); camB.set(1.1, 2.05, 5.6); camA.lerp(camB, clamp(V.push + breathe * 0.025, 0, 1));
     camA.z += dly * 9; camA.y += dly * 1.6;
-    if (!reduce) { camA.x += Math.sin(time * 0.23) * 0.08; camA.y += Math.sin(time * 0.31) * 0.05; }
+    // held by a person, even when nothing is happening (steady with reduced motion or the slider at 0)
+    camA.add(idleHand.step(dt, time, reduce ? 0 : 0.12 * renderPrefs.hand, idleOff, 0.55));
     camA.x += frameX; lookA.set(frameX, 1.55 + V.push * 0.45, 0);
     let fov = baseFov;
     if (cine && cw > 0) {
       viewAt(cine.tl, cine.t, cv);
-      const az = cv[0] * Math.PI / 180, d = cv[2] * (portrait ? 1.18 : 1), hand = reduce ? 0 : cine.tl.script.hand ?? 0;
+      const az = cv[0] * Math.PI / 180, d = cv[2] * (portrait ? 1.18 : 1), hand = reduce ? 0 : (cine.tl.script.hand ?? 0) * renderPrefs.hand * 2;
       cPos.set(heroC.x + Math.sin(az) * d, cv[1], heroC.z + Math.cos(az) * d);
       cLook.set(heroC.x, cv[3], heroC.z);
       if (hand) {
@@ -404,13 +417,15 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     }
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
-    cam.position.copy(camA); cam.lookAt(lookA); if (cw && (cineRoll || handRoll)) cam.rotateZ((cineRoll + handRoll) * cw * Math.PI / 180);
+    cam.position.copy(camA); cam.lookAt(lookA);
+    const rollDeg = (cineRoll + handRoll) * cw + idleHand.roll * (1 - cw);
+    if (rollDeg) cam.rotateZ(rollDeg * Math.PI / 180);
     pipe.render(now, lookA);
     if (snapWant) { const f = snapWant; snapWant = null; canvas.toBlob((b) => f(b), 'image/jpeg', 0.92); } // read in the same task as the render
     if (!opts.manual) raf = requestAnimationFrame(frame);
   }
   if (!opts.manual) raf = requestAnimationFrame(frame);
-  if (perfMode || location.search.includes('debug')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam, heroC };
+  if (perfMode || location.search.includes('debug')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam, heroC, reacts, picks: [] as string[] };
 
   return {
     onReady(cb: () => void) { onReady = cb; if (ready) cb(); },
@@ -436,7 +451,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     },
     setMarks(list: Mark[]) { marks = list; placeMarks(); },
     /** A task was just completed: the character reacts in its own way. */
-    react() { if (phase === 'day' && !reduce) reactAge = 0; },
+    /** A task was just completed; `progress` is how much of the day is done now (0..1): reactions build with it. */
+    react(progress = 0.5) { if (phase === 'day' && !reduce) startReaction(progress); },
     /**
      * Play the all-done cinematic. `landing`: seconds until the downbeat the climax should hit, and the beat
      * length, from the song (null without music). Calls onEnd once the camera is back.

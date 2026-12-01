@@ -39,7 +39,7 @@ export function autoPreset(): Preset {
   return devicePixelRatio >= 1.5 && screen.width * devicePixelRatio >= 2500 ? 'ultra' : 'high';
 }
 /** Settings shared by every scene; the app sets them from the user's settings. */
-export const renderPrefs = { motionBlur: !isPhone(), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, preset: autoPreset() as Preset, shake: 0.35 };
+export const renderPrefs = { motionBlur: !isPhone(), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, preset: autoPreset() as Preset, shake: 0.35, hand: 0.5 };
 
 class MSAARenderPass extends Pass {
   rt: THREE.WebGLRenderTarget; quad = new FullScreenQuad(new THREE.ShaderMaterial(CopyShader));

@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { REACTIONS, shape } from './reactions';
 
 export const L = (h: number | string) => new THREE.Color(h as number).convertSRGBToLinear();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -13,11 +14,13 @@ export type CharacterId = (typeof CHARACTER_IDS)[number];
 /**
  * dark: start of the day (slumped, in the dark) · rise: the 3 s hold · open: won (the signature pose)
  * most: most tasks done (a confident stance) · slow: a late, low day (grounded and dignified, never defeated)
- * react: a task just completed (0..1, decays) · look / lookY: where the character glances (cursor, tilt)
+ * react / reacts: a task just completed (see reactions.ts) · look / lookY: where the character glances (cursor, tilt)
  * wind and music move hair and cloth (see sway below)
  */
 export interface Pose { time: number; dark: number; rise: number; open: number; headUp: number; wings: number; look?: number; lookY?: number; reduce?: boolean;
-  most?: number; slow?: number; react?: number; wind?: number; bass?: number; detail?: number }
+  most?: number; slow?: number; react?: number; wind?: number; bass?: number; detail?: number;
+  /** reactions playing now: which one (index into REACTIONS), how far through (0..1), how strong (0..1) */
+  reacts?: { v: number; t: number; k: number }[] }
 
 export interface Character {
   id: CharacterId;
@@ -88,13 +91,13 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
    *   phoenix: arms open and the wings rise (unchanged)
    */
   /* personality in motion: how each one breathes, how much it shifts its weight, how it reacts to a win */
-  const PERSONA: Record<CharacterId, { breath: number; depth: number; shift: number; chest: number; react: 'chin' | 'nod' | 'roll' | 'pump' | 'bow' | 'flare' }> = {
-    hero: { breath: 1.35, depth: 1.2, shift: 1, chest: 0.04, react: 'chin' },
-    warrior: { breath: 0.95, depth: 0.8, shift: 0.3, chest: 0.02, react: 'nod' },
-    machine: { breath: 1.75, depth: 0.7, shift: 0.5, chest: 0.03, react: 'roll' },
-    underdog: { breath: 2.05, depth: 1, shift: 1.8, chest: 0, react: 'pump' },
-    monk: { breath: 0.75, depth: 1.4, shift: 0.15, chest: 0.01, react: 'bow' },
-    phoenix: { breath: 1.55, depth: 1, shift: 0.6, chest: 0.03, react: 'flare' }
+  const PERSONA: Record<CharacterId, { breath: number; depth: number; shift: number; chest: number }> = {
+    hero: { breath: 1.35, depth: 1.2, shift: 1, chest: 0.04 },
+    warrior: { breath: 0.95, depth: 0.8, shift: 0.3, chest: 0.02 },
+    machine: { breath: 1.75, depth: 0.7, shift: 0.5, chest: 0.03 },
+    underdog: { breath: 2.05, depth: 1, shift: 1.8, chest: 0 },
+    monk: { breath: 0.75, depth: 1.4, shift: 0.15, chest: 0.01 },
+    phoenix: { breath: 1.55, depth: 1, shift: 0.6, chest: 0.03 }
   };
   const PS = PERSONA[id];
 
@@ -140,7 +143,8 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     const dt = Math.min(0.05, Math.max(0, p.time - lastT)); lastT = p.time;
     if (p.reduce || (p.detail ?? 1) < 0.5) { swayU.uSway.value.set(0, 0, 0); return; }
     const wind = (p.wind ?? 0.3) * (0.6 + 0.4 * Math.sin(p.time * 0.37) * Math.sin(p.time * 0.91 + 1));
-    const kick = (p.open - lastOpen) * 18 + ((p.react ?? 0) - lastReact) * 6; lastOpen = p.open; lastReact = p.react ?? 0;
+    const rv = (p.reacts ?? []).reduce((a, r) => Math.max(a, shape('hit', r.t) * r.k), p.react ?? 0);
+    const kick = (p.open - lastOpen) * 18 + (rv - lastReact) * 6; lastOpen = p.open; lastReact = rv;
     const tx = 0.05 * wind + 0.02 * (p.bass ?? 0), tz = -0.035 * wind - 0.012 * (p.bass ?? 0);
     const k = 38, c = 7;
     sw.vx += ((tx - sw.x) * k - sw.vx * c) * dt + kick * dt * 0.4; sw.vz += ((tz - sw.z) * k - sw.vz * c) * dt - kick * dt * 0.6;
@@ -164,11 +168,10 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     const br = p.reduce ? 0 : Math.sin(p.time * PS.breath) * PS.depth, sway = p.reduce ? 0 : Math.sin(p.time * 0.43);
     const shift = p.reduce ? 0 : Math.sin(p.time * 0.19) * Math.sin(p.time * 0.07 + 2) * PS.shift; // slow weight shifts
     const { dark, rise, open, headUp } = p;
-    const most = (p.most ?? 0) * (1 - open), slow = (p.slow ?? 0) * (1 - open) * (1 - most), rc = p.reduce ? 0 : (p.react ?? 0);
-    // the reaction: a quick rise and settle on each completed task, in this character's own way
-    const re = Math.sin(Math.min(1, rc) * Math.PI);
-    const chin = PS.react === 'chin' ? re * 0.18 : 0, nod = PS.react === 'nod' ? re * 0.22 : 0, bow = PS.react === 'bow' ? re * 0.2 : 0;
-    const roll = PS.react === 'roll' ? re : 0, pump = PS.react === 'pump' ? re : 0, flare = PS.react === 'flare' ? re : 0;
+    const most = (p.most ?? 0) * (1 - open), slow = (p.slow ?? 0) * (1 - open) * (1 - most);
+    // reactions are added on top of the pose at the end (see react below); the old single reaction is the first of the six
+    const reacts = p.reduce ? [] : p.reacts ?? ((p.react ?? 0) > 0 ? [{ v: 0, t: p.react!, k: 1 }] : []);
+    const chin = 0, nod = 0, bow = 0, roll = 0, pump = 0, flare = 0;
     turn('spine05', 0, 0, 1, 0.018 * shift); turn('spine04', 0, 0, 1, -0.012 * shift);
     turn('spine04', 1, 0, 0, 0.05 * dark - 0.04 * open - 0.03 * most + 0.02 * slow + bow * 0.5);
     turn('spine02', 1, 0, 0, 0.07 * dark - 0.012 * br - 0.07 * open - (PS.chest + 0.03) * most - chin * 0.25 - flare * 0.06);
@@ -203,8 +206,27 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
       turn('wrist' + s, 0, 0, 1, sg * (0.1 * rise + 0.3 * open * (fistK ? 0 : 1)));
       fist(Math.max(fistK * open, (SIG === 'machine' || SIG === 'hero') ? most * 0.6 : 0, roll * 0.8), s);
     }
-    const beat = (p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0) + flare * 0.06;
+    const beat = (p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0) + flare * 0.06 + react(reacts);
     wings.forEach((w) => w.update(p.wings, p.time, beat));
+  }
+  /* the reactions playing now, added on top of the pose; returns how much they beat the phoenix's wings */
+  const AX: Record<string, [number, number, number]> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+  function react(list: { v: number; t: number; k: number }[]): number {
+    let wing = 0;
+    for (const r of list) {
+      const R = REACTIONS[id][r.v]; if (!R) continue;
+      for (const mv of R.moves) {
+        const amt = mv.a * shape(mv.s, r.t) * r.k; if (!amt) continue;
+        if (mv.ax === 'wing') { wing += amt; continue; }
+        if (mv.ax === 'fist') { for (const s of mv.b === '*' ? ['L', 'R'] : [mv.b]) fist(Math.min(1, Math.abs(amt)), s); continue; }
+        const sides: [string, number][] = mv.b.includes('*') ? [[mv.b.replace('*', 'L'), 1], [mv.b.replace('*', 'R'), -1]] : [[mv.b, 1]];
+        for (const [name, sg] of sides) {
+          const ang = amt * (mv.m ? sg : 1);
+          if (mv.ax === 'tw') twist(name, ang); else { const [x, y, z] = AX[mv.ax]; turn(name, x, y, z, ang); }
+        }
+      }
+    }
+    return wing;
   }
   function glow(v: number) {
     glowMats.forEach(({ m, base }) => (m.emissiveIntensity = base * (0.6 + v)));

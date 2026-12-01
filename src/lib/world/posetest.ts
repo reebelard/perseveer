@@ -1,6 +1,7 @@
 /** Dev only (?posetest=id&dark=1&open=0...): one character, fixed camera, for checking poses. */
 import * as THREE from 'three';
 import { loadCharacter, L, type CharacterId } from './characters';
+import { REACTIONS, shape } from './reactions';
 import { createPipeline } from './render';
 export async function run() {
   const q = new URLSearchParams(location.search), id = (q.get('posetest') || 'hero') as CharacterId;
@@ -11,7 +12,14 @@ export async function run() {
   scene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 0.9)); const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(2, 4, 3); scene.add(d);
   const ch = await loadCharacter(id); scene.add(ch.root); ch.root.rotation.y = n('ry', 0);
   const pipe = createPipeline(R, scene, cam, { bloom: [0.2, 0.4, 0.9] }); pipe.resize(innerWidth, innerHeight); pipe.prepare();
-  for (let i = 0; i <= 40; i++) ch.pose({ time: 3 + i / 60, dark: n('dark'), rise: n('rise'), open: n('open'), headUp: n('head'), wings: n('wings'), reduce: false, most: n('most'), slow: n('slow'), react: n('react'), wind: n('wind', 0.3), look: n('look'), lookY: n('looky') });
+  // &rv=N shows reaction N at &rt (0..1), or at its fullest with &rt=peak
+  let reacts: { v: number; t: number; k: number }[] | undefined;
+  if (q.has('rv')) {
+    const R = REACTIONS[id][n('rv')], at = (t: number) => R.moves.reduce((a, m) => a + Math.abs(shape(m.s, t)), 0);
+    let t = n('rt', 0.3); if (q.get('rt') === 'peak') { let best = 0; for (let x = 0.02; x < 1; x += 0.01) if (at(x) > best) { best = at(x); t = x; } }
+    reacts = [{ v: n('rv'), t, k: n('rk', 1) }];
+  }
+  for (let i = 0; i <= 40; i++) ch.pose({ reacts, time: 3 + i / 60, dark: n('dark'), rise: n('rise'), open: n('open'), headUp: n('head'), wings: n('wings'), reduce: false, most: n('most'), slow: n('slow'), react: n('react'), wind: n('wind', 0.3), look: n('look'), lookY: n('looky') });
   pipe.render(performance.now(), new THREE.Vector3(0, 1, 0)); pipe.render(performance.now() + 16, new THREE.Vector3(0, 1, 0));
   (window as unknown as { __posed: boolean }).__posed = true;
 }

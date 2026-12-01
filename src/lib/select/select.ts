@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { reduced } from '../motion';
+import { Handheld } from '../world/handheld';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPipeline, renderPrefs, PRESETS } from '../world/render';
 import { buildEnv, type Env } from '../world/envs';
@@ -116,6 +117,7 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
   const arrive: ((i: number) => void)[] = [];
   function goTo(i: number) { const n = Math.max(0, Math.min(S.length - 1, i)); if (n === index || chosen >= 0) return; index = n; hold = 0; arrive.forEach((f) => f(n)); audio(); }
   const look = new THREE.Vector3();
+  const hand = new Handheld(2), handOff = new THREE.Vector3();
   function frame(now: number) {
     if (!pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
     const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
@@ -156,8 +158,9 @@ export function createSelect(canvas: HTMLCanvasElement, stations: Station[], sta
     // the air changes colour with the world the camera is passing through
     { const f = camX / SP, i0 = Math.max(0, Math.min(S.length - 1, Math.floor(f))), i1 = Math.min(S.length - 1, i0 + 1), w = Math.min(1, Math.max(0, f - i0));
       fogNow.copy(S[i0].fogCol).lerp(S[i1].fogCol, w).multiplyScalar(ie); (scene.fog as THREE.FogExp2).color.copy(fogNow); (scene.background as THREE.Color).copy(fogNow); }
-    cam.position.set(camX + (reduce ? 0 : Math.sin(time * 0.21) * 0.06), yBase + pe * 0.12 + (reduce ? 0 : Math.sin(time * 0.29) * 0.04), zBase - pe * 2.6);
-    look.set(camX + vel * 0.04, 1.22 + pe * 0.48, 0); cam.lookAt(look);
+    hand.step(dt, time, reduce ? 0 : 0.07 * renderPrefs.hand, handOff, 0.5);
+    cam.position.set(camX + handOff.x, yBase + pe * 0.12 + handOff.y, zBase - pe * 2.6 + handOff.z * 0.5);
+    look.set(camX + vel * 0.04, 1.22 + pe * 0.48, 0); cam.lookAt(look); if (hand.roll) cam.rotateZ(hand.roll * Math.PI / 180);
     cam.fov = (cam.aspect < 1 ? 52 : 34) - pe * 4; cam.updateProjectionMatrix();
     bloom.strength = 0.55 + push * 0.5 + chosenT * 0.6;
     fade.uniforms.k.value = ie;

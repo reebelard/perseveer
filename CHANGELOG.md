@@ -20,6 +20,12 @@ Built from the brief "Aura · The Next Level", one working commit per stage.
 - Search learns: pick a different match once and that phrase means that food from then on.
 - On a list of 150 phrases written after the work and scored once: 92.7% right.
 
+### Stage 4 · Reactions and the camera
+- Six task-complete reactions per character instead of one, each in its own body language (the machine flexes, the monk's hands meet, the underdog throws a jab-jab, the warrior barely moves).
+- Never the same one twice in a row, and all six before any repeats. They build through the day: small and soft early on, the big ones for the last tasks.
+- A new reaction blends over one still playing; every movement starts and ends at rest.
+- The camera is held by a person everywhere (home, character select, celebrations): a slow drift, a breath, a small correction now and then. A slider in Settings → Look and motion sets how much; at zero, or with reduced motion, it's steady.
+
 ## 0.4.0 · The Final Update (29 Nov 2026)
 
 Built from the brief "Aura · The Final Update" in seven stages, each a working commit.

@@ -36,7 +36,7 @@
     try { await restoreAuto(d); note = 'Restored. Reopening…'; setTimeout(() => location.reload(), 900); } catch (err) { note = (err as Error).message; busy = ''; }
   }
   async function backupNow() { busy = 'backup'; await dailyBackup(true); backups = await autoBackups(); note = 'Backed up.'; busy = ''; }
-  let soundNote = $state(''), links = $state<Record<string, string>>({ ...sounds.links }), shake = $state(app.shake);
+  let soundNote = $state(''), links = $state<Record<string, string>>({ ...sounds.links }), shake = $state(app.shake), hand = $state(app.handheld);
   async function importPack(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
     try { const id = await sounds.importFile(f); soundNote = `${THEMES.find((t) => t.id === id)?.name ?? id} is on this device.`; } catch (err) { soundNote = (err as Error).message; sounds.play('error'); }
@@ -83,6 +83,10 @@
     <div class="field">
       <label for="shk">Camera shake on hard hits <small>{reduced() ? 'off with reduced motion' : shake === 0 ? 'off' : Math.round(shake * 100) + '%'}</small></label>
       <input id="shk" type="range" min="0" max="1" step="0.05" bind:value={shake} disabled={reduced()} onchange={() => { app.setShake(shake); renderPrefs.shake = shake; }} />
+    </div>
+    <div class="field">
+      <label for="hnd">Handheld camera <small>{reduced() ? 'steady with reduced motion' : hand === 0 ? 'steady' : Math.round(hand * 100) + '%'}</small></label>
+      <input id="hnd" type="range" min="0" max="1" step="0.05" bind:value={hand} disabled={reduced()} oninput={() => (renderPrefs.hand = hand)} onchange={() => app.setHandheld(hand)} />
     </div>
     <label class="check"><input type="checkbox" checked={app.perfOverlay} onchange={(e) => app.setPerfOverlay((e.target as HTMLInputElement).checked)} /> Show frame rate</label>
     <p class="note">Reduced motion follows your system setting: the world stays still, the music only glows, and transitions are instant.</p>
