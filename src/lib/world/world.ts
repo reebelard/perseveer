@@ -12,7 +12,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { loadCharacter, type Character, type CharacterId } from './characters';
 import { createPipeline, renderPrefs, PRESETS } from './render';
-import { layout, viewAt, type Script, type Timeline, type View } from './cinema';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { layout, viewAt, speedAt, type Script, type Timeline, type View } from './cinema';
 import { attack } from '../motion';
 import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
@@ -47,15 +48,36 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
 
   const skyU = { top: { value: L(0x0b0a0a) }, hor: { value: L(0x1a1716) } };
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(150, 32, 16), new THREE.ShaderMaterial({
+  const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(150, 32, 16), new THREE.ShaderMaterial({
     uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform vec3 top;uniform vec3 hor;varying vec3 p;void main(){float t=clamp(p.y*2.2+.05,0.,1.);gl_FragColor=vec4(mix(hor,top,pow(t,.7)),1.);}'
-  })));
+  })); scene.add(skyMesh);
   // the character's own world (the phoenix keeps its ash field, loaded below)
   const envW: Env | null = opts.character === 'phoenix' ? null : buildEnv(opts.character);
   const pal: Palette | null = envW?.palette ?? null;
   if (envW) { scene.add(envW.group); (scene.fog as THREE.FogExp2).density = pal!.fogDensity; }
+  /*
+   * Environment direction tests (?look=ibl | hybrid), not shipped: a real sky (Poly Haven, CC0) lights every
+   * material through image-based lighting with film tone mapping; "hybrid" also shows the photographed sky as
+   * the backdrop and drops the distant hand-built set pieces.
+   */
+  const look = new URLSearchParams(location.search).get('look');
+  if (look === 'ibl' || look === 'hybrid') {
+    const HDR: Record<string, string> = { hero: 'quarry_01_1k', warrior: 'moonless_golf_1k', machine: 'pedestrian_overpass_1k', underdog: 'moonless_golf_1k', monk: 'blouberg_sunrise_2_1k', phoenix: 'venice_sunset_1k' };
+    R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = look === 'hybrid' ? 0.9 : 1.1;
+    new RGBELoader().load(`./hdri/${HDR[opts.character] ?? 'venice_sunset_1k'}.hdr`, (tex) => {
+      const pm = new THREE.PMREMGenerator(R), envTex = pm.fromEquirectangular(tex).texture; pm.dispose();
+      scene.environment = envTex;
+      scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && 'envMapIntensity' in m) { m.envMapIntensity = look === 'hybrid' ? 0.8 : 1; m.needsUpdate = true; } });
+      if (look === 'hybrid') {
+        tex.mapping = THREE.EquirectangularReflectionMapping; scene.background = tex;
+        skyMesh.visible = false;
+        envW?.group.traverse((o) => { if (!(o as THREE.Mesh).isMesh) return; const g = (o as THREE.Mesh).geometry; g.computeBoundingSphere(); const c = g.boundingSphere!.center.clone().applyMatrix4(o.matrixWorld); if (c.length() > 14) o.visible = false; });
+        (scene.fog as THREE.FogExp2).density *= 0.35;
+      }
+    });
+  }
   const hemi = new THREE.HemisphereLight(pal?.hemiSky ?? L(0x4a3a36), pal?.hemiGround ?? L(0x080606), pal?.hemi ?? 0.18); scene.add(hemi);
   const key = new THREE.SpotLight(pal?.key ?? L(0xff7a3a), 0, 34, 0.38, 0.55, 1); key.castShadow = true; key.shadow.mapSize.set(PRESETS[renderPrefs.preset].shadow, PRESETS[renderPrefs.preset].shadow); key.shadow.bias = -0.0006; scene.add(key);
   const fill = new THREE.DirectionalLight(L(0x6a7a96), 0); fill.position.set(6, 3, 6); scene.add(fill);
@@ -245,17 +267,22 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   let burst = 0, ring2 = -1, cineLit = 0, cineRoll = 0;
   /* deep work: the world calms and dims, the music moves it less */
   let focusT = 0, focusK = 0;
+  let handT = 0, handNext = 1.4, handInit = false, handRoll = 0;
+  const handOff = new THREE.Vector3(), handGoal = new THREE.Vector3(), handPos = new THREE.Vector3(), handLook = new THREE.Vector3();
   const cv: View = [0, 0, 0, 0, 0], cPos = new THREE.Vector3(), cLook = new THREE.Vector3(), heroC = new THREE.Vector3();
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
   function frame(now: number) {
     if (!opts.manual && !pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
-    const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
+    // real time drives the cinematic's timeline (so it stays on the beat); the scene runs at the speed ramp's pace
+    const rdt = Math.min(0.1, (now - last) / 1000); last = now;
+    const speed = cine && !reduce ? speedAt(cine.tl, cine.t) : 1, dt = rdt * speed; time += dt;
     for (const k of KEYS) V[k] += (T[k] - V[k]) * Math.min(1, dt * (reduce ? 20 : RATE[k]));
     let cw = 0;
     if (cine) {
-      const c = cine, tl = c.tl; c.t += dt;
-      if (c.skip >= 0) { c.skip += dt / 0.6; c.w = Math.max(0, 1 - attack(Math.min(1, c.skip))); }
+      const c = cine, tl = c.tl; c.t += rdt;
+      if (c.skip >= 0) { c.skip += rdt / 0.6; c.w = Math.max(0, 1 - attack(Math.min(1, c.skip))); }
+      else if (tl.script.freeze) c.w = c.t < tl.length ? 1 : 0; // a held final frame stays held, then cuts home
       else c.w = c.t < tl.length - 1.1 ? Math.min(1, c.t / 0.05) : Math.max(0, 1 - attack(Math.min(1, (c.t - (tl.length - 1.1)) / 1.1)));
       const pre = c.t < tl.climax, k = Math.min(1, c.t / tl.climax);
       cineLit = attack(clamp((c.t - tl.climax + 0.12) / 0.55, 0, 1));
@@ -335,7 +362,12 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
         lookX += (clamp((gazeX - hx) * 0.55, -0.28, 0.28) - lookX) * Math.min(1, dt * 2.2); lookY += (clamp((hy - gazeY) * 0.35, -0.12, 0.14) - lookY) * Math.min(1, dt * 2.2);
       } else { lookX += (0 - lookX) * Math.min(1, dt * 0.8); lookY += (0 - lookY) * Math.min(1, dt * 0.8); }
       if (reactAge >= 0) { reactAge += dt / 1.1; if (reactAge >= 1) reactAge = -1; }
-      hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * (1 - V.flare), lookY: lookY * (1 - V.flare),
+      // a celebration can end with the character looking into the lens
+      const gz = cine && cine.tl.script.gaze != null ? clamp((cine.t - cine.tl.climax - cine.tl.script.gaze) / 0.9, 0, 1) * cw : 0;
+      if (gz > 0) { _hp.copy(cam.position).sub(heroC); const az = Math.atan2(_hp.x, _hp.z), el = Math.atan2(_hp.y - 2.2, Math.hypot(_hp.x, _hp.z));
+        lookX += (clamp(az * 0.6, -0.28, 0.28) * gz - lookX) * Math.min(1, dt * 3); lookY += (clamp(el * 0.5, -0.14, 0.14) * gz - lookY) * Math.min(1, dt * 3); }
+      const lk = gz > 0 ? 1 : 1 - V.flare;
+      hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * lk, lookY: lookY * lk,
         most: V.most, slow: V.slow, react: reactAge < 0 ? 0 : reactAge, wind: 0.35 + V.atmo * 0.3, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
       hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, 0, cw);
@@ -350,13 +382,25 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       viewAt(cine.tl, cine.t, cv);
       const az = cv[0] * Math.PI / 180, d = cv[2] * (portrait ? 1.18 : 1), hand = reduce ? 0 : cine.tl.script.hand ?? 0;
       cPos.set(heroC.x + Math.sin(az) * d, cv[1], heroC.z + Math.cos(az) * d);
-      if (hand) cPos.add(shakeV.set(Math.sin(time * 1.7) + Math.sin(time * 2.9 + 1) * 0.5, Math.sin(time * 2.3 + 2) * 0.7, Math.sin(time * 1.3 + 3) * 0.4).multiplyScalar(hand));
       cLook.set(heroC.x, cv[3], heroC.z);
+      if (hand) {
+        // a person holding the camera: slow drift, breathing sway, a small correction now and then, and a hand
+        // that follows the action a touch late
+        handT += dt; if (handT > handNext) { handT = 0; handNext = 1.1 + ((Math.sin(time * 12.9898) + 1) / 2) * 1.6; handGoal.set(Math.sin(time * 7.1), Math.sin(time * 5.3) * 0.6, 0).multiplyScalar(hand * 0.7); }
+        handOff.lerp(handGoal, Math.min(1, dt * 7)); handGoal.multiplyScalar(Math.max(0, 1 - dt * 1.2));
+        shakeV.set(0.6 * Math.sin(time * 0.43 + 1.3) + 0.3 * Math.sin(time * 1.1 + 0.2) + 0.06 * Math.sin(time * 3.7),
+          0.45 * Math.sin(time * 1.57) + 0.2 * Math.sin(time * 0.31 + 2) + 0.05 * Math.sin(time * 4.1 + 1),
+          0.35 * Math.sin(time * 0.37 + 2)).multiplyScalar(hand).add(handOff);
+        cPos.add(shakeV);
+        if (!handInit) { handPos.copy(cPos); handLook.copy(cLook); handInit = true; }
+        handPos.lerp(cPos, Math.min(1, rdt * 9)); handLook.lerp(cLook, Math.min(1, rdt * 5)); cPos.copy(handPos); cLook.copy(handLook);
+        handRoll = (Math.sin(time * 0.61) * 0.5 + Math.sin(time * 1.9 + 1) * 0.15) * hand * 12;
+      } else { handInit = false; handRoll = 0; }
       const e = attack(cw); camA.lerp(cPos, e); lookA.lerp(cLook, e); fov = lerp(baseFov, Math.min(72, cv[4] * (portrait ? 1.45 : 1)), e);
     }
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
-    cam.position.copy(camA); cam.lookAt(lookA); if (cw && cineRoll) cam.rotateZ(cineRoll * cw * Math.PI / 180);
+    cam.position.copy(camA); cam.lookAt(lookA); if (cw && (cineRoll || handRoll)) cam.rotateZ((cineRoll + handRoll) * cw * Math.PI / 180);
     pipe.render(now, lookA);
     if (snapWant) { const f = snapWant; snapWant = null; canvas.toBlob((b) => f(b), 'image/jpeg', 0.92); } // read in the same task as the render
     if (!opts.manual) raf = requestAnimationFrame(frame);
@@ -395,7 +439,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
      */
     cinematic(script: Script, landing: number | null, period: number | null, onEnd?: () => void) {
       if (phase !== 'day') { onEnd?.(); return; }
-      cine = { tl: layout(script, landing, period), t: 0, w: 0, skip: -1, climaxed: false, onEnd }; ringT = -1;
+      cine = { tl: layout(script, landing, period), t: 0, w: 0, skip: -1, climaxed: false, onEnd }; ringT = -1; handInit = false;
       return cine.tl.climax;
     },
     /** Deep work: calm and dim the world (eased over a few seconds), or bring it back. */
@@ -405,6 +449,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     /** A tap: the camera glides home in 0.6 s and the day is back. */
     skipCinematic() { if (cine && cine.skip < 0) cine.skip = 0; },
     get playing() { return cine != null; },
+    /** Seconds until the final frame freezes (for the result text), or null. */
+    get freezeAt() { return cine?.tl.script.freeze ? cine.tl.length - cine.tl.script.freeze : null; },
     /** The next rendered frame as an image (for the share card). */
     snapshot(): Promise<Blob | null> { return new Promise((r) => { snapWant = r; if (paused) frame(performance.now()); }); },
     /** Recording only: advance one frame by hand. */

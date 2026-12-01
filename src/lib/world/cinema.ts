@@ -29,6 +29,25 @@ export interface Script {
   hush: number;
   /** extra rings and shafts for milestones */
   big?: boolean;
+  /** speed ramp: full speed until `into` s before the climax, then `slow` (0.3 = 30%) until `out` s after it, then back */
+  ramp?: { into: number; slow: number; out: number };
+  /** freeze the final frame for this many seconds at the end (the result is shown over it) */
+  freeze?: number;
+  /** the character looks into the lens from this many seconds after the climax */
+  gaze?: number;
+}
+
+/** Scene speed at time t (real seconds) of a laid-out celebration: the speed ramp and the final freeze. */
+export function speedAt(tl: Timeline, t: number): number {
+  const s = tl.script, c = tl.climax;
+  if (s.freeze && t >= tl.length - s.freeze) return Math.max(0, 1 - (t - (tl.length - s.freeze)) / 0.18);
+  if (!s.ramp) return 1;
+  const { into, slow, out } = s.ramp, a = c - into, b = c + out;
+  if (t < a - 0.25) return 1;
+  if (t < a) return 1 - (1 - slow) * ((t - (a - 0.25)) / 0.25); // ramp down over a quarter second
+  if (t < b) return slow;
+  if (t < b + 0.35) return slow + (1 - slow) * ((t - b) / 0.35);
+  return 1;
 }
 
 const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
@@ -160,6 +179,20 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
       { dur: 2.8, from: [-50, 1.0, 7.0, 1.7, 34], to: [0, 1.85, 7.6, 2.1, 36], ease: 'land' },
       { dur: 4.4, to: [0, 3.8, 15, 1.9, 40], ease: 'release' }] }
   }
+};
+
+/**
+ * Celebrations (the brief's B2), shot handheld. Proof: the phoenix, "Low hero". The camera lies near the ground and
+ * creeps in while the phoenix stands with its head bowed; a quarter second before the downbeat the film ramps
+ * into slow motion, the wings open on the beat and the head lifts and looks down into the lens; it ramps back,
+ * the operator settles the shot, and the frame holds on "Day 47. Won."
+ */
+export const CELEBRATIONS: Partial<Record<CharacterId, Script[]>> = {
+  phoenix: [
+    { name: 'Low hero', climax: 2.3, hush: 0.75, hand: 0.055, roll: -2.5, ramp: { into: 0.3, slow: 0.32, out: 1.25 }, freeze: 1.4, gaze: 0.5, shots: [
+      { dur: 2.3, from: [18, 0.24, 3.9, 1.45, 44], to: [6, 0.3, 3.25, 1.62, 42], ease: 'land' },
+      { dur: 3.4, to: [2, 0.32, 3.1, 1.72, 42], ease: 'track' }] }
+  ]
 };
 
 /** A calm still version for reduced motion: no camera moves, the light and the pose do the work. */

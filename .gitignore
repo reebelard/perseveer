@@ -9,3 +9,10 @@ tools/*.xlsx
 # sound theme files are licensed for use inside the app only; never commit them
 *.aurasound
 tools/sounds/out/
+
+# build secrets (the sound key) never go in the repo
+.env
+.env.*
+*.local
+# encrypted sound themes: kept out of the public repo; CI fetches them from a private URL (secret AURA_SOUND_URL)
+public/sounds/

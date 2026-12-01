@@ -63,7 +63,6 @@
     const started = await getSetting<string>('startedOn', app.today); if (started > plusDays(w, 3)) return; // too new to review
     setTimeout(() => { if (!cine && !wallOpen && !app.focus) openReview(w); }, 2500);
   }
-  let moment = $state<string | null>(null);
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
   const statement = $derived(
@@ -119,10 +118,6 @@
       verdict = true; setTimeout(() => (verdict = false), 2600);
     })();
   }
-  /** The end of a won day is a moment for one picture from the wall (at most once a day). */
-  function wallMoment() {
-    wall.moment().then((m) => { if (!m) return; moment = m.url; setTimeout(() => { moment = null; setTimeout(() => URL.revokeObjectURL(m.url), 1200); }, 4200); });
-  }
   /**
    * Play a day's cinematic. Live: the variation comes from the date (milestones on 7, 30, 100, 365 won) and is
    * saved so Days replays the same one. The climax lands on a downbeat of the song when one is playing.
@@ -143,7 +138,8 @@
     cine = { milestone: m, count, replay };
     const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
       cine = null; verdict = false; clearTimeout(cineTimer);
-      if (!replay) { wallMoment(); if (!app.tomorrowSealed) sealNudge = true; }
+      // the won moment belongs to the celebration and the seal, nothing else (no wall pictures)
+      if (!replay && !app.tomorrowSealed) sealNudge = true;
     }) ?? script.climax;
     // the sound and the verdict arrive with the climax
     cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone'); verdict = true; }, Math.max(0, at * 1000 - 25));
@@ -288,6 +284,8 @@
   $effect(() => { const t = tab; if (t !== lastTab) { sounds.play('transition'); lastTab = t; } });
   $effect(() => { const w = wallOpen; if (w !== lastWall) { sounds.play('transition'); lastWall = w; } });
   $effect(() => { if (app.pendingMiss) sounds.play('notify'); });
+  let lastSong: number | null | undefined;
+  $effect(() => { const c = library.current; if (lastSong !== undefined && c != null && c !== lastSong) sounds.play('songChange'); lastSong = c; });
   $effect(() => { if (intro === 'on') setTimeout(() => sounds.play('welcome'), 380); });
   $effect(() => { renderPrefs.motionBlur = app.motionBlur ?? !isPhone(); renderPrefs.shake = app.shake; });
   /* comfort settings live on the document so every screen follows them */
@@ -380,7 +378,6 @@
 
 <div bind:this={host} class="world" class:on={worldReady && !showSelect} aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
-{#if moment}<div class="moment" style:background-image={`url(${moment})`} transition:fade={{ duration: dur(1200), easing: release }} aria-hidden="true"></div>{/if}
 
 <div class="root" class:cinema={!!cine} class:focusing={!!app.focus} style:--id={app.colour}>
   {#if !app.ready}
@@ -505,9 +502,6 @@
   .scrim { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1600ms var(--ease-release);
     background: linear-gradient(270deg, rgba(7,7,6,.82) 0 24%, rgba(7,7,6,0) 52%), linear-gradient(0deg, rgba(7,7,6,.7), rgba(7,7,6,0) 40%); }
   .scrim.on { opacity: 1; }
-  .moment { position: fixed; inset: 0; background-size: cover; background-position: center; pointer-events: none; animation: push 5.4s var(--ease-camera) both;
-    -webkit-mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); mask-image: radial-gradient(80% 80% at 35% 45%, #000 30%, transparent 85%); filter: brightness(.6) saturate(.9); }
-  @keyframes push { from { transform: scale(1); } to { transform: scale(1.06); } }
   .root { position: fixed; inset: 0; pointer-events: none; zoom: var(--ui-zoom, 1); }
   .root > :global(.head), .root > :global(.day) { transition: opacity 520ms var(--ease-release); }
   .root.cinema > :global(.head), .root.cinema > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 380ms; }
@@ -588,6 +582,6 @@
     .miss button:hover { border-color: var(--id); color: var(--text); }
   }
   .tools button:active, .foodband:active, .primary:active, .miss button:active { transform: scale(.97); transition-duration: 80ms; }
-  @media (prefers-reduced-motion: reduce) { .eq i { animation: none; height: 70%; } .moment { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .eq i { animation: none; height: 70%; } }
   @media (max-width: 760px) { .day { top: auto; bottom: 150px; transform: none; width: calc(100vw - 40px); max-height: 55vh; } .scrim { background: linear-gradient(0deg, rgba(7,7,6,.9) 0 55%, rgba(7,7,6,0)); } }
 </style>

@@ -6,7 +6,7 @@
  */
 import { db, getSetting, setSetting, type SoundPack } from '../db';
 
-export type SoundEvent = 'hover' | 'tap' | 'toggleOn' | 'toggleOff' | 'open' | 'close' | 'transition' | 'taskDone' | 'taskUndo' | 'foodLogged' | 'confirm' | 'delete' | 'error' | 'notify' | 'allDone' | 'milestone' | 'seal' | 'welcome' | 'songChange';
+export type SoundEvent = 'hover' | 'tap' | 'toggleOn' | 'toggleOff' | 'open' | 'close' | 'transition' | 'taskDone' | 'taskUndo' | 'foodLogged' | 'confirm' | 'delete' | 'error' | 'notify' | 'allDone' | 'milestone' | 'seal' | 'welcome' | 'songChange' | 'reset';
 export const THEMES = [
   { id: 'modern', name: 'Modern', blurb: 'Clean, light UI sounds. Sits quietly under any song.' },
   { id: 'orchestral', name: 'Orchestral', blurb: 'The same quiet taps, with orchestral hits and swells for the big moments.' }
@@ -41,6 +41,8 @@ class Sounds {
     this.volume = await getSetting('uiVolume', 0.55); this.muted = await getSetting('uiMuted', false); this.hover = await getSetting('uiHover', true);
     this.links = await getSetting('soundLinks', {});
     await this.refreshInstalled();
+    // the themes ship inside the app: install any that aren't on this device yet, offline, before anything plays
+    for (const t of THEMES) if (!this.installed[t.id]) { try { await this.importFile(await this.fetchPack(BUNDLED(t.id)), false); } catch (e) { console.warn('sound theme', t.id, (e as Error).message); } }
     const want = await getSetting<ThemeId | 'off' | null>('soundTheme', null);
     // default: Modern once it's on the device (see the recommendation in the concept doc)
     const t = want ?? (this.installed.modern ? 'modern' : 'off');
@@ -74,6 +76,7 @@ class Sounds {
     const buf = this.buffers.get(ev); const ctx = this.ctx; if (!buf || !ctx || !this.out) return;
     if (ctx.state === 'suspended') void ctx.resume();
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(this.out);
+    if (LOG) LOG.push(`${this.theme}:${ev}`);
     const delay = at ? Math.max(0, (at - performance.now()) / 1000) : 0;
     src.start(ctx.currentTime + delay);
   }
@@ -89,23 +92,29 @@ class Sounds {
   async setHover(h: boolean) { this.hover = h; await setSetting('uiHover', h); }
   async setLink(t: ThemeId, url: string) { this.links = { ...this.links, [t]: url.trim() }; await setSetting('soundLinks', $state.snapshot(this.links)); }
 
-  /** Install a theme from a file the user picked. */
-  async importFile(file: Blob) {
+  /** Fetch a theme file (bundled or from the cloud), reporting progress for `t` if given. */
+  private async fetchPack(url: string, t?: ThemeId): Promise<Blob> {
+    const res = await fetch(url); if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
+    const total = +(res.headers.get('content-length') ?? 0), reader = res.body.getReader(), parts: BlobPart[] = []; let got = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value as BlobPart); got += value.length; if (t) this.progress = { ...this.progress, [t]: total ? got / total : -got }; }
+    return new Blob(parts);
+  }
+  /** Install a theme from a file (plain or encrypted). */
+  async importFile(file: Blob, switchTo = true) {
+    file = await decrypt(file);
     const { header } = await parse(file);
     const pack: SoundPack = { id: header.id, name: header.name, version: header.version, blob: file, credit: header.credit, addedAt: Date.now() };
     await db.soundpacks.put(pack); await this.refreshInstalled();
-    if (this.theme === 'off' || this.theme === header.id) await this.use(header.id as ThemeId);
+    if (switchTo && (this.theme === 'off' || this.theme === header.id)) await this.use(header.id as ThemeId);
     return header.id;
   }
-  /** Download a theme from the user's own storage link, with progress. A failure leaves the current theme as it was. */
+  /** Download a theme: from your own link if you set one, otherwise from Aura's own cloud copy. A failure leaves the current theme as it was. */
   async download(t: ThemeId) {
-    const url = this.links[t]; if (!url) { this.error = { ...this.error, [t]: 'Add the link to this theme first.' }; return; }
+    const url = this.links[t] || CLOUD(t);
+    if (!url) { this.error = { ...this.error, [t]: 'No cloud copy is set up for this build. Add a link or import the file.' }; return; }
     this.error = { ...this.error, [t]: '' }; this.progress = { ...this.progress, [t]: 0 };
     try {
-      const res = await fetch(url); if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
-      const total = +(res.headers.get('content-length') ?? 0), reader = res.body.getReader(), parts: BlobPart[] = []; let got = 0;
-      for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value as BlobPart); got += value.length; this.progress = { ...this.progress, [t]: total ? got / total : -got }; }
-      const id = await this.importFile(new Blob(parts));
+      const id = await this.importFile(await this.fetchPack(url, t));
       if (id !== t) throw new Error('That link holds a different theme.');
     } catch (e) {
       this.error = { ...this.error, [t]: (e as Error).message || 'The download failed.' };
@@ -116,4 +125,26 @@ class Sounds {
     if (this.theme === t) { const other = THEMES.find((x) => x.id !== t && this.installed[x.id]); await this.use(other ? other.id : 'off'); }
   }
 }
+/** Tests only (?debug): every sound that played, as theme:event. */
+const LOG: string[] | null = typeof location !== 'undefined' && location.search.includes('debug') ? ((window as unknown as { __soundLog: string[] }).__soundLog = []) : null;
 export const sounds = new Sounds();
+if (LOG) (window as unknown as Record<string, unknown>).__sounds = sounds;
+
+/* Where the themes live: inside the app (offline), and a private cloud copy for re-downloading. Both are encrypted:
+   the licence allows the sounds inside the app, not the files on their own, so they never go in the public repo.
+   The build gets the key (VITE_SOUND_KEY) and the private location (VITE_SOUND_CLOUD) from repository secrets. */
+const ENV = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
+const BUNDLED = (t: string) => `./sounds/${t}.aurasound.enc`;
+const CLOUD = (t: string) => (ENV.VITE_SOUND_CLOUD ? `${ENV.VITE_SOUND_CLOUD.replace(/\/$/, '')}/${t}.aurasound.enc` : '');
+const ENC = 'AURA-ENC-1\n';
+async function decrypt(b: Blob): Promise<Blob> {
+  const head = new TextDecoder().decode(await b.slice(0, ENC.length).arrayBuffer());
+  if (head !== ENC) return b; // a plain theme file
+  const k = ENV.VITE_SOUND_KEY;
+  if (!k) throw new Error('This build of Aura has no sound key, so it cannot open its themes.');
+  const raw = Uint8Array.from(atob(k), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+  const all = new Uint8Array(await b.arrayBuffer()), iv = all.slice(ENC.length, ENC.length + 12);
+  try { return new Blob([await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, all.slice(ENC.length + 12))]); }
+  catch { throw new Error("This theme file doesn't match this build of Aura."); }
+}

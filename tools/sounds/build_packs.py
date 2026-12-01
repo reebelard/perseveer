@@ -44,6 +44,7 @@ EVENTS = {
   'seal':         ('big',   'Sealing the day'),
   'welcome':      ('big',   'The intro, as Aura opens'),
   'songChange':   ('soft',  'Switching songs'),
+  'reset':        ('big',   'Day One: starting a new run'),
 }
 
 M = lambda fam, n: MODERN / f'UI_{fam}-{n:03d}.wav'
@@ -53,7 +54,7 @@ MODERN_MAP = {
   'taskDone': M('Confirm_Blips_Smooth', 1), 'taskUndo': M('Click_Bubble', 2), 'foodLogged': M('Notif_Bubble_Clicky', 3),
   'confirm': M('Confirm_Cyber_Whoosh', 1), 'delete': M('Deny_Bleep', 1), 'error': M('Click_Error_Pop', 1), 'notify': M('Notif_Soft_Modern', 1),
   'allDone': M('Confirm_SciFi_Long', 1), 'milestone': MODERN / 'UI_Whoosh_Magic.wav', 'seal': M('Confirm_SciFi_Long', 3),
-  'welcome': M('Welcome_Modern', 1), 'songChange': M('Swoosh_Short', 3),
+  'welcome': M('Welcome_Modern', 1), 'songChange': M('Swoosh_Short', 3), 'reset': M('Confirm_Cyber_Whoosh', 4),
 }
 # Orchestral: the subtle, frequent sounds stay the Modern ones; the moments come from the music
 ORCH_CUTS = {
@@ -63,6 +64,7 @@ ORCH_CUTS = {
   'milestone':  ('Action-Heroes-Theme.wav', 'peak', 4.2),
   'seal':       ('Mediaval-Calm-Sadness.wav', 'calm', 3.0),
   'welcome':    ('Action-Heroes-Theme.wav', 'open', 2.6),
+  'reset':      ('Action-Heroes-Theme.wav', 'hit', 1.6),
 }
 
 def run(*a): subprocess.run(a, check=True, capture_output=True)
