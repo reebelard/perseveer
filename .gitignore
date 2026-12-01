@@ -16,3 +16,6 @@ tools/sounds/out/
 *.local
 # encrypted sound themes: kept out of the public repo; CI fetches them from a private URL (secret AURA_SOUND_URL)
 public/sounds/
+
+__pycache__/
+*.pyc
