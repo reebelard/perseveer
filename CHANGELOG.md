@@ -31,6 +31,15 @@ Built from the brief "Aura · The Next Level", one working commit per stage.
 - Dust lifts around the feet on the first beat of a bar and on drops (not every beat, so it stays a moment).
 - Each world has its own: the underdog's heavy bag swings on the kick and twists on the snare; the monk's bell swings slowly on strong downbeats and takes its time to settle; the hangar's crane hook swings; the storm's light shafts swell with the bass; the hangar's floor strips glow harder with it.
 - All of it is physical (springs and gusts), never a flash, and all of it stops with reduced motion.
+- The gust follows the mood: aggressive tracks push hard, calm and warm ones barely stir the air. The underdog's skyline eases with the high end.
+
+### Polish from the aura review
+A fresh reviewer judged every reaction, world, cinematic and screen on one question: aura, or cringe? What failed was fixed or cut:
+- Cut: the machine's flex (trying too hard) and shrug (the wrong message); the underdog's touchdown pose for one ticked task (unearned) and the jab (read as a zombie reach). In their place: a sharp nod, a look at the fist, a neck roll, a chest thump.
+- Fists actually close now in every reaction, the fist pumps are tucked pulls with knuckles forward (they read as waving before), the hero's reactions are twice as big, the fist goes to the heart, the monk's hands meet at the breastbone, the phoenix keeps his arms low so his mantle never vanishes.
+- No cinematic frames a face in close-up any more (the machine's did, with glowing eyes); his legless overhead shot is gone too.
+- The underdog's floating neon is now a sign on posts; the hangar's stray floor lines run behind the character; floor ripples come once a bar and stay small (on every beat they looked like a rhythm game); the underdog's towel no longer glows like a tube.
+- Food shows the words you typed ("Curd", not "Yogurt, plain, whole milk"); the table's name stays in the source line.
 
 ## 0.4.0 · The Final Update (29 Nov 2026)
 

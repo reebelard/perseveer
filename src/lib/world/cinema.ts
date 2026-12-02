@@ -1,6 +1,7 @@
 /**
  * The all-tasks-done cinematic, one per character.
  *
+ * Faces are never framed in close-up (AURA-CONCEPT): no shot comes closer than 2.9 m at head height.
  * Each script is a list of shots around the character (polar: azimuth from the front, height, distance, the
  * height looked at, lens). A shot with `from` cuts; without it, the camera keeps moving from where the last
  * shot ended. Everything before the climax is stretched or squeezed (at most about a third) so the climax,
@@ -68,7 +69,7 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
         { dur: 2.9, to: [10, 1.95, 4.6, 2.1, 30], ease: 'track' }] }
     ],
     milestone: { name: 'Ascent', climax: 6.6, hush: 0.8, big: true, shots: [
-      { dur: 1.6, from: [6, 2.0, 1.95, 2.15, 24], to: [4, 2.0, 1.8, 2.15, 24], ease: 'track' },
+      { dur: 1.6, from: [6, 1.35, 2.9, 1.3, 24], to: [4, 1.35, 2.9, 1.3, 24], ease: 'track' },
       { dur: 2.2, from: [40, 0.4, 8.5, 1.4, 34], to: [22, 0.6, 7.2, 1.6, 34], ease: 'track' },
       { dur: 2.8, to: [-12, 1.8, 5.0, 2.05, 30], ease: 'land' },
       { dur: 4.4, to: [-4, 3.4, 12.5, 1.6, 34], ease: 'release' }] }
@@ -85,12 +86,12 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
         { dur: 2.2, from: [-30, 1.2, 6.2, 1.9, 26], to: [-14, 1.7, 6.0, 2.0, 26], ease: 'land' },
         { dur: 2.7, to: [-12, 1.75, 6.2, 2.0, 26], ease: 'track' }] },
       { name: 'Stillness', climax: 4.2, hush: 0.75, shots: [
-        { dur: 2.0, from: [18, 1.6, 2.5, 2.05, 24], to: [14, 1.62, 2.35, 2.05, 24], ease: 'track' },
+        { dur: 2.0, from: [18, 1.35, 2.9, 1.3, 24], to: [14, 1.35, 2.9, 1.3, 24], ease: 'track' },
         { dur: 2.2, from: [0, 2.1, 9.5, 1.9, 22], to: [0, 2.0, 8.6, 1.95, 22], ease: 'track' },
         { dur: 2.8, to: [0, 2.0, 8.2, 1.95, 22], ease: 'track' }] }
     ],
     milestone: { name: 'Discipline', climax: 6.4, hush: 0.8, big: true, roll: 0, shots: [
-      { dur: 1.8, from: [0, 2.0, 2.2, 2.15, 22], to: [0, 2.0, 2.05, 2.15, 22], ease: 'track' },
+      { dur: 1.8, from: [0, 1.35, 2.9, 1.3, 22], to: [0, 1.35, 2.9, 1.3, 22], ease: 'track' },
       { dur: 2.0, from: [90, 1.4, 6.0, 1.8, 24], to: [70, 1.5, 6.0, 1.8, 24], ease: 'track' },
       { dur: 2.6, from: [0, 1.4, 16, 1.8, 22], to: [0, 1.85, 8.0, 1.95, 22], ease: 'land' },
       { dur: 4.6, to: [0, 3.2, 14, 1.7, 28], ease: 'release' }] }
@@ -101,8 +102,8 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
     daily: [
       { name: 'Sequence', climax: 4.0, hush: 0.8, roll: -3, shots: [
         { dur: 1, beats: 4, from: [38, 0.55, 4.6, 1.5, 30], to: [30, 0.6, 4.4, 1.55, 30], ease: 'track' },
-        { dur: 1, beats: 3, from: [-55, 2.6, 3.0, 2.0, 30], to: [-53, 2.6, 2.9, 2.0, 30], ease: 'track' },
-        { dur: 1, beats: 2, from: [0, 2.05, 1.85, 2.15, 24], to: [0, 2.05, 1.75, 2.15, 24], ease: 'track' },
+        { dur: 1, beats: 3, from: [-55, 1.15, 4.4, 1.25, 30], to: [-53, 1.15, 4.3, 1.25, 30], ease: 'track' },
+        { dur: 1, beats: 2, from: [22, 0.85, 2.5, 1.0, 28], to: [20, 0.85, 2.4, 1.0, 28], ease: 'track' }, // the hands, never the face
         { dur: 1, beats: 1, from: [0, 1.6, 8.5, 1.8, 30], to: [0, 1.7, 7.5, 1.9, 30], ease: 'attack' },
         { dur: 2.8, to: [0, 1.75, 6.6, 1.95, 30], ease: 'track' }] },
       { name: 'Scan', climax: 4.4, hush: 0.75, shots: [
@@ -114,9 +115,9 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
         { dur: 3, to: [16, 1.6, 5.1, 2.0, 30], ease: 'track' }] }
     ],
     milestone: { name: 'Online', climax: 8.0, hush: 0.9, big: true, roll: -3, shots: [
-      { dur: 2, beats: 16, from: [0, 2.05, 1.8, 2.15, 24], to: [0, 2.05, 1.7, 2.15, 24], ease: 'track' },
+      { dur: 2, beats: 16, from: [22, 0.85, 2.5, 1.0, 28], to: [20, 0.85, 2.4, 1.0, 28], ease: 'track' },
       { dur: 2, beats: 12, from: [75, 0.5, 3.6, 1.3, 30], to: [72, 0.5, 3.5, 1.3, 30], ease: 'track' },
-      { dur: 2, beats: 8, from: [-75, 2.8, 3.4, 2.0, 30], to: [-72, 2.8, 3.3, 2.0, 30], ease: 'track' },
+      { dur: 2, beats: 8, from: [-75, 1.2, 4.6, 1.3, 30], to: [-72, 1.2, 4.5, 1.3, 30], ease: 'track' },
       { dur: 2, beats: 4, from: [0, 1.6, 9, 1.8, 30], to: [0, 1.75, 6.8, 1.95, 30], ease: 'attack' },
       { dur: 4.2, to: [0, 2.1, 8.5, 1.8, 34], ease: 'release' }] }
   },
@@ -135,7 +136,7 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
         { dur: 2.8, to: [20, 1.6, 4.3, 2.0, 42], ease: 'release' }] }
     ],
     milestone: { name: 'Made it', climax: 6.5, hush: 0.75, big: true, hand: 0.05, roll: -3, shots: [
-      { dur: 1.8, from: [8, 2.0, 1.85, 2.15, 36], to: [6, 2.0, 1.75, 2.15, 36], ease: 'track' },
+      { dur: 1.8, from: [8, 1.35, 2.9, 1.3, 36], to: [6, 1.35, 2.9, 1.3, 36], ease: 'track' },
       { dur: 2.0, from: [-40, 0.5, 3.0, 1.4, 50], to: [-30, 0.6, 3.0, 1.5, 50], ease: 'track' },
       { dur: 2.7, from: [40, 0.5, 4.6, 1.8, 46], to: [6, 0.7, 3.7, 1.95, 46], ease: 'land' },
       { dur: 4.4, to: [0, 2.0, 7.0, 1.8, 42], ease: 'release' }] }
@@ -154,7 +155,7 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
         { dur: 2.6, to: [0, 1.95, 8.0, 1.85, 36], ease: 'track' }] }
     ],
     milestone: { name: 'Stillpoint', climax: 7.0, hush: 0.65, big: true, shots: [
-      { dur: 2.4, from: [0, 2.0, 2.1, 2.1, 30], to: [0, 2.0, 2.6, 2.1, 30], ease: 'track' },
+      { dur: 2.4, from: [0, 1.35, 2.9, 1.3, 30], to: [0, 2.0, 2.6, 2.1, 30], ease: 'track' },
       { dur: 4.6, from: [-35, 4.2, 11, 1.4, 40], to: [4, 1.9, 6.6, 1.9, 36], ease: 'land' },
       { dur: 4.2, to: [4, 3.8, 14, 1.6, 40], ease: 'release' }] }
   },
@@ -169,13 +170,13 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
         { dur: 4.4, from: [-40, 1.5, 6.0, 1.9, 32], to: [0, 1.9, 7.4, 2.1, 36], ease: 'land' },
         { dur: 2.7, to: [0, 2.0, 7.8, 2.1, 36], ease: 'track' }] },
       { name: 'Pyre', climax: 4.2, hush: 0.75, shots: [
-        { dur: 2.0, from: [0, 2.05, 1.95, 2.2, 28], to: [0, 2.05, 2.05, 2.2, 28], ease: 'track' },
+        { dur: 2.0, from: [0, 1.35, 2.9, 1.3, 28], to: [0, 1.35, 2.9, 1.3, 28], ease: 'track' },
         { dur: 2.2, from: [24, 0.6, 8.6, 1.6, 34], to: [12, 1.4, 7.0, 2.0, 34], ease: 'land' },
         { dur: 2.9, to: [10, 1.5, 7.3, 2.05, 34], ease: 'release' }] }
     ],
     milestone: { name: 'Rebirth', climax: 6.6, hush: 0.9, big: true, shots: [
       { dur: 1.8, from: [0, 0.2, 2.6, 0.3, 30], to: [0, 0.22, 2.4, 0.35, 30], ease: 'track' },
-      { dur: 2.0, from: [0, 2.05, 1.95, 2.2, 26], to: [0, 2.05, 1.85, 2.2, 26], ease: 'track' },
+      { dur: 2.0, from: [0, 1.35, 2.9, 1.3, 26], to: [0, 1.35, 2.9, 1.3, 26], ease: 'track' },
       { dur: 2.8, from: [-50, 1.0, 7.0, 1.7, 34], to: [0, 1.85, 7.6, 2.1, 36], ease: 'land' },
       { dur: 4.4, to: [0, 3.8, 15, 1.9, 40], ease: 'release' }] }
   }

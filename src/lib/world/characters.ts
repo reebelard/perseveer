@@ -57,6 +57,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     }
     if (m.name === 'Hair') { m.roughness = 0.6; m.metalness = 0; }
     if (/Cloth|Cape|Tunic|Trousers|Robe|Pants|Hoodie|Shorts|Towel|Orange|Wraps|Wrap|Sash|Leather/.test(m.name)) { m.side = THREE.DoubleSide; m.roughness = Math.max(m.roughness, 0.8); }
+    if (/Towel/.test(m.name)) m.color.multiplyScalar(0.7); // near-white cloth bloomed into a glowing bar under the rim light
   });
   root.updateMatrixWorld(true);
 

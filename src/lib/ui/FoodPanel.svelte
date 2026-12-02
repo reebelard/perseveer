@@ -65,7 +65,7 @@
   function log(i: number) {
     const m = matches[0], f = single[i]; if (!m || !f) return;
     if (i > 0 || (extra && f === extra)) void learn(m.parsed.query, f);
-    done(app.logFood(f, gramsFor(m, f, i === 0 && !extra), target));
+    done(app.logFood(named(m, f, i === 0 && !extra), gramsFor(m, f, i === 0 && !extra), target));
   }
   /** Log every food in a meal line at once. */
   function logAll() {
@@ -73,7 +73,7 @@
     matches.forEach((m, i) => {
       const c = cands(m), k = picks[i] ?? 0, f = c[k];
       if (k > 0) void learn(m.parsed.query, f);
-      won = app.logFood(f, gramsFor(m, f, k === 0), target) || won;
+      won = app.logFood(named(m, f, k === 0), gramsFor(m, f, k === 0), target) || won;
     });
     done(won);
   }
@@ -94,6 +94,11 @@
   let hasKey = $state(false);
   onMount(async () => { hasKey = !!(await getSetting('claudeKey', '')); });
   const dot = (m: Match) => (m.food.est ? 'est' : m.confidence);
+  /* when your words matched a table food exactly ("curd" → "Yogurt, plain, whole milk"), show and log your words;
+     the table's own name stays in the source line */
+  const titled = (q: string) => q.replace(/\b\w/g, (c) => c.toUpperCase());
+  const label = (m: Match, f: Food, first: boolean) => (first && m.confidence === 'high' && !f.own && !f.est && f.n.includes(',') && m.parsed.query ? titled(m.parsed.query) : f.n);
+  const named = (m: Match, f: Food, first: boolean): Food => { const n = label(m, f, first); return n === f.n ? f : { ...f, n }; };
   const DOT_LABEL: Record<string, string> = { high: 'Close match', medium: 'Likely match', low: 'Check this match', est: 'Estimate' };
 
   /* quick picks */
@@ -246,7 +251,7 @@
             <li>
               <button onclick={() => (picks[i] = ((picks[i] ?? 0) + 1) % c.length)} title={c.length > 1 ? 'Not it? Tap for the next match' : ''}>
                 <i class="dot {(picks[i] ?? 0) === 0 ? dot(m) : 'high'}" title={DOT_LABEL[(picks[i] ?? 0) === 0 ? dot(m) : 'high']}></i>
-                <span class="n">{f.n}{#if f.est}<em class="tag">estimate</em>{:else if f.calc}<em class="tag">from a recipe</em>{/if}</span>
+                <span class="n">{label(m, f, (picks[i] ?? 0) === 0)}{#if f.est}<em class="tag">estimate</em>{:else if f.calc}<em class="tag">from a recipe</em>{/if}</span>
                 <span class="m">{portionLabel(f, m.parsed, gr)} · <b class="ck">{fmt(f.k * gr / 100)} kcal</b> · <b class="cp">{fmt(f.p * gr / 100)} g protein</b>{#if (picks[i] ?? 0) > 0}<span class="alt"> · match {(picks[i] ?? 0) + 1} of {c.length}</span>{/if}</span>
               </button>
             </li>
@@ -262,13 +267,13 @@
             {@const gr = gramsFor(m, f, i === 0 && !extra)}
             <li id={'fr-' + i} role="option" aria-selected={i === sel}>
               <button onclick={() => log(i)} onmouseenter={() => (sel = i)}>
-                <span class="n">{#if i === 0}<i class="dot {extra ? 'est' : dot(m)}" title={DOT_LABEL[extra ? 'est' : dot(m)]}></i>{/if}{f.n}{#if f.own}<em class="tag">yours</em>{:else if f.est}<em class="tag">{f.db === 'Claude estimate' ? 'Claude estimate' : 'estimate'}</em>{:else if f.calc}<em class="tag">from a recipe</em>{/if}</span>
+                <span class="n">{#if i === 0}<i class="dot {extra ? 'est' : dot(m)}" title={DOT_LABEL[extra ? 'est' : dot(m)]}></i>{/if}{label(m, f, i === 0 && !extra)}{#if f.own}<em class="tag">yours</em>{:else if f.est}<em class="tag">{f.db === 'Claude estimate' ? 'Claude estimate' : 'estimate'}</em>{:else if f.calc}<em class="tag">from a recipe</em>{/if}</span>
                 <span class="m">{portionLabel(f, parsed, gr)} · <b class="ck">{fmt(f.k * gr / 100)} kcal</b> · <b class="cp">{fmt(f.p * gr / 100)} g protein</b></span>
               </button>
             </li>
           {/each}
         </ul>
-        {#if single[sel]}<p class="why">{sourceOf(single[sel])}{#if single[sel].est && single[sel].db !== 'Claude estimate'} · <button class="linkish" onclick={() => openOwn(single[sel])}>Save as your food</button>{#if hasKey} · <button class="linkish" disabled={asking} onclick={askClaude}>{asking ? 'Asking Claude…' : 'Ask Claude'}</button>{/if}{:else if single[sel].db === 'Claude estimate'} · <button class="linkish" onclick={() => openOwn(single[sel])}>Check and save</button>{/if}{#if askErr}<span class="err"> · {askErr}</span>{/if}</p>{/if}
+        {#if single[sel]}<p class="why">{sourceOf(single[sel])}{#if label(matches[0], single[sel], sel === 0 && !extra) !== single[sel].n} · {single[sel].n}{/if}{#if single[sel].est && single[sel].db !== 'Claude estimate'} · <button class="linkish" onclick={() => openOwn(single[sel])}>Save as your food</button>{#if hasKey} · <button class="linkish" disabled={asking} onclick={askClaude}>{asking ? 'Asking Claude…' : 'Ask Claude'}</button>{/if}{:else if single[sel].db === 'Claude estimate'} · <button class="linkish" onclick={() => openOwn(single[sel])}>Check and save</button>{/if}{#if askErr}<span class="err"> · {askErr}</span>{/if}</p>{/if}
       {:else if q.trim() && !loaded}
         <p class="why">Loading foods…</p>
       {/if}

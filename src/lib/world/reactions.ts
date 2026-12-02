@@ -12,7 +12,7 @@ import type { CharacterId } from './characters';
 
 export type Shape = 'hit' | 'late' | 'hold' | 'twice' | 'swing';
 export interface Move { b: string; ax: 'x' | 'y' | 'z' | 'tw' | 'fist' | 'wing'; a: number; s: Shape; m?: 1 }
-/* wing beats stay at or under 0.06: more stretches the folded feathers */
+/* wing beats only in the flare, and small: more stretches the folded feathers and hides the mantle */
 export interface Reaction { name: string; dur: number; tier: 1 | 2 | 3; moves: Move[] }
 
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -34,12 +34,12 @@ export function shape(s: Shape, t: number): number {
 export const REACTIONS: Record<CharacterId, Reaction[]> = {
   // the hero: upright, generous, a little proud
   hero: [
-    { name: 'chin up', dur: 1.1, tier: 1, moves: [{ b: 'head', ax: 'x', a: -0.12, s: 'hit' }, { b: 'neck01', ax: 'x', a: -0.08, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.045, s: 'hit' }] },
-    { name: 'shoulders back', dur: 1.3, tier: 1, moves: [{ b: 'clavicle*', ax: 'x', a: 0.1, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.07, s: 'hit' }, { b: 'head', ax: 'x', a: -0.05, s: 'late' }] },
-    { name: 'fist at the side', dur: 1.2, tier: 2, moves: [{ b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'lowerarm01*', ax: 'x', a: -0.35, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.04, s: 'hit' }, { b: 'head', ax: 'x', a: -0.05, s: 'hit' }] },
-    { name: 'a look to the horizon', dur: 1.8, tier: 2, moves: [{ b: 'head', ax: 'y', a: 0.22, s: 'hold' }, { b: 'head', ax: 'x', a: -0.08, s: 'hold' }, { b: 'spine03', ax: 'y', a: 0.05, s: 'hold' }] },
-    { name: 'hand to heart', dur: 1.9, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.3, s: 'hold' }, { b: 'upperarm01R', ax: 'z', a: 0.18, s: 'hold' }, { b: 'lowerarm01R', ax: 'x', a: -1.55, s: 'hold' }, { b: 'lowerarm01R', ax: 'y', a: 0.55, s: 'hold' }, { b: 'head', ax: 'x', a: 0.1, s: 'hold' }, { b: 'R', ax: 'fist', a: 0.35, s: 'hold' }] },
-    { name: 'chest open, fists tight', dur: 1.5, tier: 3, moves: [{ b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.09, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: 0.14, s: 'hold', m: 1 }, { b: 'head', ax: 'x', a: -0.1, s: 'hold' }] }
+    { name: 'chin up', dur: 1.2, tier: 1, moves: [{ b: 'head', ax: 'x', a: -0.24, s: 'hit' }, { b: 'neck01', ax: 'x', a: -0.14, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.08, s: 'hit' }] },
+    { name: 'shoulders back', dur: 1.3, tier: 1, moves: [{ b: 'clavicle*', ax: 'x', a: 0.2, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.13, s: 'hit' }, { b: 'head', ax: 'x', a: -0.1, s: 'late' }, { b: '*', ax: 'fist', a: 0.7, s: 'hit' }] },
+    { name: 'fists at the sides', dur: 1.3, tier: 2, moves: [{ b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'lowerarm01*', ax: 'x', a: -0.55, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.08, s: 'hit' }, { b: 'head', ax: 'x', a: -0.1, s: 'hit' }] },
+    { name: 'a look to the horizon', dur: 1.9, tier: 2, moves: [{ b: 'head', ax: 'y', a: 0.42, s: 'hold' }, { b: 'head', ax: 'x', a: -0.14, s: 'hold' }, { b: 'spine03', ax: 'y', a: 0.1, s: 'hold' }, { b: '*', ax: 'fist', a: 0.6, s: 'hold' }] },
+    { name: 'fist to heart', dur: 1.9, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.3, s: 'hold' }, { b: 'upperarm01R', ax: 'z', a: 0.32, s: 'hold' }, { b: 'lowerarm01R', ax: 'x', a: -1.75, s: 'hold' }, { b: 'lowerarm01R', ax: 'y', a: 0.95, s: 'hold' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'head', ax: 'x', a: 0.12, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.04, s: 'hold' }] },
+    { name: 'chest open, fists', dur: 1.6, tier: 3, moves: [{ b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.15, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: 0.24, s: 'hold', m: 1 }, { b: 'clavicle*', ax: 'x', a: 0.15, s: 'hold' }, { b: 'head', ax: 'x', a: -0.16, s: 'hold' }] }
   ],
   // the silent warrior: almost nothing, and that's the point
   warrior: [
@@ -55,18 +55,18 @@ export const REACTIONS: Record<CharacterId, Reaction[]> = {
     { name: 'shoulder roll', dur: 1.1, tier: 1, moves: [{ b: 'clavicleL', ax: 'x', a: 0.12, s: 'hit' }, { b: 'clavicleR', ax: 'x', a: 0.07, s: 'late' }, { b: '*', ax: 'fist', a: 0.8, s: 'hit' }] },
     { name: 'head tilt, click', dur: 0.9, tier: 1, moves: [{ b: 'head', ax: 'z', a: 0.14, s: 'hit' }, { b: 'neck01', ax: 'z', a: 0.05, s: 'hit' }] },
     { name: 'fists, twice', dur: 1.2, tier: 2, moves: [{ b: '*', ax: 'fist', a: 1, s: 'twice' }, { b: 'lowerarm01*', ax: 'z', a: 0.12, s: 'twice', m: 1 }] },
-    { name: 'shrug', dur: 1, tier: 2, moves: [{ b: 'clavicle*', ax: 'z', a: 0.14, s: 'hit', m: 1 }, { b: 'head', ax: 'x', a: -0.05, s: 'hit' }] },
-    { name: 'double flex', dur: 1.7, tier: 3, moves: [{ b: 'upperarm01*', ax: 'z', a: 1.35, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'z', a: 1.65, s: 'hold', m: 1 }, { b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.05, s: 'hold' }, { b: 'head', ax: 'x', a: -0.06, s: 'hold' }] },
+    { name: 'one sharp nod', dur: 0.8, tier: 2, moves: [{ b: 'head', ax: 'x', a: 0.18, s: 'hit' }, { b: 'neck01', ax: 'x', a: 0.06, s: 'hit' }, { b: '*', ax: 'fist', a: 0.7, s: 'hit' }] },
+    { name: 'checks the fist', dur: 1.8, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.35, s: 'hold' }, { b: 'lowerarm01R', ax: 'x', a: -1.45, s: 'hold' }, { b: 'lowerarm01R', ax: 'y', a: 0.35, s: 'hold' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'head', ax: 'x', a: 0.2, s: 'hold' }, { b: 'head', ax: 'y', a: -0.18, s: 'hold' }] },
     { name: 'chest out', dur: 1.3, tier: 3, moves: [{ b: 'spine02', ax: 'x', a: -0.1, s: 'hit' }, { b: 'spine03', ax: 'x', a: -0.05, s: 'hit' }, { b: 'upperarm01*', ax: 'z', a: 0.16, s: 'hit', m: 1 }, { b: '*', ax: 'fist', a: 1, s: 'hit' }] }
   ],
   // the underdog: scrappy, can't stand still
   underdog: [
-    { name: 'fist pump', dur: 1, tier: 1, moves: [{ b: 'upperarm01R', ax: 'z', a: -0.12, s: 'hit' }, { b: 'upperarm01R', ax: 'x', a: -0.3, s: 'hit' }, { b: 'lowerarm01R', ax: 'x', a: -1.95, s: 'hit' }, { b: 'spine02', ax: 'x', a: 0.04, s: 'hit' }, { b: 'R', ax: 'fist', a: 1, s: 'hit' }] },
-    { name: 'a bounce', dur: 1, tier: 1, moves: [{ b: 'spine01', ax: 'x', a: 0.05, s: 'twice' }, { b: 'head', ax: 'x', a: 0.08, s: 'twice' }, { b: 'clavicle*', ax: 'z', a: 0.06, s: 'twice', m: 1 }] },
-    { name: 'quick nods', dur: 0.9, tier: 2, moves: [{ b: 'head', ax: 'x', a: 0.14, s: 'twice' }, { b: '*', ax: 'fist', a: 0.8, s: 'hit' }] },
-    { name: 'jab, jab', dur: 1.1, tier: 2, moves: [{ b: 'upperarm01L', ax: 'x', a: -1.1, s: 'hit' }, { b: 'lowerarm01L', ax: 'x', a: -0.4, s: 'hit' }, { b: 'upperarm01R', ax: 'x', a: -1.1, s: 'late' }, { b: 'lowerarm01R', ax: 'x', a: -0.4, s: 'late' }, { b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine03', ax: 'y', a: 0.12, s: 'swing' }] },
-    { name: 'double pump', dur: 1.3, tier: 3, moves: [{ b: 'upperarm01R', ax: 'z', a: -0.15, s: 'twice' }, { b: 'upperarm01R', ax: 'x', a: -0.35, s: 'twice' }, { b: 'lowerarm01R', ax: 'x', a: -2, s: 'twice' }, { b: 'spine02', ax: 'x', a: 0.05, s: 'twice' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'head', ax: 'x', a: -0.1, s: 'twice' }] },
-    { name: 'both fists up', dur: 1.5, tier: 3, moves: [{ b: 'upperarm01*', ax: 'z', a: 2.25, s: 'hold', m: 1 }, { b: 'upperarm01*', ax: 'x', a: -0.2, s: 'hold' }, { b: 'lowerarm01*', ax: 'z', a: 0.45, s: 'hold', m: 1 }, { b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'head', ax: 'x', a: -0.16, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.06, s: 'hold' }] }
+    { name: 'fist pump', dur: 1, tier: 1, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.2, s: 'hit' }, { b: 'upperarm01R', ax: 'z', a: 0.12, s: 'hit' }, { b: 'lowerarm01R', ax: 'x', a: -1.7, s: 'hit' }, { b: 'lowerarm01R', ax: 'y', a: 0.7, s: 'hit' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.06, s: 'late' }, { b: 'head', ax: 'x', a: 0.08, s: 'late' }] },
+    { name: 'a bounce', dur: 1, tier: 1, moves: [{ b: 'spine01', ax: 'x', a: 0.05, s: 'twice' }, { b: 'head', ax: 'x', a: 0.08, s: 'twice' }, { b: 'clavicle*', ax: 'z', a: 0.06, s: 'twice', m: 1 }, { b: '*', ax: 'fist', a: 0.8, s: 'hold' }] },
+    { name: 'quick nods', dur: 0.9, tier: 2, moves: [{ b: 'head', ax: 'x', a: 0.14, s: 'twice' }, { b: '*', ax: 'fist', a: 0.9, s: 'hold' }] },
+    { name: 'neck roll', dur: 1.4, tier: 2, moves: [{ b: 'head', ax: 'z', a: 0.17, s: 'swing' }, { b: 'neck01', ax: 'z', a: 0.07, s: 'swing' }, { b: 'head', ax: 'x', a: 0.06, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: 0.05, s: 'hit', m: 1 }, { b: '*', ax: 'fist', a: 0.9, s: 'hold' }] },
+    { name: 'double pump', dur: 1.3, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.2, s: 'twice' }, { b: 'upperarm01R', ax: 'z', a: 0.12, s: 'twice' }, { b: 'lowerarm01R', ax: 'x', a: -1.75, s: 'twice' }, { b: 'lowerarm01R', ax: 'y', a: 0.7, s: 'twice' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.07, s: 'twice' }, { b: 'head', ax: 'x', a: 0.1, s: 'twice' }] },
+    { name: 'chest thump', dur: 1.4, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.25, s: 'hold' }, { b: 'upperarm01R', ax: 'z', a: 0.3, s: 'hold' }, { b: 'lowerarm01R', ax: 'x', a: -1.75, s: 'hold' }, { b: 'lowerarm01R', ax: 'y', a: 0.95, s: 'hold' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.05, s: 'twice' }, { b: 'head', ax: 'x', a: -0.1, s: 'late' }] }
   ],
   // the monk: still, slow, inward
   monk: [
@@ -74,17 +74,18 @@ export const REACTIONS: Record<CharacterId, Reaction[]> = {
     { name: 'a long breath out', dur: 2.4, tier: 1, moves: [{ b: 'spine02', ax: 'x', a: 0.05, s: 'hold' }, { b: 'clavicle*', ax: 'z', a: -0.06, s: 'hold', m: 1 }] },
     { name: 'eyes up, slowly', dur: 2.2, tier: 2, moves: [{ b: 'head', ax: 'x', a: -0.14, s: 'hold' }, { b: 'neck01', ax: 'x', a: -0.06, s: 'hold' }] },
     { name: 'a slow turn', dur: 2.4, tier: 2, moves: [{ b: 'head', ax: 'y', a: 0.16, s: 'swing' }, { b: 'spine03', ax: 'y', a: 0.04, s: 'swing' }] },
-    { name: 'hands meet', dur: 2.4, tier: 3, moves: [{ b: 'upperarm01*', ax: 'x', a: -0.16, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: 0.06, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'x', a: -0.7, s: 'hold' }, { b: 'lowerarm01*', ax: 'y', a: -0.5, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'tw', a: -0.45, s: 'hold', m: 1 }, { b: 'head', ax: 'x', a: 0.14, s: 'hold' }] },
+    { name: 'hands meet', dur: 2.4, tier: 3, moves: [{ b: 'upperarm01*', ax: 'x', a: -0.27, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: 0.1, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'x', a: -1.2, s: 'hold' }, { b: 'lowerarm01*', ax: 'y', a: -0.82, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'tw', a: -0.72, s: 'hold', m: 1 }, { b: 'head', ax: 'x', a: 0.14, s: 'hold' }] },
     { name: 'a deep bow', dur: 2.2, tier: 3, moves: [{ b: 'spine04', ax: 'x', a: 0.16, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.08, s: 'hold' }, { b: 'head', ax: 'x', a: 0.24, s: 'hold' }] }
   ],
-  // the phoenix: rising, fire under the skin
+  // the phoenix: rising, fire under the skin. Arms stay low (raising them hides the feather mantle), only the
+  // upper back arches (the lower back stretches the cape), and the shoulders come with it (or the mantle slides behind)
   phoenix: [
-    { name: 'flare', dur: 1.1, tier: 1, moves: [{ b: 'spine02', ax: 'x', a: -0.06, s: 'hit' }, { b: 'wings', ax: 'wing', a: 0.06, s: 'hit' }] },
-    { name: 'chin lifts', dur: 1.3, tier: 1, moves: [{ b: 'head', ax: 'x', a: -0.14, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.04, s: 'hit' }] },
-    { name: 'wings stir', dur: 1.4, tier: 2, moves: [{ b: 'wings', ax: 'wing', a: 0.06, s: 'twice' }, { b: 'clavicle*', ax: 'z', a: 0.05, s: 'twice', m: 1 }] },
-    { name: 'palms open', dur: 1.7, tier: 2, moves: [{ b: 'upperarm01*', ax: 'z', a: 0.25, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'tw', a: -0.6, s: 'hold', m: 1 }, { b: 'head', ax: 'x', a: -0.06, s: 'hold' }] },
-    { name: 'rise', dur: 1.8, tier: 3, moves: [{ b: 'spine02', ax: 'x', a: -0.1, s: 'hold' }, { b: 'spine01', ax: 'x', a: -0.05, s: 'hold' }, { b: 'head', ax: 'x', a: -0.16, s: 'hold' }, { b: 'wings', ax: 'wing', a: 0.05, s: 'hold' }] },
-    { name: 'arms rise', dur: 2, tier: 3, moves: [{ b: 'upperarm01*', ax: 'z', a: 0.55, s: 'hold', m: 1 }, { b: 'upperarm01*', ax: 'x', a: -0.2, s: 'hold' }, { b: 'lowerarm01*', ax: 'tw', a: -1, s: 'hold', m: 1 }, { b: 'wings', ax: 'wing', a: 0.05, s: 'hold' }, { b: 'head', ax: 'x', a: -0.1, s: 'hold' }] }
+    { name: 'flare', dur: 1.1, tier: 1, moves: [{ b: 'spine02', ax: 'x', a: -0.06, s: 'hit' }, { b: 'clavicle*', ax: 'x', a: 0.1, s: 'hit' }, { b: 'head', ax: 'x', a: -0.06, s: 'hit' }, { b: 'wings', ax: 'wing', a: 0.035, s: 'hit' }] },
+    { name: 'chin lifts', dur: 1.3, tier: 1, moves: [{ b: 'head', ax: 'x', a: -0.14, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.03, s: 'hit' }, { b: 'clavicle*', ax: 'x', a: 0.08, s: 'hit' }] },
+    { name: 'shoulders roll back', dur: 1.4, tier: 2, moves: [{ b: 'clavicle*', ax: 'x', a: 0.12, s: 'twice' }, { b: 'spine02', ax: 'x', a: -0.05, s: 'twice' }, { b: '*', ax: 'fist', a: 0.6, s: 'hold' }] },
+    { name: 'eyes down, then up', dur: 1.9, tier: 2, moves: [{ b: 'head', ax: 'x', a: 0.15, s: 'swing' }, { b: 'neck01', ax: 'x', a: 0.05, s: 'swing' }, { b: '*', ax: 'fist', a: 0.5, s: 'hold' }] },
+    { name: 'rise', dur: 1.8, tier: 3, moves: [{ b: 'spine02', ax: 'x', a: -0.11, s: 'hold' }, { b: 'head', ax: 'x', a: -0.16, s: 'hold' }, { b: 'clavicle*', ax: 'x', a: 0.1, s: 'hold' }] },
+    { name: 'fists of fire', dur: 1.7, tier: 3, moves: [{ b: '*', ax: 'fist', a: 1, s: 'hold' }, { b: 'lowerarm01*', ax: 'x', a: -0.45, s: 'hold' }, { b: 'spine02', ax: 'x', a: -0.06, s: 'hold' }, { b: 'clavicle*', ax: 'x', a: 0.1, s: 'hold' }, { b: 'head', ax: 'x', a: -0.1, s: 'hold' }] }
   ]
 };
 

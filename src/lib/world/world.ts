@@ -334,7 +334,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     mid = env(mid, a.mid, dt, 0.15, 0.6); high = env(high, a.high, dt, 0.05, 0.25); lvl = env(lvl, a.level, dt, 0.5, 1.6);
     if (a.beat > 0 && !reduce && r > 0.15) {
       lift = Math.min(1, lift + a.beat * 0.8);
-      const rp = ripples[ripI++ % ripples.length]; if (rp.t < 0 || rp.t > 0.5) rp.t = 0;
+      // a ripple only on the first beat of a bar or a drop: on every beat it read like a rhythm game
+      if (a.downbeat || a.drop) { const rp = ripples[ripI++ % ripples.length]; if (rp.t < 0 || rp.t > 0.5) rp.t = 0; }
     }
     lift = Math.max(0, lift - dt * 2.4);
     const B = bass * r, M = mid * r, H = high * r;
@@ -385,8 +386,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     if (ring2 >= 0) { ring2 += dt; if (ring2 > 0.55) { ring2 = -1; const rp = ripples[ripI++ % ripples.length]; rp.t = 0; } }
     if (ringT >= 0) { ringT += dt / 2.2; const s = 0.5 + ringT * 15; ring.scale.set(s, s, s); ringMat.opacity = Math.max(0, 0.9 * (1 - ringT)); if (ringT >= 1) ringT = -1; }
     for (const rp of ripples) {
-      if (rp.t < 0) continue; rp.t += dt / 1.8; const e = 1 - Math.pow(1 - rp.t, 2); rp.r.scale.setScalar(0.8 + e * 7);
-      rp.m.opacity = 0.22 * r * (1 - rp.t) * Math.min(1, rp.t * 8); if (rp.t >= 1) { rp.t = -1; rp.m.opacity = 0; }
+      if (rp.t < 0) continue; rp.t += dt / 2.2; const e = 1 - Math.pow(1 - rp.t, 2); rp.r.scale.setScalar(0.9 + e * 3.6);
+      rp.m.opacity = 0.16 * r * (1 - rp.t) * Math.min(1, rp.t * 6); if (rp.t >= 1) { rp.t = -1; rp.m.opacity = 0; }
     }
     // marks glow with the bass and sparkle with the highs
     glowMat.uniforms.t.value = time; glowMat.uniforms.high.value = H; pxU.value = pipe.pixelRatio;

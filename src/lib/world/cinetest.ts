@@ -38,6 +38,8 @@ export async function run() {
       if (cel != null) overlay(s.freeze ? () => world.freezeAt : null, at);
       return { name: s.name, landing: at, ended: () => ended };
     },
+    /** a task completed, `p` of the day done: for recording the task reactions in their world */
+    react(p: number) { world.react(p); },
     step
   };
 }

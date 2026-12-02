@@ -152,8 +152,9 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     // light strips in the floor, violet and cyan
     const strip = new THREE.BoxGeometry(1, 0.02, 0.06);
     const v = glowMat(0x8a6cff, 2.2), c = glowMat(0x58d6ff, 1.6); glows.push({ m: v, base: 2.2, k: 'B' }, { m: c, base: 1.6, k: 'H' });
-    add(instanced(strip, v, [{ p: [-3, 0.01, 1.5], s: [9, 1, 1] }, { p: [-3, 0.01, -2.5], s: [9, 1, 1] }, { p: [1.5, 0.01, -0.5], r: [0, Math.PI / 2, 0], s: [8, 1, 1] }], false));
-    add(instanced(strip, c, [{ p: [-7.5, 0.01, -0.5], r: [0, Math.PI / 2, 0], s: [8, 1, 1] }], false));
+    // behind the character, the full width of the hangar: never through the ring or ending mid-floor (that read as leftover geometry)
+    add(instanced(strip, v, [{ p: [0, 0.01, -2.6], s: [18, 1, 1] }, { p: [0, 0.01, -4.1], s: [18, 1, 1] }], false));
+    add(instanced(strip, c, [{ p: [0, 0.01, -5.6], s: [18, 1, 1] }], false));
     // hangar walls: ribbed bays behind, with lit seams
     const beam = new THREE.BoxGeometry(1, 1, 1); const steel = new THREE.MeshStandardMaterial({ color: L(0x26252c), roughness: 0.5, metalness: 0.6 });
     const ribs: Parameters<typeof instanced>[2] = [];
@@ -194,6 +195,9 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     const swingBag: Env['update'] = (t, a) => { hang.rotation.z = Math.sin(t * 0.9) * 0.012 + bagSw.step(t, (a.kick ?? 0) * 0.3 * (0.3 + a.B)); hang.rotation.y = bagTw.step(t, (a.snare ?? 0) * 0.25); };
     const neon = glowMat(0xff4fa8, 2.4), teal = glowMat(0x3ff0d8, 2); glows.push({ m: neon, base: 2.4, k: 'B' }, { m: teal, base: 2, k: 'H' });
     add(instanced(box, neon, [{ p: [3.6, 2.4, -6.4], s: [2.4, 0.1, 0.05] }, { p: [3.6, 2.9, -6.4], s: [1.6, 0.1, 0.05] }], false));
+    // the neon is a sign: a dark board on two posts behind it, so it doesn't float in the sky like a loading bar
+    const signBoard = new THREE.MeshStandardMaterial({ color: L(0x121014), roughness: 0.85, metalness: 0.2 });
+    add(instanced(box, signBoard, [{ p: [3.6, 2.65, -6.48], s: [2.9, 0.95, 0.06] }, { p: [2.4, 1.1, -6.5], s: [0.08, 2.2, 0.08] }, { p: [4.8, 1.1, -6.5], s: [0.08, 2.2, 0.08] }], false));
     add(instanced(box, teal, [{ p: [-10, 0.05, -6.3], s: [0.05, 0.05, 0.05] }], false));
     if (far) {
       // the city: lit windows painted into the towers' shader, so a whole skyline is a few draws
