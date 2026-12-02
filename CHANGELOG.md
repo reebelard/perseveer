@@ -2,6 +2,17 @@
 
 ## Unreleased · The Next Level
 
+### Stage 7 · Celebrations, starting with the underdog (2 Dec 2026)
+- **The celebration language in code:** build, a ramp into slow motion before the downbeat, the peak on the beat,
+  a held final frame. Each celebration carries its own body action (bone moves timed against the climax) and can
+  place the character, pull a hood back, or give the world its own beat. The three daily ones take turns (never the
+  same two days running); the fourth plays on 7, 30, 100 and 365 won days.
+- **The underdog's four:** Low hero (wraps, then he looks up), Shadowbox (jabs and a slip, the last straight held at
+  the lens), Hood back (the hood comes off on the beat), and the rare one, The edge (at the parapet as the city comes
+  on block by block). Recording: `aura-underdog-celebrations.mp4`.
+- **The held frame** reads the character's name in small caps, then "Day N. Won." (N is the run count).
+- **Fists:** the rebuilt characters measure their own finger-curl axis, so their hands close properly.
+
 ### Stage 6 · Approved items, part 1 (2 Dec 2026)
 - **Sound:** Modern UI is the only theme and it's on. Orchestral is removed from the app, the build and any device
   that had it; sound switches on once for everyone, and turning it off afterwards is kept.
