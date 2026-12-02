@@ -55,4 +55,13 @@ and USDA FoodData Central are reachable for the next food batch.
 
 | What | Source | Licence | Where it is used |
 |---|---|---|---|
-| Male Fight Idle Boxing Stance, Short Jab Cross, Breathing Idle, Idle Stand Looking Around (also downloaded, not shipped yet: Stretching Neck, Running Forwards To Standing Idle) | Adobe Mixamo, mixamo.com, downloaded 2 Dec 2026 on Vedanth's Adobe account | Mixamo terms: free to use in personal, commercial and non-profit projects; the raw animation files may not be redistributed on their own | `public/motion/*.json`: retargeted onto Aura's MakeHuman skeleton by `tools/characters/retarget.py` and baked into per-bone rotations. The original FBX files stay off the repo (kept in the private workspace only). |
+| Male Fight Idle Boxing Stance, Short Jab Cross, Breathing Idle, Idle Stand Looking Around, Stretching Neck, Running Forwards To Standing Idle, Climbing (pulling up to a ledge), Hanging Idle, Head Nod Yes, Start Walking, Male Fitness Idle With Breathing, Praying (kneeling to standing), Quick Formal Bow, Walking Turn 180 (Texting downloaded, not shipped) | Adobe Mixamo, mixamo.com, downloaded 2 Dec 2026 on Vedanth's Adobe account | Mixamo terms: free to use in personal, commercial and non-profit projects; the raw animation files may not be redistributed on their own | `public/motion/*.json`: retargeted onto Aura's MakeHuman skeleton by `tools/characters/retarget.py` and baked into per-bone rotations. The original FBX files stay off the repo (kept in the private workspace only). |
+
+## First Light (Stage 8)
+
+| What | Source | Licence | Where it is used |
+|---|---|---|---|
+| Body, skin (young light male, re-toned to brown on disk), eyes, brows (eyebrow001), lashes, hair (short02), teeth, shoes (shoes06) | MakeHuman CC0 asset packs via MPFB2 | CC0 | `public/characters/firstlight/` |
+| Fabric082A (top, tights), Fabric070 (shorts), Concrete047A (terrace), Concrete036 (parapet, stair room), PaintedMetal006 (bar, pipes, door) | ambientCG | CC0 | First Light's character and terrace |
+| exterior_aircon_unit, plastic_crate_02, power_box_01 | Poly Haven | CC0 | the terrace |
+| The neighbourhood backdrop (houses, tanks, palms, towers, sky) | made procedurally in Blender (`tools/world/backdrop_firstlight.py`) | ours | `public/world/firstlight/` |

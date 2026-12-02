@@ -2,6 +2,32 @@
 
 ## Unreleased · The Next Level
 
+### Stage 8 · Motion capture, First Light, celebrations for everyone (2 Dec 2026)
+- **Motion capture (Mixamo):** clips are retargeted onto Aura's shared skeleton in Blender
+  (`tools/characters/retarget.py`: each bone's world rotation carried over through a T-pose correction, baked as local
+  rotations, the hips as a root offset) and played by the celebrations, blended over the procedural pose. Travelling
+  clips can end on a mark. Only the baked rotations ship; the original files stay off the repo.
+- **First Light, his own character:** a runner on the MPFB2 base (brown skin, short dark hair, a black long-sleeve
+  training top, shorts over tights, worn grey running shoes, a sports watch, headphones round his neck). The fitted
+  garments grow from the body itself and the skin under them is removed, so nothing pokes through.
+- **His world, direction C:** a Bengaluru terrace before dawn (weathered concrete, a plastered parapet, the stair room
+  with a black water tank on top, a TV antenna and a dish, overhead wires, an AC unit, his green pull-up bar), in
+  front of the neighbourhood rendered in Cycles: low houses with water tanks, coconut palms, a few towers in the haze.
+  The sky goes from indigo to sunrise as the day fills.
+- **His four celebrations:** Low hero (a muscle-up, the top held on the beat), Friend filming (a sprint that ends with
+  hands on his head, turning to the lens), Selfie (a look at the watch, a breath out, a nod), and the rare First light
+  (he walks to the parapet and the sun breaks over the city on the drop).
+- **Celebrations for the other five:** the hero (stands from one knee; through the ruins; head up in the rain; the
+  edge), the silent warrior (plants the staff; one staff turn; opens his eyes; into the grove), the machine (locks
+  out; neck roll and a hard stop; visor close-up; out of the hangar), the monk (palms open; the bow; eyes open; the
+  steps) and the phoenix (low hero; out of the smoke with a wing beat; embers; the turn). The old orbit and crane
+  cinematics are retired. Eyes can close and open on the beat.
+- **No music, no silence:** a short synthesised bed builds to the climax when no song is playing.
+- **The select screen:** the underdog and First Light stand in front of their own pre-rendered cities.
+- **Fixes:** the underdog's hood pull uses a measured hands-behind-head pose (his hands no longer meet in front of his
+  face); the skin under his sweatshirt is gone, so raised arms can't poke through; his joggers and wraps sit a stop
+  darker; the rebuilt characters' eyes no longer bloom white.
+
 ### Stage 7 · Celebrations, starting with the underdog (2 Dec 2026)
 - **The celebration language in code:** build, a ramp into slow motion before the downbeat, the peak on the beat,
   a held final frame. Each celebration carries its own body action (bone moves timed against the climax) and can
