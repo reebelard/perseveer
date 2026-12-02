@@ -21,9 +21,9 @@ Tag pushes from the command line are blocked in this setup; use the GitHub page.
 
 ## Sound themes
 - The pack files are licensed for use inside the app only. **Never commit them, plain or encrypted**: `*.aurasound`, `*.enc` and `public/sounds/` are in `.gitignore`.
-- Rebuild from the source packs: `python3 tools/sounds/build_packs.py "<Modern UI Vol.1 folder>" <orchestral folder> <out folder>` (needs `ffmpeg`). It writes `modern.aurasound`, `orchestral.aurasound` and `sound-map.md`.
+- Rebuild from the source packs: `python3 tools/sounds/build_packs.py "<Modern UI Vol.1 folder>" <out folder>` (needs `ffmpeg`). It writes `modern.aurasound` and `sound-map.md`. Modern is the only theme since 2 Dec 2026; Orchestral and Sci-Fi were dropped.
 - Encrypt for shipping: `AURA_SOUND_KEY=<64 hex chars> node tools/sounds/encrypt.mjs <out>/*.aurasound --out public/sounds`. The key lives in `.env.local` as `VITE_SOUND_KEY` (never committed) and in the GitHub secret `AURA_SOUND_KEY`.
-- How a build gets them: CI downloads `modern.aurasound.enc` and `orchestral.aurasound.enc` from the private folder in the secret `AURA_SOUND_URL` into `public/sounds/`, and bakes `VITE_SOUND_KEY` and `VITE_SOUND_CLOUD` into the app. On first launch Aura installs both themes from the bundled files; "Download again" in Settings fetches the same files from `AURA_SOUND_URL`.
+- How a build gets them: CI downloads `modern.aurasound.enc` from the private folder in the secret `AURA_SOUND_URL` into `public/sounds/`, and bakes `VITE_SOUND_KEY` and `VITE_SOUND_CLOUD` into the app. On first launch Aura installs the theme from the bundled file and switches it on; "Download again" in Settings fetches the same files from `AURA_SOUND_URL`.
 - To map a different sound to an event, edit the table in `build_packs.py`, rebuild, re-encrypt, upload, and bump the theme's `version`.
 - Check every sound: Settings → Sound plays each event; the QA script `snd.py` checks that all 20 events decode and play in both themes.
 - Credit "Sounds and music by Romain Raynal" stays in Settings → Credits.

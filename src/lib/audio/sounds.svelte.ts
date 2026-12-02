@@ -1,5 +1,5 @@
 /**
- * Interface sounds: themes built from Romain Raynal's Open Sounds packs (Modern, Orchestral).
+ * Interface sounds: one theme, built from Romain Raynal's Open Sounds pack Modern UI Vol.1.
  * A theme is one .aurasound file, imported from a file or downloaded from the user's own storage link,
  * then kept whole on the device (works offline). Only the active theme is decoded and held in memory.
  * Sounds sit under the music: their own volume, a mute, and loudness matched by role when the packs were built.
@@ -8,8 +8,7 @@ import { db, getSetting, setSetting, type SoundPack } from '../db';
 
 export type SoundEvent = 'hover' | 'tap' | 'toggleOn' | 'toggleOff' | 'open' | 'close' | 'transition' | 'taskDone' | 'taskUndo' | 'foodLogged' | 'confirm' | 'delete' | 'error' | 'notify' | 'allDone' | 'milestone' | 'seal' | 'welcome' | 'songChange' | 'reset';
 export const THEMES = [
-  { id: 'modern', name: 'Modern', blurb: 'Clean, light UI sounds. Sits quietly under any song.' },
-  { id: 'orchestral', name: 'Orchestral', blurb: 'The same quiet taps, with orchestral hits and swells for the big moments.' }
+  { id: 'modern', name: 'Modern', blurb: 'Clean, light UI sounds. Sits quietly under any song.' }
 ] as const;
 export type ThemeId = (typeof THEMES)[number]['id'];
 interface Header { magic: string; id: string; name: string; version: number; credit: string; licence: string; events: Record<string, { file: string; role: string }>; files: { name: string; offset: number; size: number; type: string; seconds: number }[] }
@@ -43,9 +42,13 @@ class Sounds {
     await this.refreshInstalled();
     // the themes ship inside the app: install any that aren't on this device yet, offline, before anything plays
     for (const t of THEMES) if (!this.installed[t.id]) { try { await this.importFile(await this.fetchPack(BUNDLED(t.id)), false); } catch (e) { console.warn('sound theme', t.id, (e as Error).message); } }
-    const want = await getSetting<ThemeId | 'off' | null>('soundTheme', null);
-    // default: Modern once it's on the device (see the recommendation in the concept doc)
-    const t = want ?? (this.installed.modern ? 'modern' : 'off');
+    // Modern is the only theme (2 Dec 2026). Anything else on the device goes, and sound is switched on once.
+    for (const id of Object.keys(this.installed)) if (!THEMES.some((t) => t.id === id)) await db.soundpacks.delete(id);
+    await this.refreshInstalled();
+    let want = await getSetting<string | null>('soundTheme', null);
+    if (!(await getSetting('soundModernOnly', false))) { want = null; await setSetting('soundModernOnly', true); }
+    const t: ThemeId | 'off' = want === 'off' ? 'off' : this.installed.modern ? 'modern' : 'off';
+    if (want !== t && t !== 'off') await setSetting('soundTheme', t);
     await this.use(t, false);
   }
   private async refreshInstalled() {
@@ -128,7 +131,7 @@ class Sounds {
 /** Tests only (?debug): every sound that played, as theme:event. */
 const LOG: string[] | null = typeof location !== 'undefined' && location.search.includes('debug') ? ((window as unknown as { __soundLog: string[] }).__soundLog = []) : null;
 export const sounds = new Sounds();
-if (LOG) (window as unknown as Record<string, unknown>).__sounds = sounds;
+if (LOG) Object.assign(window as unknown as Record<string, unknown>, { __sounds: sounds, __db: db });
 
 /* Where the themes live: inside the app (offline), and a private cloud copy for re-downloading. Both are encrypted:
    the licence allows the sounds inside the app, not the files on their own, so they never go in the public repo.

@@ -147,8 +147,8 @@
 
   <section>
     <h3>Sound</h3>
-    <div class="seg three" role="radiogroup" aria-label="Sound theme">
-      {#each THEMES as t (t.id)}<button role="radio" aria-checked={sounds.theme === t.id} disabled={!sounds.installed[t.id]} onclick={() => sounds.use(t.id)}>{t.name}</button>{/each}
+    <div class="seg two" role="radiogroup" aria-label="Sound">
+      {#each THEMES as t (t.id)}<button role="radio" aria-checked={sounds.theme === t.id} disabled={!sounds.installed[t.id]} onclick={() => sounds.use(t.id)}>On</button>{/each}
       <button role="radio" aria-checked={sounds.theme === 'off'} onclick={() => sounds.use('off')}>Off</button>
     </div>
     {#each THEMES as t (t.id)}
@@ -197,7 +197,7 @@
 
   <section>
     <h3>Credits</h3>
-    <p class="note">Sounds by Romain Raynal (Open Sounds). Music by Romain Raynal. Food values: Indian Nutrient Databank (Vijayakumar et al., 2024); IFCT 2017 (ICMR-NIN); USDA FoodData Central, via TempoLife (tempolife.app), CC BY 4.0. Characters built on MakeHuman (CC0).</p>
+    <p class="note">Sounds by Romain Raynal (Open Sounds, Modern UI Vol.1). Food values: Indian Nutrient Databank (Vijayakumar et al., 2024); IFCT 2017 (ICMR-NIN); USDA FoodData Central, via TempoLife (tempolife.app), CC BY 4.0. Characters built on MakeHuman (CC0).</p>
   </section>
   <button class="close" onclick={onclose}>Close</button>
 </div>
@@ -222,6 +222,7 @@
   .seg { display: grid; grid-template-columns: 1.4fr 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
   .seg.five { grid-template-columns: repeat(5, 1fr); }
   .seg.three { grid-template-columns: repeat(3, 1fr); }
+  .seg.two { grid-template-columns: 1fr 1fr; }
   .seg.four { grid-template-columns: repeat(4, 1fr); }
   .fl { font-size: 13px; color: var(--text); }
   .time { width: auto; min-height: 32px; margin-left: auto; padding: 0 8px; }

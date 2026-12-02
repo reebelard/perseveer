@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Builds Aura's two sound themes from Romain Raynal's Open Sounds packs (Modern UI Vol.1, Orchestral Vol.1).
+Builds Aura's sound theme from Romain Raynal's Open Sounds pack Modern UI Vol.1.
 
-  build_packs.py <modern-folder> <orchestral-folder> <out-folder>
+  build_packs.py <modern-folder> <out-folder>                       (the shipped theme, Modern only)
+  build_packs.py <modern-folder> <orchestral-folder> <out-folder>   (also the retired Orchestral theme)
 
 For every interface event it picks a sound, trims the silence at the start (so it fires instantly), matches
 loudness by role (frequent sounds quiet, big moments fuller, and the same in both themes), encodes Opus, and
@@ -17,7 +18,9 @@ the public repo: they live in the user's own storage and are imported or downloa
 import json, struct, subprocess, sys, pathlib, tempfile
 import numpy as np
 
-MODERN, ORCH, OUT = map(pathlib.Path, sys.argv[1:4]); OUT.mkdir(parents=True, exist_ok=True)
+if len(sys.argv) == 3: MODERN, OUT = map(pathlib.Path, sys.argv[1:3]); ORCH = None
+else: MODERN, ORCH, OUT = map(pathlib.Path, sys.argv[1:4])
+OUT.mkdir(parents=True, exist_ok=True)
 SR = 48000
 
 # role: target loudness (mean dB of the trimmed sound) so equal roles sound equally loud in both themes
@@ -129,8 +132,15 @@ def pack(theme_id, name, mapping, licence, credit):
     print(out, round(out.stat().st_size / 1024), 'KB')
     return rows
 
-lic_modern = (MODERN / 'Readme_Modern-UI-Vol1.txt').read_text(); lic_orch = (ORCH / 'Readme_Orchestral-Vol1.txt').read_text()
+lic_modern = (MODERN / 'Readme_Modern-UI-Vol1.txt').read_text()
 modern_rows = pack('modern', 'Modern', MODERN_MAP, lic_modern, 'Sounds by Romain Raynal (Open Sounds, Modern UI Vol.1)')
+if ORCH is None:
+    md = ['# Aura sound map', '', 'Every interface event and the sound it plays. Loudness is matched by role, so everything sits under the music.', '',
+          '| Event | When it plays | Role | Sound |', '|---|---|---|---|']
+    md += [f'| {ev} | {what} | {EVENTS[ev][0]} | {src} |' for ev, what, src, _ in modern_rows]
+    md += ['', 'Licence: Modern UI Vol.1 by Romain Raynal (Open Sounds). Use in personal and commercial apps is allowed, and editing is allowed. Redistributing the files on their own is not, so they stay out of the public repo. Credit: "Sounds by Romain Raynal".']
+    (OUT / 'sound-map.md').write_text('\n'.join(md) + '\n'); print('ok'); sys.exit()
+lic_orch = (ORCH / 'Readme_Orchestral-Vol1.txt').read_text()
 orch_map = {**MODERN_MAP, **ORCH_CUTS}
 orch_rows = pack('orchestral', 'Orchestral', orch_map, lic_modern + '\n\n' + lic_orch, 'Music by Romain Raynal (Open Sounds, Orchestral Vol.1). Sounds by Romain Raynal (Modern UI Vol.1)')
 

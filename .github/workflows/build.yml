@@ -35,14 +35,14 @@ jobs:
       - run: npm ci
       # The sound themes ship inside the app, encrypted, but never live in this public repo: they're fetched from a
       # private location. Secrets (Settings > Secrets and variables > Actions): AURA_SOUND_URL (the folder holding
-      # modern.aurasound.enc and orchestral.aurasound.enc) and AURA_SOUND_KEY (their key). Without them, the app
+      # modern.aurasound.enc) and AURA_SOUND_KEY (their key). Without them, the app
       # builds without themes, and they can still be imported in Settings.
       - name: Fetch the sound themes
         shell: bash
         env: { SOUND_URL: '${{ secrets.AURA_SOUND_URL }}' }
         run: |
           if [ -n "$SOUND_URL" ]; then mkdir -p public/sounds
-            for t in modern orchestral; do curl -fsSL "${SOUND_URL%/}/$t.aurasound.enc" -o "public/sounds/$t.aurasound.enc"; done
+            for t in modern; do curl -fsSL "${SOUND_URL%/}/$t.aurasound.enc" -o "public/sounds/$t.aurasound.enc"; done
           else echo "No AURA_SOUND_URL: building without bundled sound themes"; fi
       - run: npx tauri build
         env:
