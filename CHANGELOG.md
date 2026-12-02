@@ -19,6 +19,10 @@
 - **Comeback:** the first win of a new run (after a Day One or a reset) gets its own dawn grade and the line
   "Back. The first win of the new run."
 - **Victory sound per world:** the same low hit, tuned to each world (speed and a low-pass), under the song.
+- **The fixed diet:** one day of six meals from a picked list of foods (vegetarian plus at most two whole eggs,
+  early-morning training): ~2,900 kcal, ~164 g protein, ~404 g carbs, ~66 g fat, all from Aura's own food tables.
+  The Food tab lists the meals with one-tap logging ("Logged."), the next one highlighted. Existing targets switch to
+  the diet's once; with none set, the card offers them (`src/lib/food/diet.ts`, with tests).
 - **The reel:** every won day's final frame is kept; Days shows them newest first. Tap to replay, Save for the
   full-size frame.
 
