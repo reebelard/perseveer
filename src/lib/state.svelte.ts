@@ -1,5 +1,6 @@
 import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry, type OwnFood, type Targets, type Meal, type SavedMeal } from './db';
 import type { Food } from './food/search';
+import { DIET, DIET_TARGETS, type DietMeal } from './food/diet';
 import { dayKey, addDays } from './time';
 
 export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
@@ -113,6 +114,10 @@ class App {
     this.tomorrow = (await db.tasks.where('date').equals(addDays(this.today, 1)).sortBy('order')).map(withUid);
     this.tomorrowSealed = !!(await db.days.get(addDays(this.today, 1)))?.sealedAt;
     this.entries = (await db.entries.where('date').equals(this.today).sortBy('at')).map((e) => ({ ...e, uid: e.uid ?? 'db' + e.id }));
+    this.dietDone = await getSetting<string[]>('dietLog:' + this.today, []);
+    // the fixed diet (2 Dec 2026) replaces existing food targets once; editing them afterwards is kept.
+    // With no targets yet (a fresh install), the diet card offers them instead of imposing a food must.
+    if (this.targets && !(await getSetting('dietTargetsSet', false))) { await this.setTargets({ ...DIET_TARGETS }); await setSetting('dietTargetsSet', true); }
     this.ownFoods = await db.foods.toArray();
     await this.loadRecent();
     this.savedMeals = await getSetting<SavedMeal[]>('savedMeals', []);
@@ -258,6 +263,16 @@ class App {
     this.savedMeals = [...this.savedMeals, m]; await setSetting('savedMeals', $state.snapshot(this.savedMeals));
   }
   async removeSavedMeal(id: string) { this.savedMeals = this.savedMeals.filter((m) => m.id !== id); await setSetting('savedMeals', $state.snapshot(this.savedMeals)); }
+  /* ---------- the fixed diet: each meal logs with one tap ---------- */
+  dietDone = $state<string[]>([]);
+  diet = DIET;
+  async useDietTargets() { await this.setTargets({ ...DIET_TARGETS }); await setSetting('dietTargetsSet', true); }
+  logDiet(m: DietMeal): boolean {
+    if (this.dietDone.includes(m.key)) return false;
+    let won = false; for (const it of m.items) won = this.relog(it, m.meal) || won;
+    this.dietDone = [...this.dietDone, m.key]; void setSetting('dietLog:' + this.today, $state.snapshot(this.dietDone));
+    return won;
+  }
   /** Log every item of a saved meal; true when it wins the day. */
   logSaved(m: SavedMeal, meal: Meal = mealNow()): boolean { let won = false; for (const it of m.items) won = this.relog(it, meal) || won; return won; }
   /** The last 7 days before `date` that had food logged: average calories and protein, and the best protein sources. */

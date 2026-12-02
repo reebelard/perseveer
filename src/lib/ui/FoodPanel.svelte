@@ -11,6 +11,7 @@
   import { fly, slide } from 'svelte/transition';
   import { app, mealOf, mealNow, MEAL_NAMES } from '../state.svelte';
   import type { Entry, Meal, SavedMeal } from '../db';
+  import { DIET_TARGETS } from '../food/diet';
   import { grams, portionLabel, type Food, type Match } from '../food/search';
   import { warm, load, ready, resolveNow, learn, sourceOf, claudeEstimate } from '../food/store';
   import { getSetting } from '../db';
@@ -182,6 +183,10 @@
   let naming = $state<Meal | null>(null), mealName = $state('');
   async function keepMeal(m: { k: Meal; es: Entry[] }) { if (!mealName.trim()) return; await app.saveMeal(mealName, m.es); naming = null; mealName = ''; sounds.play('confirm'); tab = 'saved'; }
   function logSaved(m: SavedMeal) { done(app.logSaved(m, target)); }
+  /* the fixed diet: today's six meals, one tap each */
+  let dietOpen = $state<string | null>(null);
+  const dietNext = $derived(app.diet.find((m) => !app.dietDone.includes(m.key))?.key ?? null);
+  function logDiet(m: (typeof app.diet)[number]) { done(app.logDiet(m)); }
 
   /* insights */
   let week = $state<Awaited<ReturnType<typeof app.foodWeek>> | null>(null);
@@ -227,6 +232,30 @@
           </div>
         {/each}
       </div>
+    </section>
+  {/if}
+
+  <!-- the diet: the same day, every day -->
+  {#if isToday}
+    <section class="diet" aria-label="Your diet">
+      <p class="label">Your diet <small>{app.dietDone.length} of {app.diet.length} logged</small></p>
+      {#if !app.targets || app.targets.kcal !== DIET_TARGETS.kcal || app.targets.p !== DIET_TARGETS.p}
+        <p class="dt">The diet's day is {fmt(DIET_TARGETS.kcal)} kcal · {DIET_TARGETS.p} g protein. <button onclick={() => app.useDietTargets()}>Use as targets</button></p>
+      {/if}
+      <ol>
+        {#each app.diet as m (m.key)}
+          {@const k = m.items.reduce((a, i) => a + i.kcal, 0)}
+          {@const pr = m.items.reduce((a, i) => a + i.p, 0)}
+          {@const isDone = app.dietDone.includes(m.key)}
+          <li class:done={isDone} class:next={m.key === dietNext}>
+            <button class="dm" onclick={() => (dietOpen = dietOpen === m.key ? null : m.key)} aria-expanded={dietOpen === m.key}>
+              <span class="t">{m.time}</span><span class="n">{m.name}</span><span class="v">{fmt(k)} kcal · {fmt(pr)} g P</span>
+            </button>
+            <button class="dl" disabled={isDone} onclick={() => logDiet(m)} aria-label={isDone ? `${m.name} logged` : `Log ${m.name}`}>{isDone ? 'Logged.' : 'Log'}</button>
+            {#if dietOpen === m.key}<ul class="items">{#each m.items as i (i.name + i.grams)}<li><span>{i.how}</span><small>{fmt(i.kcal)} kcal · {fmt(i.p)} g P</small></li>{/each}</ul>{/if}
+          </li>
+        {/each}
+      </ol>
     </section>
   {/if}
 
@@ -470,6 +499,25 @@
   .recent { display: flex; flex-wrap: wrap; gap: 6px; }
   .recent button { display: inline-flex; align-items: baseline; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: var(--radius-full); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 12px; cursor: pointer; }
   .recent small { color: var(--text-muted); font-size: 11px; }
+  .diet { margin: 4px 0 14px; }
+  .diet .dt { margin: 4px 0 0; font-size: 12px; color: var(--text-secondary); }
+  .diet .dt button { margin-left: 6px; min-height: 28px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text); font-size: 12px; cursor: pointer; }
+  .diet .label small { color: var(--text-muted); font-weight: 400; margin-left: 6px; text-transform: none; letter-spacing: 0; }
+  .diet ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+  .diet ol > li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; border-radius: var(--radius-sm); }
+  .diet .dm { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: baseline; min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; color: var(--text-secondary); text-align: left; cursor: pointer; font-size: 13px; }
+  .diet .dm .t { color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .diet .dm .n { color: var(--text); }
+  .diet .dm .v { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .diet li.next .dm { border-color: var(--id); }
+  .diet li.done .dm { opacity: .55; }
+  .diet .dl { min-height: 40px; min-width: 76px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; font-size: 13px; }
+  .diet li.next .dl { background: var(--id); border-color: var(--id); color: #0b0b0c; }
+  .diet .dl:disabled { cursor: default; color: var(--text-muted); background: none; border-color: transparent; }
+  .diet .items { grid-column: 1 / -1; list-style: none; margin: 2px 0 6px; padding: 0 10px 0 64px; display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+  .diet .items li { display: flex; justify-content: space-between; gap: 10px; }
+  .diet .items small { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  @media (hover: hover) { .diet .dm:hover { color: var(--text); border-color: var(--line-strong); } .diet .dl:not(:disabled):hover { border-color: var(--id); } }
   .saved { display: inline-flex; }
   .saved > button:first-child { border-radius: var(--radius-full) 0 0 var(--radius-full); }
   .saved .x { border-radius: 0 var(--radius-full) var(--radius-full) 0; border-left: 0; padding: 0 9px; }
