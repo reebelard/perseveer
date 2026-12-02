@@ -40,6 +40,8 @@ A fresh reviewer judged every reaction, world, cinematic and screen on one quest
 - No cinematic frames a face in close-up any more (the machine's did, with glowing eyes); his legless overhead shot is gone too.
 - The underdog's floating neon is now a sign on posts; the hangar's stray floor lines run behind the character; floor ripples come once a bar and stay small (on every beat they looked like a rhythm game); the underdog's towel no longer glows like a tube.
 - Food shows the words you typed ("Curd", not "Yogurt, plain, whole milk"); the table's name stays in the source line.
+- The Day One moment ends with two thin rings from the feet as the light returns, not the win's shockwave (it read like a game effect).
+- The built-in smoothness test measures the day-won celebration too, and runs from Settings.
 
 ## 0.4.0 · The Final Update (29 Nov 2026)
 

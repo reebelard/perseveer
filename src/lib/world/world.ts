@@ -161,7 +161,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const ripples = [0, 1, 2].map(() => {
     const m = new THREE.MeshBasicMaterial({ color: idCol.clone().lerp(L(0xffb27a), 0.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
     const r = new THREE.Mesh(new THREE.RingGeometry(0.97, 1, 96), m); r.rotation.x = -Math.PI / 2; r.position.y = 0.03; scene.add(r);
-    return { r, m, t: -1 };
+    return { r, m, t: -1, k: 0 }; // k: a strength of its own (the Day One rings), else the day's progress
   });
   let ripI = 0;
 
@@ -328,14 +328,17 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     // music, scaled by how much of the day is done
     focusK += (focusT - focusK) * Math.min(1, dt * 0.5);
     if (dropT >= 0) { dropT += rdt; dropK = dropT < 0.35 ? attack(dropT / 0.35) * 0.88 : Math.max(0, 0.88 * (1 - release(Math.min(1, (dropT - 0.35) / 2.2))));
-      if (dropT > 0.55 && ringT < 0 && !reduce) ringT = 0; if (dropT > 2.6) { dropT = -1; dropK = 0; } }
+      // getting back up: two thin rings from the feet as the light returns (the win's shockwave read like a game effect here)
+      if (!reduce && dropT - rdt <= 0.55 && dropT > 0.55) { const rp = ripples[ripI++ % ripples.length]; rp.t = 0; rp.k = 0.9; }
+      if (!reduce && dropT - rdt <= 1.05 && dropT > 1.05) { const rp = ripples[ripI++ % ripples.length]; rp.t = 0; rp.k = 0.6; }
+      if (dropT > 2.6) { dropT = -1; dropK = 0; } }
     const a = phase === 'day' ? music() : SILENT, r = V.react * (1 - 0.7 * focusK);
     bass = env(bass, a.bass, dt, reduce ? 0.4 : 0.07, reduce ? 0.9 : 0.32);
     mid = env(mid, a.mid, dt, 0.15, 0.6); high = env(high, a.high, dt, 0.05, 0.25); lvl = env(lvl, a.level, dt, 0.5, 1.6);
     if (a.beat > 0 && !reduce && r > 0.15) {
       lift = Math.min(1, lift + a.beat * 0.8);
       // a ripple only on the first beat of a bar or a drop: on every beat it read like a rhythm game
-      if (a.downbeat || a.drop) { const rp = ripples[ripI++ % ripples.length]; if (rp.t < 0 || rp.t > 0.5) rp.t = 0; }
+      if (a.downbeat || a.drop) { const rp = ripples[ripI++ % ripples.length]; if (rp.t < 0 || rp.t > 0.5) { rp.t = 0; rp.k = 0; } }
     }
     lift = Math.max(0, lift - dt * 2.4);
     const B = bass * r, M = mid * r, H = high * r;
@@ -383,11 +386,11 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     emberMats.forEach((m) => (m.emissiveIntensity = 0.6 + V.key * 0.6 + V.flare * 4 + B * 1.4));
     coalMats.forEach((m) => (m.emissiveIntensity = 0.35 + V.key * 0.5 + V.flare * 2.2 + Math.sin(time * 2.3) * 0.08 + B * 0.9));
     bloom.strength = (0.55 + cw * 0.18 * cineLit * (1 - burst * 0.3) + V.flare * 0.6 + breathe * 0.12 + 0.12 * mE + 0.08 * mW + 0.1 * dropLift) * (0.6 + 0.4 * high2) * (1 - 0.3 * focusK); bloom.radius = 0.55 + 0.25 * mC + 0.15 * mW; heat.uniforms.time.value = time; heat.uniforms.amt.value = reduce ? 0 : 0.3 + V.key * 0.4 + V.flare * 0.6;
-    if (ring2 >= 0) { ring2 += dt; if (ring2 > 0.55) { ring2 = -1; const rp = ripples[ripI++ % ripples.length]; rp.t = 0; } }
+    if (ring2 >= 0) { ring2 += dt; if (ring2 > 0.55) { ring2 = -1; const rp = ripples[ripI++ % ripples.length]; rp.t = 0; rp.k = 0; } }
     if (ringT >= 0) { ringT += dt / 2.2; const s = 0.5 + ringT * 15; ring.scale.set(s, s, s); ringMat.opacity = Math.max(0, 0.9 * (1 - ringT)); if (ringT >= 1) ringT = -1; }
     for (const rp of ripples) {
       if (rp.t < 0) continue; rp.t += dt / 2.2; const e = 1 - Math.pow(1 - rp.t, 2); rp.r.scale.setScalar(0.9 + e * 3.6);
-      rp.m.opacity = 0.16 * r * (1 - rp.t) * Math.min(1, rp.t * 6); if (rp.t >= 1) { rp.t = -1; rp.m.opacity = 0; }
+      rp.m.opacity = 0.16 * Math.max(r, rp.k) * (1 - rp.t) * Math.min(1, rp.t * 6); if (rp.t >= 1) { rp.t = -1; rp.m.opacity = 0; }
     }
     // marks glow with the bass and sparkle with the highs
     glowMat.uniforms.t.value = time; glowMat.uniforms.high.value = H; pxU.value = pipe.pixelRatio;
