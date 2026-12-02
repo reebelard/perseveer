@@ -2,6 +2,26 @@
 
 ## Unreleased · The Next Level
 
+### Stage 6 · Approved items, part 1 (2 Dec 2026)
+- **Sound:** Modern UI is the only theme and it's on. Orchestral is removed from the app, the build and any device
+  that had it; sound switches on once for everyone, and turning it off afterwards is kept.
+- **The underdog, rebuilt (for approval):** a new body on MPFB2 (MakeHuman, CC0) with a real face, skin, eyes, brows
+  and lashes; a charcoal fleece hoodie with the hood up, grey joggers, black sneakers and teal hand wraps, all with
+  ambientCG fabric textures. The rig matches the old one's bone axes, so every pose, reaction and fist still works.
+- **His world, rebuilt (direction C, for approval):** a textured rooftop set made in Blender (wet asphalt, a concrete
+  parapet with a railing, an I-beam frame for the bag, a tyre, a boombox on a crate, AC units; ambient occlusion
+  baked into the roof) in front of a city rendered with Cycles, in a night and a dusk state that follow the real
+  hour. The windows still brighten with the music, the bag still swings on the kick, the sign still pulses, rain falls.
+- **The last task's moment:** the music closes for a bar after the final tick and opens on the downbeat the
+  celebration's climax lands on.
+- **Golden day:** every task done and every food target hit gives a warmer light for the day and a gold rule under
+  "Won.", with "every target hit".
+- **Comeback:** the first win of a new run (after a Day One or a reset) gets its own dawn grade and the line
+  "Back. The first win of the new run."
+- **Victory sound per world:** the same low hit, tuned to each world (speed and a low-pass), under the song.
+- **The reel:** every won day's final frame is kept; Days shows them newest first. Tap to replay, Save for the
+  full-size frame.
+
 Built from the brief "Aura · The Next Level", one working commit per stage.
 
 ### Stage 1 · Sound and the moment after a win

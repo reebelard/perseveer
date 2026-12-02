@@ -18,6 +18,17 @@
   let detail = $state<{ tasks: Task[]; entries: Entry[]; cine: { c: string; v: number; m: boolean } | null; song: string | null } | null>(null);
 
   $effect(() => { void app.streak; void app.wonToday; app.history().then((h) => (data = h)); });
+  /* ---------- the reel: every won day's final frame, newest first; tap to replay, save the full frame ---------- */
+  let reel = $state<{ date: string; url: string; grade?: string }[]>([]);
+  $effect(() => {
+    void app.wonToday; let urls: string[] = [];
+    app.frames().then((fs) => { reel = fs.map((f) => ({ date: f.date, url: URL.createObjectURL(f.thumb), grade: f.grade })); urls = reel.map((r) => r.url); });
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  });
+  async function saveFrame(date: string) {
+    const f = (await app.frames()).find((x) => x.date === date); if (!f) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f.full); a.download = `aura-${date}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
 
   /* ---------- month and year ---------- */
   let view = $state<'month' | 'year'>('month'), dir = $state(1);
@@ -111,6 +122,18 @@
       <div class="best"><span class="n">{data.best}</span><span class="k">best</span></div>
       <div class="since"><span class="n">{data.days.length}</span><span class="k">{data.days.length === 1 ? 'day' : 'days'} since you started</span></div>
     </div>
+
+    {#if reel.length}
+      <div class="reel" role="list" aria-label="Won days">
+        {#each reel as r (r.date)}
+          <div class="frame" class:gold={r.grade === 'gold'} class:dawn={r.grade === 'dawn'} role="listitem">
+            <button class="shot" onclick={() => onreplay?.(r.date)} aria-label={`Replay ${pretty(r.date)}`}><img src={r.url} alt="" loading="lazy" /></button>
+            <span class="when">{new Date(r.date + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+            <button class="save" onclick={() => saveFrame(r.date)} aria-label={`Save the frame from ${pretty(r.date)}`}>Save</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
 
     <!-- month / year -->
     <div class="calhead">
@@ -317,6 +340,14 @@
   .detail { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); border: 1px solid var(--line); background: rgba(20,18,16,.9); display: flex; flex-direction: column; gap: 8px; }
   .dt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 13px; color: var(--text-secondary); }
   .dt strong { color: var(--text); font-weight: 500; }
+  .reel { display: flex; gap: 10px; overflow-x: auto; padding: 4px 0 14px; margin-bottom: 8px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
+  .frame { flex: 0 0 auto; width: 168px; scroll-snap-align: start; display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; }
+  .frame .shot { grid-column: 1 / -1; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; background: #000; cursor: pointer; aspect-ratio: 16 / 9; }
+  .frame.gold .shot { border-color: #c8a04a; } .frame.dawn .shot { border-color: #a07890; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 420ms var(--ease-attack); }
+  .frame .when { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .frame .save { min-height: 26px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; }
+  @media (hover: hover) { .frame .shot:hover img { transform: scale(1.03); } .frame .save:hover { color: var(--text); border-color: var(--id); } }
   .replay { margin-left: auto; min-height: 30px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; }
   .tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-muted); }
   .tasks li { display: flex; align-items: center; gap: 8px; }

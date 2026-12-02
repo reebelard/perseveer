@@ -73,12 +73,14 @@ class Sounds {
     }));
   }
   /** Play an interface sound now, or at `at` (performance.now() ms) to land on the beat. */
-  play(ev: SoundEvent, at?: number) {
+  play(ev: SoundEvent, at?: number, tune?: { rate: number; lp: number }) {
     if (this.theme === 'off' || this.muted) return;
     if (ev === 'hover') { if (!this.hover) return; const n = performance.now(); if (n - this.lastHover < 90) return; this.lastHover = n; }
     const buf = this.buffers.get(ev); const ctx = this.ctx; if (!buf || !ctx || !this.out) return;
     if (ctx.state === 'suspended') void ctx.resume();
-    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(this.out);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    if (tune) { src.playbackRate.value = tune.rate; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = tune.lp; src.connect(lp).connect(this.out); }
+    else src.connect(this.out);
     if (LOG) LOG.push(`${this.theme}:${ev}`);
     const delay = at ? Math.max(0, (at - performance.now()) / 1000) : 0;
     src.start(ctx.currentTime + delay);
@@ -128,6 +130,14 @@ class Sounds {
     if (this.theme === t) { const other = THEMES.find((x) => x.id !== t && this.installed[x.id]); await this.use(other ? other.id : 'off'); }
   }
 }
+/**
+ * Each world's victory impact: the same low hit, tuned to sit under that world's music and light
+ * (slower and darker for the heavy worlds, a touch brighter for the dawn ones). Never a melody of its own.
+ */
+export const VICTORY: Record<string, { rate: number; lp: number }> = {
+  phoenix: { rate: 0.86, lp: 2400 }, hero: { rate: 0.92, lp: 3200 }, warrior: { rate: 0.8, lp: 1800 },
+  machine: { rate: 0.75, lp: 2600 }, underdog: { rate: 0.88, lp: 2200 }, monk: { rate: 0.95, lp: 4200 }
+};
 /** Tests only (?debug): every sound that played, as theme:event. */
 const LOG: string[] | null = typeof location !== 'undefined' && location.search.includes('debug') ? ((window as unknown as { __soundLog: string[] }).__soundLog = []) : null;
 export const sounds = new Sounds();

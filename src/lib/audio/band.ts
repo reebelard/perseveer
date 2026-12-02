@@ -183,6 +183,16 @@ export class Band {
     this.air.gain.setTargetAtTime(3 * extras, t, tc);
   }
 
+  /**
+   * The last task's moment: the music closes to a muffled bar, holds, and opens on the downbeat `at` seconds
+   * from now, where the celebration's climax lands (the drop). Called after setProgress(won), so it wins.
+   */
+  dropAt(at: number) {
+    if (!this.ctx) return; const t = this.ctx.currentTime, f = this.wall.frequency, open = Math.max(0.5, at);
+    f.cancelScheduledValues(t); f.setValueAtTime(Math.max(60, f.value), t); f.exponentialRampToValueAtTime(240, t + 0.35);
+    f.setValueAtTime(240, t + open - 0.06); f.exponentialRampToValueAtTime(19000, t + open + 0.03);
+  }
+
   /* ---------- analysis for the world ---------- */
   private hist: { t: number; f: AudioFrame }[] = [];
   private agc = { bass: 0.3, mid: 0.3, high: 0.2, level: 0.3 };

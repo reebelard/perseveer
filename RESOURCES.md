@@ -7,8 +7,13 @@ public launch. Updated with "Aura · The Next Level" (Dec 2026). Accessed dates 
 
 | Resource | Used for | Licence | What it means |
 | --- | --- | --- | --- |
-| Romain Raynal, Open Sounds: *Modern UI Vol. 1* and the orchestral pack | Sound themes Modern and Orchestral | His licence: use inside the app; no redistributing the files on their own; no AI training | Files never go in the public repo, plain or encrypted (`.gitignore`); CI fetches them from a private link (`MAINTENANCE.md`). Credit in Settings |
+| Romain Raynal, Open Sounds: *Modern UI Vol. 1* | The one sound theme (Orchestral retired 2 Dec 2026) | His licence: use inside the app; no redistributing the files on their own; no AI training | Files never go in the public repo, plain or encrypted (`.gitignore`); CI fetches them from a private link (`MAINTENANCE.md`). Credit in Settings |
 | MakeHuman base mesh and skeleton | All six characters | CC0 | Free for any use |
+| MPFB 2.0.18 (Blender extension, extensions.blender.org) | Builds the rebuilt characters in Blender (the underdog first) | Add-on GPL-3.0; its output and the MakeHuman assets are CC0 | A tool only; nothing of the add-on ships |
+| MakeHuman asset packs: system assets, skins01, hair01, eyebrows01, shirts01, pants01, shoes01, clothes_materials01, hats01 (files.makehumancommunity.org) | The underdog's skin (young_african_male), eyes, brows, lashes, hair (short02), top (toigo_fisherman_sweater, retextured as a hoodie), joggers (toigo_harem_pants), sneakers (shoes06) | CC0 (each pack page) | Free for any use |
+| ambientCG: Fabric030, Fabric082A, Asphalt025C, Concrete036, Leather037, PaintedMetal006 | Hoodie, joggers and wraps fabric; the rooftop, parapet, bag and frame | CC0 | Free for any use |
+| Poly Haven models: old_tyre, plastic_crate_02, boombox, exterior_aircon_unit, power_box_01, metal_trash_can (1k glTF) | Props on the underdog's rooftop | CC0 | Free for any use |
+| Blender 4.2.9 LTS | Builds sets and characters; Cycles renders the backdrops | GPL (a tool; renders are ours) | Nothing of Blender ships |
 | three.js r128 | 3D | MIT | Keep the notice |
 | INDB, Indian Nutrient Databank (Vijayakumar et al., 2024) | ~1,000 Indian dishes | No licence file | **Written permission from the authors before a public launch** |
 | IFCT 2017 (ICMR-NIN), via npm `@ifct2017/compositions` 2.0.9 | 525 Indian ingredients, local names | Package MIT; the values are ICMR-NIN's tables, reuse terms not stated | Cite ICMR-NIN; **ask NIN before a public launch** |
@@ -33,11 +38,11 @@ What was built instead, for now: the six task reactions per character are hand-s
 weight shifts, blinking and secondary cloth motion, and always start and end at the idle pose. Retargeted mocap for
 idles and celebrations is the next step if the procedural motion isn't enough (see the proposals doc).
 
-## Blocked from the build machine (would help; Vedanth to allow)
+## Network access
 
-- `world.openfoodfacts.org`, `static.openfoodfacts.org` (Open Food Facts, ODbL): packaged brands with real label values.
-- `fdc.nal.usda.gov` (USDA FoodData Central): Foundation Foods, fresher than SR Legacy.
-- `polyhaven.com`, `dl.polyhaven.org`, `ambientcg.com` (CC0 skies, textures, models) for the environment rebuild.
+Allowed by Vedanth on 2 Dec 2026 (all websites). Used so far: Poly Haven, ambientCG, MakeHuman asset packs,
+extensions.blender.org, download.blender.org. Open Food Facts (ODbL: attribution and share-alike on the database)
+and USDA FoodData Central are reachable for the next food batch.
 
 ## Sources for the terms above
 

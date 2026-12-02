@@ -23,6 +23,8 @@ export interface SoundPack { id: string; name: string; version: number; blob: Bl
 /** A motivation-wall picture: a small and a screen-size copy, made on import. The original file is not kept. */
 export interface Picture { id?: number; name: string; thumb: Blob; full: Blob; w: number; h: number; addedAt: number; order: number; pinned: boolean; shownOn?: string; }
 export interface Setting { key: string; value: unknown; }
+/** A won day's final frame: a small copy for the reel in Days and the full-size one for saving. */
+export interface Frame { date: string; thumb: Blob; full: Blob; grade?: 'gold' | 'dawn'; at: number }
 /** A food the user added themselves; values per 100 g, plus one serving's unit and weight. */
 export interface OwnFood { id?: number; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
 /** One logged portion. Macros are stored as eaten so history never changes if a food is edited later. */
@@ -41,6 +43,7 @@ class PerseveerDB extends Dexie {
   entries!: Table<Entry, number>;
   pictures!: Table<Picture, number>;
   soundpacks!: Table<SoundPack, string>;
+  frames!: Table<Frame, string>;
   constructor() {
     super(perfMode ? 'perseveer-perf' : 'perseveer'); // ?perf runs never touch real data
     this.version(1).stores({
@@ -57,6 +60,8 @@ class PerseveerDB extends Dexie {
     });
     // v4: sound themes (analysis and mood live on the song rows, no index needed)
     this.version(4).stores({ soundpacks: '&id' });
+    // v5: final frames of won days
+    this.version(5).stores({ frames: '&date' });
   }
 }
 export const db = new PerseveerDB();

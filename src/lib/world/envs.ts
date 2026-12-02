@@ -13,6 +13,7 @@
  * `lite` builds a smaller set for the character select, where six worlds share one stage.
  */
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterId } from './characters';
 
 const L = (h: number) => new THREE.Color(h).convertSRGBToLinear();
@@ -31,7 +32,40 @@ export interface Palette {
 /** What the world hears each frame: bass, mids, highs, the beat, how far the day is, hits (kick, snare,
  * downbeat: 0..1 on the frame they land) and the gust (a bass-driven wind, smoothed, 0..1). */
 export interface EnvAudio { B: number; M: number; H: number; beat: number; day: number; kick?: number; snare?: number; down?: number; gust?: number }
-export interface Env { group: THREE.Group; palette: Palette; update: (t: number, a: EnvAudio) => void; dispose: () => void }
+export interface Env { group: THREE.Group; palette: Palette; update: (t: number, a: EnvAudio) => void; dispose: () => void;
+  /** a rebuilt world (direction C): its set and backdrop load from files; the world waits for them */
+  assets?: Promise<void>;
+  /** a pre-rendered backdrop that replaces the generic sky dome (and lights the set through reflections) */
+  sky?: THREE.Mesh }
+
+/**
+ * A pre-rendered backdrop (rendered in Blender, see tools/world): a wide panorama slice of `lon` x `lat` degrees,
+ * in two light states (night, dusk), each with its emission pass (the city's windows) so the music can brighten
+ * them. Sampled by direction on a big sphere, so it sits at infinity like a real sky.
+ */
+function backdrop(dir: string, lon: [number, number], lat: [number, number]) {
+  const tl = new THREE.TextureLoader(), U = {
+    tN: { value: null as THREE.Texture | null }, tNW: { value: null as THREE.Texture | null }, tD: { value: null as THREE.Texture | null }, tDW: { value: null as THREE.Texture | null },
+    dusk: { value: 0 }, lit: { value: 0.7 }, gain: { value: 0.55 }, lon: { value: new THREE.Vector2(...lon) }, lat: { value: new THREE.Vector2(...lat) } };
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(120, 64, 32), new THREE.ShaderMaterial({ uniforms: U, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 vD;void main(){vec4 w=modelMatrix*vec4(position,1.);vD=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+    fragmentShader: `uniform sampler2D tN,tNW,tD,tDW;uniform float dusk,lit,gain;uniform vec2 lon,lat;varying vec3 vD;
+      vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+      void main(){vec3 d=normalize(vD);float lo=degrees(atan(d.x,-d.z)),la=degrees(asin(clamp(d.y,-1.,1.)));
+        vec2 uv=vec2((lo-lon.x)/(lon.y-lon.x),(la-lat.x)/(lat.y-lat.x)),c=clamp(uv,vec2(.001),vec2(.999));
+        vec3 n=lin(texture2D(tN,c).rgb)+(lit-1.)*lin(texture2D(tNW,c).rgb),k=lin(texture2D(tD,c).rgb)+(lit-1.)*lin(texture2D(tDW,c).rgb);
+        vec3 col=max(mix(n,k,dusk),0.);col*=1.-.65*smoothstep(0.,.5,uv.y-1.);col*=smoothstep(-.06,0.,uv.y);
+        gl_FragColor=vec4(col*gain,1.);}` }));
+  mesh.renderOrder = -1; mesh.frustumCulled = false;
+  const load = (k: 'tN' | 'tNW' | 'tD' | 'tDW', f: string) => new Promise<void>((res) => tl.load(dir + f, (t) => { t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; U[k].value = t; res(); }, undefined, () => res()));
+  const ready = Promise.all([load('tN', 'night.jpg'), load('tNW', 'night-win.jpg'), load('tD', 'dusk.jpg'), load('tDW', 'dusk-win.jpg')]).then(() => {});
+  return { mesh, U, ready };
+}
+/** How far the real hour is into dusk or dawn (0 night .. 1 dusk light), for backdrops with two states. */
+function duskOf(h: number) {
+  const ramp = (a: number, b: number) => Math.max(0, Math.min(1, (h - a) / (b - a)));
+  return h < 12 ? ramp(4.5, 6) * (1 - ramp(8, 10) * 0.35) : (1 - ramp(19.2, 20.4)) * Math.max(0.65, ramp(16, 18));
+}
 
 /** A damped spring for things that swing: a heavy bag, a bell, a crane hook. A hit adds speed (rad/s); it settles on
  * its own. Peak swing is about push / sqrt(k) radians: the bag ~8°, the bell ~4°, the hook ~5°. */
@@ -91,6 +125,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
   let update: Env['update'] = () => {};
   let hookSwing: Env['update'] = () => {};
   let palette: Palette;
+  let assets: Promise<void> | undefined, sky: THREE.Mesh | undefined;
 
   if (id === 'hero') {
     palette = { skyTop: L(0x05070c), skyHor: L(0x141b26), skyTopLive: L(0x0a0f1a), skyHorLive: L(0x4a3a28), fog: L(0x0f141c), fogLive: L(0x1c1812), fogDensity: 0.04,
@@ -178,37 +213,62 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
   } else if (id === 'underdog') {
     palette = { skyTop: L(0x070912), skyHor: L(0x1a1f2e), skyTopLive: L(0x0c0f1e), skyHorLive: L(0x3a2440), fog: L(0x10141d), fogLive: L(0x1a1424), fogDensity: 0.038,
       key: L(0xcfe8ff), rim: L(0x4fe0d0), hemiSky: L(0x3a4258), hemiGround: L(0x0a0b10), hemi: 0.22, dust: { col: L(0xa8c4e0), add: false, size: 14, kind: 'rain' }, hour: 21 };
-    // a wet rooftop: low roughness, so lights smear in it like puddles
-    add(ground(lite ? 14 : 40, lite ? 20 : 60, 0x15171c, 0x22252c, { rough: 0.28, metal: 0.15, light: pool(5.5) }));
-    const metal = new THREE.MeshStandardMaterial({ color: L(0x3a3e46), roughness: 0.45, metalness: 0.7 }), box = new THREE.BoxGeometry(1, 1, 1);
-    const rail: Parameters<typeof instanced>[2] = [];
-    for (let i = 0; i < N(14); i++) rail.push({ p: [-10 + i * 1.5, 0.55, -6.5], s: [0.06, 1.1, 0.06] });
-    rail.push({ p: [-0.25, 1.1, -6.5], s: [21, 0.07, 0.07] }, { p: [-0.25, 0.6, -6.5], s: [21, 0.05, 0.05] });
-    add(instanced(box, metal, rail));
-    // AC units and a vent, and the heavy bag on its chain
-    add(instanced(box, new THREE.MeshStandardMaterial({ color: L(0x2c3036), roughness: 0.7 }), [{ p: [-6.5, 0.6, -4.2], s: [2, 1.2, 1.2] }, { p: [-8.8, 0.45, -3], s: [1.2, 0.9, 1.2] }, { p: [4.5, 0.8, -5], s: [1, 1.6, 1] }]));
-    const bag = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 1.25, 16), new THREE.MeshStandardMaterial({ color: L(0x5a1a1a), roughness: 0.55 }));
-    bag.castShadow = true; const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4), metal);
-    // bag and chain hang from one point, so a kick in the music swings them together, like a punched bag
-    const hang = new THREE.Group(); hang.position.set(-3.4, 3.4, -2.2); bag.position.set(0, -2, 0); chain.position.set(0, -0.7, 0); hang.add(bag, chain); add(hang);
-    const bagSw = new Swing(3.1, 0.55), bagTw = new Swing(2.2, 0.5);
-    const swingBag: Env['update'] = (t, a) => { hang.rotation.z = Math.sin(t * 0.9) * 0.012 + bagSw.step(t, (a.kick ?? 0) * 0.3 * (0.3 + a.B)); hang.rotation.y = bagTw.step(t, (a.snare ?? 0) * 0.25); };
+    const box = new THREE.BoxGeometry(1, 1, 1);
     const neon = glowMat(0xff4fa8, 2.4), teal = glowMat(0x3ff0d8, 2); glows.push({ m: neon, base: 2.4, k: 'B' }, { m: teal, base: 2, k: 'H' });
-    add(instanced(box, neon, [{ p: [3.6, 2.4, -6.4], s: [2.4, 0.1, 0.05] }, { p: [3.6, 2.9, -6.4], s: [1.6, 0.1, 0.05] }], false));
+    add(instanced(box, neon, [{ p: [3.6, 2.4 + (lite ? 0 : 0.85), -6.4 - (lite ? 0 : 0.6)], s: [2.4, 0.1, 0.05] }, { p: [3.6, 2.9 + (lite ? 0 : 0.85), -6.4 - (lite ? 0 : 0.6)], s: [1.6, 0.1, 0.05] }], false));
     // the neon is a sign: a dark board on two posts behind it, so it doesn't float in the sky like a loading bar
     const signBoard = new THREE.MeshStandardMaterial({ color: L(0x121014), roughness: 0.85, metalness: 0.2 });
-    add(instanced(box, signBoard, [{ p: [3.6, 2.65, -6.48], s: [2.9, 0.95, 0.06] }, { p: [2.4, 1.1, -6.5], s: [0.08, 2.2, 0.08] }, { p: [4.8, 1.1, -6.5], s: [0.08, 2.2, 0.08] }], false));
-    add(instanced(box, teal, [{ p: [-10, 0.05, -6.3], s: [0.05, 0.05, 0.05] }], false));
-    if (far) {
-      // the city: lit windows painted into the towers' shader, so a whole skyline is a few draws
-      const towers: Parameters<typeof instanced>[2] = [];
-      for (let i = 0; i < 40; i++) { const h = 6 + rnd() * 26, w = 2 + rnd() * 4; towers.push({ p: [-60 + i * 3.2 + rnd() * 2, h / 2 - 8, -30 - rnd() * 40], s: [w, h, w] }); }
-      const city = new THREE.ShaderMaterial({ fog: true, uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { lit: { value: 0.6 } }]),
-        vertexShader: '#include <fog_pars_vertex>\nvarying vec3 wp;void main(){vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);wp=w.xyz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
-        fragmentShader: '#include <fog_pars_fragment>\nuniform float lit;varying vec3 wp;float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec2 c=floor(vec2(wp.x+wp.z,wp.y)*vec2(2.,1.6));vec2 f=fract(vec2(wp.x+wp.z,wp.y)*vec2(2.,1.6));float win=step(.25,f.x)*step(f.x,.75)*step(.3,f.y)*step(f.y,.8)*step(.62,h(c));vec3 col=vec3(.03,.035,.05)+win*mix(vec3(1.,.75,.45),vec3(.55,.8,1.),h(c+3.))*lit;gl_FragColor=vec4(col,1.);\n#include <fog_fragment>\n}' });
-      add(instanced(box, city, towers, false));
-      update = (t, a) => { (city.uniforms.lit as { value: number }).value = 0.45 + 0.25 * a.day + 0.12 * a.M + 0.1 * a.H; /* the skyline answers the high end, eased */ for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
-    } else update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
+    // the bag and chain hang from one point, so a kick in the music swings them together, like a punched bag
+    const hang = new THREE.Group(); hang.position.set(-3.4, 3.4, -2.2); add(hang);
+    const bagSw = new Swing(3.1, 0.55), bagTw = new Swing(2.2, 0.5);
+    const swingBag: Env['update'] = (t, a) => { hang.rotation.z = Math.sin(t * 0.9) * 0.012 + bagSw.step(t, (a.kick ?? 0) * 0.3 * (0.3 + a.B)); hang.rotation.y = bagTw.step(t, (a.snare ?? 0) * 0.25); };
+    if (lite) {
+      // the character select keeps the light set (six worlds share one stage there)
+      add(ground(14, 20, 0x15171c, 0x22252c, { rough: 0.28, metal: 0.15, light: pool(5.5) }));
+      const metal = new THREE.MeshStandardMaterial({ color: L(0x3a3e46), roughness: 0.45, metalness: 0.7 });
+      const rail: Parameters<typeof instanced>[2] = [];
+      for (let i = 0; i < N(14); i++) rail.push({ p: [-10 + i * 1.5, 0.55, -6.5], s: [0.06, 1.1, 0.06] });
+      rail.push({ p: [-0.25, 1.1, -6.5], s: [21, 0.07, 0.07] }, { p: [-0.25, 0.6, -6.5], s: [21, 0.05, 0.05] });
+      add(instanced(box, metal, rail));
+      const bag = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 1.25, 16), new THREE.MeshStandardMaterial({ color: L(0x5a1a1a), roughness: 0.55 }));
+      bag.castShadow = true; const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.4), metal);
+      bag.position.set(0, -2, 0); chain.position.set(0, -0.7, 0); hang.add(bag, chain);
+      add(instanced(box, signBoard, [{ p: [3.6, 2.65, -6.48], s: [2.9, 0.95, 0.06] }, { p: [2.4, 1.1, -6.5], s: [0.08, 2.2, 0.08] }, { p: [4.8, 1.1, -6.5], s: [0.08, 2.2, 0.08] }], false));
+      update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
+    } else {
+      /*
+       * Direction C: the rooftop is a textured set built in Blender from CC0 assets (ambientCG, Poly Haven) with
+       * ambient occlusion baked into the roof; the city is a pre-rendered panorama (Cycles) in two light states.
+       * The sign stands on the parapet; the bag and chain come from the set and still swing with the music.
+       */
+      add(instanced(box, signBoard, [{ p: [3.6, 3.5, -7.08], s: [2.9, 0.95, 0.06] }, { p: [2.4, 2.2, -7.1], s: [0.08, 2.2, 0.08] }, { p: [4.8, 2.2, -7.1], s: [0.08, 2.2, 0.08] }], false));
+      const SET = 'world/underdog/', bd = backdrop(SET, [-100, 100], [-14, 36]);
+      sky = bd.mesh; add(sky);
+      const set = new Promise<void>((res) => new GLTFLoader().load(SET + 'set.gltf', (gl) => {
+        gl.scene.traverse((o) => {
+          const m = o as THREE.Mesh; if (!m.isMesh) return;
+          m.castShadow = !/^(Roof|Parapet|Coping|ParapetL)$/.test(m.name); m.receiveShadow = true;
+          const mat = m.material as THREE.MeshStandardMaterial; mat.envMapIntensity = 0.55;
+          if (m.name === 'Roof') { mat.aoMapIntensity = 1; mat.envMapIntensity = 0.9; } // wet: the city reflects in it
+          // weathered, not bright: the parapet and its coping stay in the night, the crate and frame lose their colour
+          if (/^(Parapet|Coping|ParapetL)$/.test(m.name)) mat.color.setScalar(0.42);
+          if (/crate/i.test(mat.name)) mat.color.setRGB(0.32, 0.3, 0.28);
+          if (/^Frame|^Post|^Rail/.test(m.name)) mat.color.setRGB(0.42, 0.45, 0.44);
+        });
+        const bag = gl.scene.getObjectByName('Bag'), chain = gl.scene.getObjectByName('Chain');
+        for (const o of [bag, chain]) if (o) { o.parent?.remove(o); o.position.set(0, 0, 0); hang.add(o); }
+        add(gl.scene); res();
+      }, undefined, () => res()));
+      assets = Promise.all([set, bd.ready]).then(() => {});
+      let dusk = duskOf(new Date().getHours() + new Date().getMinutes() / 60), duskAt = 0;
+      update = (t, a) => {
+        if (t - duskAt > 60) { duskAt = t; dusk = duskOf(new Date().getHours() + new Date().getMinutes() / 60); }
+        bd.U.dusk.value += (dusk - bd.U.dusk.value) * 0.01;
+        // the skyline answers the music: more windows burn with the mids and highs, eased
+        bd.U.lit.value = 0.55 + 0.25 * a.day + 0.18 * a.M + 0.14 * a.H; bd.U.gain.value = 0.5 + 0.15 * a.day;
+        for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a);
+      };
+    }
   } else {
     palette = { skyTop: L(0x2b3a5c), skyHor: L(0xc98a64), skyTopLive: L(0x3a4a70), skyHorLive: L(0xffb070), fog: L(0x8a6a5a), fogLive: L(0xc98a64), fogDensity: 0.032,
       key: L(0xffb27a), rim: L(0xffd9a0), hemiSky: L(0xe0b090), hemiGround: L(0x2a1c16), hemi: 0.35, dust: { col: L(0xffc8c0), add: false, size: 12, kind: 'drift' }, hour: 6.5 };
@@ -236,7 +296,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     const bellSw = new Swing(1.6, 0.22);
     update = (t, a) => { bellPivot.rotation.z = Math.sin(t * 0.6) * 0.01 + bellSw.step(t, (a.down ?? 0) * 0.11 * (0.3 + a.B)) - (a.gust ?? 0) * 0.01; };
   }
-  return { group: g, palette, update, dispose: () => disposeList.forEach((d) => d.dispose()) };
+  return { group: g, palette, update, assets, sky, dispose: () => disposeList.forEach((d) => d.dispose()) };
 }
 
 /**

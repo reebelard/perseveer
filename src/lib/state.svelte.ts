@@ -167,6 +167,19 @@ class App {
   /** Won days in the current run, today included, once the latest tick is written. */
   async wonRun() { await this.settle.catch(() => {}); return (await this.history()).current; }
   /** Which cinematic a day had, so Days can replay the same one. */
+  /** Every must and extra done, and every food target hit (calories within 10%, protein reached, carbs and fat
+   * within 10% when set). Rare and earned, never random. */
+  get golden() {
+    const t = this.targets, x = this.totals; if (!this.wonToday || !t || this.extras.some((e) => !e.done)) return false;
+    const near = (v: number, w?: number) => w == null || (v >= w * 0.9 && v <= w * 1.1);
+    return x.p >= t.p && near(x.kcal, t.kcal) && near(x.c, t.c) && near(x.f, t.f);
+  }
+  /** The first win of a new run that followed an earlier one (after a Day One or a reset): getting back up. */
+  async comeback(run: number) { return run === 1 && !!(await db.days.where('date').below(this.today).filter((d) => !!d.wonAt).first()); }
+  async saveFrame(date: string, full: Blob, grade?: 'gold' | 'dawn') {
+    const thumb = await shrink(full, 480); await db.frames.put({ date, full, thumb, grade, at: Date.now() });
+  }
+  async frames() { return db.frames.orderBy('date').reverse().toArray(); }
   async cineOf(date: string) { return getSetting<{ c: string; v: number; m: boolean } | null>('cine:' + date, null); }
   async saveCine(date: string, rec: { c: string; v: number; m: boolean }) { await setSetting('cine:' + date, rec); }
   /** The song playing when the day was won. */
@@ -393,3 +406,12 @@ class App {
 
 export const app = new App();
 if (typeof location !== "undefined" && location.search.includes("debug")) (window as unknown as Record<string, unknown>).__app = app;
+
+/** A smaller JPEG copy of an image (for the reel). */
+async function shrink(b: Blob, w: number): Promise<Blob> {
+  try {
+    const bmp = await createImageBitmap(b), h = Math.round((bmp.height * w) / bmp.width), c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d')!.drawImage(bmp, 0, 0, w, h); bmp.close?.();
+    return await new Promise<Blob>((r) => c.toBlob((x) => r(x ?? b), 'image/jpeg', 0.82));
+  } catch { return b; }
+}

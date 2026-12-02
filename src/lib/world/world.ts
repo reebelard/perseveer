@@ -233,7 +233,11 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     let n = 0; const settle = () => { if (disposed) return; if (++n < 3) requestAnimationFrame(settle); else { ready = true; onReady?.(); } }; requestAnimationFrame(settle);
   };
   const loader = new GLTFLoader();
-  if (envW) done(); else loader.load(base + 'ash-field.json', (g) => {
+  if (envW) {
+    // a rebuilt world waits for its set and backdrop; the backdrop replaces the generic sky dome.
+    // (Lighting the set with the backdrop through PMREM blew the scene out on test; the lights do it instead.)
+    if (envW.assets) envW.assets.then(() => { if (disposed) return; if (envW.sky) skyMesh.visible = false; done(); }); else done();
+  } else loader.load(base + 'ash-field.json', (g) => {
     if (disposed) return;
     g.scene.traverse((o) => {
       const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = true; m.receiveShadow = true;
@@ -283,7 +287,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   /* the real time of day, mixed gently over the world's own: checked once a minute, eased in */
   let tod = timeOfDay(new Date().getHours() + new Date().getMinutes() / 60), todAt = 0;
   const todTint = tod.tint.clone(); let todLight = tod.light;
-  const warmTint = L(0x8a4020), coolTint = L(0x101c34);
+  const warmTint = L(0x8a4020), coolTint = L(0x101c34), goldTint = L(0xc8902a), dawnTint = L(0x8a5a70);
+  let gradeK = 0, gradeT = 0, gradeTint = goldTint; // a won day's own grade: gold (every target hit) or dawn (the first win after a Day One)
   const camA = new THREE.Vector3(), camB = new THREE.Vector3(), lookA = new THREE.Vector3(), tmpC = new THREE.Color();
   // envelope follower: quick to rise, slow to fall, so light breathes instead of flickering
   const env = (cur: number, target: number, dt: number, up: number, down: number) => cur + (target - cur) * Math.min(1, dt / (target > cur ? up : down));
@@ -374,6 +379,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     tmpC.copy(cDead.top).lerp(cLive.top, Math.max(V.grade, V.flare)).lerp(todTint.clone().multiplyScalar(tmpC.getHSL({ h: 0, s: 0, l: 0 }).l * 1.4 + 0.02), tw * 0.5).multiplyScalar(todLight); skyU.top.value.copy(tmpC);
     tmpC.copy(cDead.hor).lerp(cLive.hor, clamp(Math.max(V.grade * 0.8, V.flare) + M * 0.12, 0, 1)); tmpC.lerp(todTint.clone().multiplyScalar(tmpC.getHSL({ h: 0, s: 0, l: 0 }).l * 1.6 + 0.03), tw).multiplyScalar(todLight); skyU.hor.value.copy(tmpC);
     skyU.hor.value.lerp(warmTint, 0.22 * mW).lerp(coolTint, 0.22 * mD).multiplyScalar(1 + 0.15 * mE + 0.15 * dropLift);
+    gradeK += (gradeT - gradeK) * Math.min(1, dt * 0.8); if (gradeK > 0.002) { skyU.hor.value.lerp(gradeTint, 0.35 * gradeK); key.color.lerp(gradeTint.clone().lerp(L(0xffffff), 0.55), 0.3 * gradeK * dt * 4); }
     tmpC.copy(cDead.fog).lerp(cLive.fog, Math.max(V.grade * 0.7, V.flare * 0.8)).multiplyScalar(todLight); (scene.fog as THREE.FogExp2).color.copy(tmpC);
     (scene.fog as THREE.FogExp2).density = (pal?.fogDensity ?? 0.034) * (1 + 0.35 * mD + 0.2 * mC - 0.15 * mE);
     hemi.intensity = ((pal?.hemi ?? 0.14) + V.grade * 0.12) * todLight;
@@ -489,6 +495,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     },
     /** Deep work: calm and dim the world (eased over a few seconds), or bring it back. */
     focus(on: boolean) { focusT = on ? 1 : 0; },
+    /** A won day's own grade: 'gold' when every task and food target was hit, 'dawn' for a comeback, null for none. */
+    grade(kind: 'gold' | 'dawn' | null) { gradeT = kind ? 1 : 0; if (kind) gradeTint = kind === 'gold' ? goldTint : dawnTint; },
     /** Day One: dark, then one light, then the world comes back. */
     dayOne() { if (phase === 'day') dropT = 0; },
     /** The day is sealed: a slow ring outward from the character, the embers settle. */

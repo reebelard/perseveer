@@ -21,7 +21,7 @@
   import { dailyBackup, autoBackups, restoreAuto, restoreFromFile } from './lib/backup';
   import PerfOverlay from './lib/ui/PerfOverlay.svelte';
   import { library } from './lib/audio/library.svelte';
-  import { sounds } from './lib/audio/sounds.svelte';
+  import { sounds, VICTORY } from './lib/audio/sounds.svelte';
   import { wall } from './lib/wall/wall.svelte';
   import { getSetting, setSetting } from './lib/db';
   import { prettyDay, isEvening } from './lib/time';
@@ -46,7 +46,7 @@
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
-  let cine = $state<{ milestone: boolean; count: number; replay: boolean } | null>(null), sealNudge = $state(false);
+  let cine = $state<{ milestone: boolean; count: number; replay: boolean; grade?: 'gold' | 'dawn' | null } | null>(null), sealNudge = $state(false);
   let cineTimer = 0, daysOpen = $state<string | undefined>();
   let cmdOpen = $state(false), focusPick = $state(false), logged = $state<string | null>(null), reviewOpen = $state(false), reviewWeek = $state('');
   /** Monday of the week to review: this week from Sunday evening, last week until Monday afternoon. */
@@ -104,6 +104,7 @@
     const t = app.targets, fuel = t ? Math.min(1, (Math.min(1, app.totals.p / t.p) + Math.min(1, app.totals.kcal / t.kcal)) / 2) : 0;
     band.setProgress(m, e, app.wonToday, instant);
     world?.setDay({ musts: app.mustsDoneAll, mustsTotal: app.mustsTotalAll, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday, fuel });
+    if (!cine) world?.grade(app.golden ? 'gold' : null); // a golden day keeps its warmer light
     const marks: Mark[] = app.tasks.filter((x) => x.done).map((x) => ({ key: x.uid!, kind: x.kind }));
     if (app.foodCounts && app.foodDone) marks.push({ key: 'food-' + app.today, kind: 'food' });
     world?.setMarks(marks);
@@ -136,14 +137,21 @@
     }
     sheet = null; sealNudge = false; verdict = false;
     const land = library.playing ? band.landing(script.climax * 0.8, script.climax * 1.35) : null;
-    cine = { milestone: m, count, replay };
+    // the day's own grade: gold when every task and food target was hit, dawn for the first win after a Day One
+    const grade: 'gold' | 'dawn' | null = replay ? ((await app.frames()).find((f) => f.date === date)?.grade ?? null) : app.golden ? 'gold' : (await app.comeback(count)) ? 'dawn' : null;
+    world.grade(grade);
+    cine = { milestone: m, count, replay, grade };
     const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
       cine = null; verdict = false; clearTimeout(cineTimer);
       // the won moment belongs to the celebration and the seal, nothing else (no wall pictures)
       if (!replay && !app.tomorrowSealed) sealNudge = true;
     }) ?? script.climax;
-    // the sound and the verdict arrive with the climax
-    cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone'); verdict = true; }, Math.max(0, at * 1000 - 25));
+    // the last task's moment: the music closes for a bar and opens on the beat the climax lands on
+    if (!replay && land) band.dropAt(at);
+    // the sound and the verdict arrive with the climax: one low hit, tuned to this world, under the song
+    cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
+    // the held final frame is kept: for the reel in Days, and to save
+    if (!replay) { const fa = world.freezeAt; setTimeout(async () => { const b = await world?.snapshot(); if (b) void app.saveFrame(date, b, grade ?? undefined); }, ((fa ?? at + 1.4) + 0.35) * 1000); }
   }
   /* ---------- deep work ---------- */
   $effect(() => { world?.focus(!!app.focus); });
@@ -493,7 +501,7 @@
       <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
     </div>
   {/if}
-  <p class="verdict" class:on={verdict} class:film={!!cine} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? (cine?.milestone && cine.count ? `${cine.count} days won` : cine?.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}`) : ''}</small></p>
+  <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? (cine?.grade === 'dawn' ? 'Back. The first win of the new run.' : cine?.milestone && cine.count ? `${cine.count} days won` : cine?.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}${cine?.grade === 'gold' ? ' · every target hit' : ''}`) : ''}</small></p>
 </div>
 {#if cine}
   <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>
@@ -599,6 +607,7 @@
     transition: opacity 900ms var(--ease-release), transform 1200ms var(--ease-attack); pointer-events: none; }
   .verdict.on { opacity: 1; transform: none; }
   .verdict.film { z-index: 7; top: auto; bottom: calc(9vh + 28px); pointer-events: none; }
+  .verdict.gold::after { content: ''; display: block; width: 96px; height: 2px; margin-top: 14px; background: linear-gradient(90deg, #d8b060, #c8902a 70%, transparent); }
   .verdict small { display: block; font: 400 15px var(--body); color: var(--text-secondary); margin-top: 12px; }
   @media (hover: hover) {
     .tabs button:hover { color: var(--text); }

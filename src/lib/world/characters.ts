@@ -50,12 +50,16 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if (m.name === 'Skin') { m.roughness = 0.55; if (id === 'phoenix') { m.emissive = L(0xffffff); glowMats.push({ m, base: 0.35 }); } else m.emissiveIntensity = 0; }
     if (m.name === 'Feather') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; m.emissive = L(0xffffff); m.roughness = 0.75; wingMat = m; glowMats.push({ m, base: 0.5 }); }
     if (m.name === 'Plate') { m.emissive = L(0xffffff); glowMats.push({ m, base: 1.2 }); }
-    if (m.name === 'Iris') {
+    // the rebuilt characters (MPFB2 base): a real eye texture, and alpha-cut brows, lashes and hair cards
+    if (m.name === 'Iris' && m.map) { m.roughness = 0.12; m.color.setRGB(1, 1, 1); if (id === 'machine') { m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); } }
+    else if (m.name === 'Iris') {
       if (id === 'phoenix') { m.emissive = L(0xff6a1a); glowMats.push({ m, base: 0.9 }); }
       else if (id === 'machine') { m.color = L(0x2a2433); m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); }
       else { m.color = L(0x3a2616); m.emissive = L(0x000000); }
     }
     if (m.name === 'Hair') { m.roughness = 0.6; m.metalness = 0; }
+    if ((m.name === 'Hair' || m.name === 'Brows' || m.name === 'Lashes') && m.map) { m.transparent = false; m.alphaTest = 0.4; m.depthWrite = true; mesh.castShadow = m.name === 'Hair'; }
+    if (m.name === 'Teeth') { m.roughness = 0.35; }
     if (/Cloth|Cape|Tunic|Trousers|Robe|Pants|Hoodie|Shorts|Towel|Orange|Wraps|Wrap|Sash|Leather/.test(m.name)) { m.side = THREE.DoubleSide; m.roughness = Math.max(m.roughness, 0.8); }
     if (/Towel/.test(m.name)) m.color.multiplyScalar(0.7); // near-white cloth bloomed into a glowing bar under the rim light
   });
