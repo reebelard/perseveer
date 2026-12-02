@@ -148,6 +148,8 @@
     }) ?? script.climax;
     // the last task's moment: the music closes for a bar and opens on the beat the climax lands on
     if (!replay && land) band.dropAt(at);
+    // no song playing: a short default bed builds to the beat instead, so the moment never lands in silence
+    if (!land && !reduce) sounds.bed(at, VICTORY[c]);
     // the sound and the verdict arrive with the climax: one low hit, tuned to this world, under the song
     cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
     // the held final frame is kept: for the reel in Days, and to save

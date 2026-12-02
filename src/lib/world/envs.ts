@@ -64,6 +64,14 @@ function backdrop(dir: string, lon: [number, number], lat: [number, number]) {
   const ready = Promise.all([load('tN', 'night.jpg'), load('tNW', 'night-win.jpg'), load('tD', 'dusk.jpg'), load('tDW', 'dusk-win.jpg')]).then(() => {});
   return { mesh, U, ready };
 }
+/** The character select's cheap view of a rebuilt world: the middle of its pre-rendered backdrop on a card behind the set. */
+function farCard(dir: string, w: number, h: number, z: number, y = 0, ry = 0.44, oy = 0.2) {
+  const tex = new THREE.TextureLoader().load(dir + 'night.jpg'); tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  // the panorama spans 200 degrees across and 50 up: the card shows the middle 60 x 22, from just below the horizon
+  tex.repeat.set(0.3, ry); tex.offset.set(0.35, oy);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, fog: false, depthWrite: false }));
+  m.position.set(0, y + h / 2, z); m.renderOrder = -1; return m;
+}
 /** How far the real hour is into dusk or dawn (0 night .. 1 dusk light), for backdrops with two states. */
 function duskOf(h: number) {
   const ramp = (a: number, b: number) => Math.max(0, Math.min(1, (h - a) / (b - a)));
@@ -226,7 +234,8 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     const bagSw = new Swing(3.1, 0.55), bagTw = new Swing(2.2, 0.5);
     const swingBag: Env['update'] = (t, a) => { hang.rotation.z = Math.sin(t * 0.9) * 0.012 + bagSw.step(t, (a.kick ?? 0) * 0.3 * (0.3 + a.B)); hang.rotation.y = bagTw.step(t, (a.snare ?? 0) * 0.25); };
     if (lite) {
-      // the character select keeps the light set (six worlds share one stage there)
+      // the character select keeps the light set (six worlds share one stage there), with the city behind it
+      add(farCard('world/underdog/', 30, 11, -12, -2.2));
       add(ground(14, 20, 0x15171c, 0x22252c, { rough: 0.28, metal: 0.15, light: pool(5.5) }));
       const metal = new THREE.MeshStandardMaterial({ color: L(0x3a3e46), roughness: 0.45, metalness: 0.7 });
       const rail: Parameters<typeof instanced>[2] = [];
@@ -284,7 +293,8 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
       key: L(0xd6dcff), rim: L(0xffa866), hemiSky: L(0x4a4c7a), hemiGround: L(0x120f14), hemi: 0.3, dust: { col: L(0xffd8c0), add: false, size: 10, kind: 'drift' }, hour: 5.5 };
     const box = new THREE.BoxGeometry(1, 1, 1);
     if (lite) {
-      // the character select keeps a light set: the terrace, the parapet, the black tank and his bar
+      // the character select keeps a light set: the terrace, the parapet, the black tank and his bar, Bengaluru behind
+      add(farCard('world/firstlight/', 30, 11, -12, -2.2, 0.24, 0.235)); // low houses: a tighter, lower crop
       add(ground(14, 20, 0x2a2826, 0x3a3734, { rough: 0.9, light: pool(5.5) }));
       const plaster = new THREE.MeshStandardMaterial({ color: L(0x6a6058), roughness: 0.95 }), steel = new THREE.MeshStandardMaterial({ color: L(0x4a4e54), roughness: 0.5, metalness: 0.6 });
       add(instanced(box, plaster, [{ p: [0, 0.48, -6.5], s: [16, 0.96, 0.23] }, { p: [-5.4, 1.35, -4.3], s: [2.7, 2.7, 2.7] }]));

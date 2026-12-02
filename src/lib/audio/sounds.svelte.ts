@@ -85,6 +85,26 @@ class Sounds {
     const delay = at ? Math.max(0, (at - performance.now()) / 1000) : 0;
     src.start(ctx.currentTime + delay);
   }
+  /**
+   * The default bed for a celebration when no song is playing: a low pad and a soft air riser that build toward the
+   * climax (`inS` seconds away) and fall away after it, tuned to the world. Synthesised, so it needs no pack.
+   */
+  bed(inS: number, tune?: { rate: number; lp: number }) {
+    if (this.theme === 'off' || this.muted) return;
+    const ctx = this.ensureCtx(); if (!this.out) return; if (ctx.state === 'suspended') void ctx.resume();
+    const t0 = ctx.currentTime, tc = t0 + Math.max(0.6, inS), end = tc + 3.2, root = 55 * (tune?.rate ?? 0.9);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(240, t0); lp.frequency.linearRampToValueAtTime(tune?.lp ?? 2400, tc); lp.frequency.exponentialRampToValueAtTime(300, end);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.16, tc - 0.05); g.gain.setValueAtTime(0.16, tc);
+    g.gain.exponentialRampToValueAtTime(0.0001, end); lp.connect(g).connect(this.out);
+    for (const [f, k] of [[root, 1], [root * 1.5, 0.55], [root * 2.01, 0.35]] as const) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f; const og = ctx.createGain(); og.gain.value = k * 0.5; o.connect(og).connect(lp); o.start(t0); o.stop(end + 0.05);
+    }
+    // air: filtered noise that rises into the beat and stops on it
+    const n = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const ns = ctx.createBufferSource(); ns.buffer = n; ns.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(400, t0); bp.frequency.exponentialRampToValueAtTime(3200, tc); const ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, t0); ng.gain.exponentialRampToValueAtTime(0.05, tc - 0.02); ng.gain.setValueAtTime(0.0001, tc);
+    ns.connect(bp).connect(ng).connect(this.out); ns.start(t0); ns.stop(tc + 0.05);
+  }
   /** Four sounds in a row, so a theme can be heard before it's picked. */
   async preview(t: ThemeId) {
     const prev = this.theme; await this.use(t, false); this.ensureCtx(); void this.ctx!.resume();
