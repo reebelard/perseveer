@@ -345,6 +345,8 @@ class App {
   private async computeStreak() {
     const h = await this.history();
     this.best = h.best;
+    // the day count belongs to the current run: Day One (or a reset on a missed day) starts it again at 1
+    this.dayNumber = Math.round((Date.parse(this.today) - Date.parse(h.runStart)) / 864e5) + 1;
     return h.current;
   }
 
@@ -353,7 +355,7 @@ class App {
    * the user kept is bridged; a missed day they reset on ends the run (marked as a reset). Today never
    * breaks the run while it is still in play.
    */
-  async history(): Promise<{ days: DayRecord[]; current: number; best: number }> {
+  async history(): Promise<{ days: DayRecord[]; current: number; best: number; runStart: string }> {
     const started = await getSetting<string>('startedOn', this.today);
     const [days, tasks, entries] = await Promise.all([
       db.days.where('date').between(started, this.today, true, true).toArray(),
@@ -364,7 +366,7 @@ class App {
     const group = <T extends { date: string }>(xs: T[]) => { const m = new Map<string, T[]>(); for (const x of xs) { const l = m.get(x.date); if (l) l.push(x); else m.set(x.date, [x]); } return m; };
     const taskBy = group(tasks), entryBy = group(entries);
     const out: DayRecord[] = [];
-    let run = 0, best = 0;
+    let run = 0, best = 0, runStart = started;
     for (let k = started; k <= this.today; k = addDays(k, 1)) {
       const d = dayBy.get(k), ts = taskBy.get(k) ?? [], musts = ts.filter((t) => t.kind === 'must');
       const es = entryBy.get(k) ?? [];
@@ -375,13 +377,13 @@ class App {
       // the run ends only where the user chose to start fresh; kept misses are bridged
       const reset = !won && !isToday && d?.missDecision === 'reset';
       // Day One: a new run starts here; this day's own win (if any) is the first of it
-      if (d?.dayOne) run = 0;
-      if (won) run++; else if (reset) run = 0;
+      if (d?.dayOne) { run = 0; runStart = k; }
+      if (won) run++; else if (reset) { run = 0; runStart = addDays(k, 1); }
       best = Math.max(best, run);
       out.push({ date: k, status, reset, dayOne: !!d?.dayOne, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
         extrasDone: ts.filter((t) => t.kind === 'extra' && t.done).length, extras: ts.filter((t) => t.kind === 'extra').length, kcal, p });
     }
-    return { days: out, current: run, best };
+    return { days: out, current: run, best, runStart: runStart > this.today ? this.today : runStart };
   }
   async dayDetail(date: string) {
     const tasks = (await db.tasks.where('date').equals(date).sortBy('order'));

@@ -30,7 +30,8 @@
   stay live (everything still answers the music) and now carry CC0 rock, paving, bamboo and metal surfaces.
 - **No music, no silence:** a short synthesised bed builds to the climax when no song is playing.
 - **The select screen:** the underdog and First Light stand in front of their own pre-rendered cities.
-- **Fixes:** the underdog's hood pull uses a measured hands-behind-head pose (his hands no longer meet in front of his
+- **Fixes:** the day count now restarts with the run: after Day One (or a reset on a missed day) the header reads
+  Day 1, not the days since you first opened Aura; the underdog's hood pull uses a measured hands-behind-head pose (his hands no longer meet in front of his
   face); the skin under his sweatshirt is gone, so raised arms can't poke through; his joggers and wraps sit a stop
   darker; the rebuilt characters' eyes no longer bloom white.
 
