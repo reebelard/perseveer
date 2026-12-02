@@ -203,7 +203,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
         vertexShader: '#include <fog_pars_vertex>\nvarying vec3 wp;void main(){vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);wp=w.xyz;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
         fragmentShader: '#include <fog_pars_fragment>\nuniform float lit;varying vec3 wp;float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}void main(){vec2 c=floor(vec2(wp.x+wp.z,wp.y)*vec2(2.,1.6));vec2 f=fract(vec2(wp.x+wp.z,wp.y)*vec2(2.,1.6));float win=step(.25,f.x)*step(f.x,.75)*step(.3,f.y)*step(f.y,.8)*step(.62,h(c));vec3 col=vec3(.03,.035,.05)+win*mix(vec3(1.,.75,.45),vec3(.55,.8,1.),h(c+3.))*lit;gl_FragColor=vec4(col,1.);\n#include <fog_fragment>\n}' });
       add(instanced(box, city, towers, false));
-      update = (t, a) => { (city.uniforms.lit as { value: number }).value = 0.45 + 0.25 * a.day + 0.15 * a.M; for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
+      update = (t, a) => { (city.uniforms.lit as { value: number }).value = 0.45 + 0.25 * a.day + 0.12 * a.M + 0.1 * a.H; /* the skyline answers the high end, eased */ for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
     } else update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a); };
   } else {
     palette = { skyTop: L(0x2b3a5c), skyHor: L(0xc98a64), skyTopLive: L(0x3a4a70), skyHorLive: L(0xffb070), fog: L(0x8a6a5a), fogLive: L(0xc98a64), fogDensity: 0.032,

@@ -339,7 +339,9 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     lift = Math.max(0, lift - dt * 2.4);
     const B = bass * r, M = mid * r, H = high * r;
     // the gust (D1): a wind that follows the bass and jumps on the kick; hair, cloth, the air and the bamboo all feel it
-    if (reduce) gust = 0; else { gust += (clamp(B * 0.85 + lift * 0.25, 0, 1) - gust) * Math.min(1, dt * 2.2); if (a.kick) gust = Math.min(1, gust + a.kick * 0.22 * r); }
+    // the mood sets how hard it blows: aggressive pushes hard, euphoric lifts, calm and warm barely stir the air
+    const gm = clamp(0.7 + 0.6 * mood.aggressive + 0.3 * mood.euphoric - 0.45 * mood.calm - 0.25 * mood.warm, 0.25, 1.4);
+    if (reduce) gust = 0; else { gust += (clamp((B * 0.85 + lift * 0.25) * gm, 0, 1) - gust) * Math.min(1, dt * 2.2); if (a.kick) gust = Math.min(1, gust + a.kick * 0.22 * r * gm); }
     wdU.value = gust * 0.7;
     // only on the first beat of a bar or a drop, so it marks the big moments instead of becoming a tic
     puffT += dt; if (!reduce && (a.downbeat || a.drop) && puffT > 1.2 && a.bass * r > 0.45 && renderPrefs.preset !== 'battery') { puffT = 0; puffU.k.value = Math.min(1, Math.max(a.kick ?? 0, a.drop ?? 0) * a.bass * r * 1.3 + 0.2); puffU.c.value.copy(heroC); }
