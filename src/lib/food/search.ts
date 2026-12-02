@@ -179,6 +179,9 @@ export const resolveMeal = (ix: Indexed[], text: string, learned: Record<string,
   splitMeal(ix, text).map((p) => resolve(ix, p, learned, boost));
 /** Words that name a way of cooking, not a food: on their own they say too little ("crab curry" is crab, not any curry). */
 const GENERIC = new Set(['fish', 'curry', 'fry', 'masala', 'gravy', 'sabzi', 'sabji', 'subzi', 'salad', 'soup', 'juice', 'chaat', 'dry', 'roast', 'grilled', 'fried', 'bowl', 'plate', 'dish', 'special', 'combo', 'meal']);
+/** Of those, the ones that still name a kind of food: as a last resort "fish moilee" is better as a fish dish than an
+ * average. A cooking word alone ("zorbo curry" → any curry) never is: that becomes a labelled estimate. */
+const FOODWORD = new Set(['fish', 'soup', 'juice', 'salad', 'sabzi', 'sabji', 'subzi', 'chaat']);
 /**
  * A dish we know with a word we don't. Drop leading words first, since the dish word usually comes last ("prawn
  * biryani", "peri peri fries"); then any single word ("rohu fish"). A lone cooking word is a last resort.
@@ -196,12 +199,12 @@ function nearest(ix: Indexed[], q: string, boost?: (f: Food) => number) {
     if (!h || h.score < 0.97) continue;
     alts.push(h.food);
     const vague = t.split(' ').every((x) => GENERIC.has(x));
-    if (vague) { fallback ??= { food: h.food, score: h.score * 0.8 }; continue; }
+    if (vague) { if (t.split(' ').some((x) => FOODWORD.has(x))) fallback ??= { food: h.food, score: h.score * 0.8 }; continue; }
     best ??= { food: h.food, score: h.score * 0.8 };
   }
   // only a cooking word matched ("zorbo curry"): an estimate of curries says more than one random curry
-  void fallback;
-  return best && { ...best, alts };
+  const pick = best ?? fallback;
+  return pick && { ...pick, alts };
 }
 /** Whether the food's name has the dish word you typed ("rice" in "egg fried rice", "dosa" in "set dosa"). */
 function headMatch(qt: string[], names: string[][]): boolean {

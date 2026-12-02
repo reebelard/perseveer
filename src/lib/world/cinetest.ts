@@ -40,6 +40,8 @@ export async function run() {
     },
     /** a task completed, `p` of the day done: for recording the task reactions in their world */
     react(p: number) { world.react(p); },
+    /** the Day One moment, world side (the light drops, then comes back with a ring) */
+    dayOne() { world.dayOne(); },
     step
   };
 }

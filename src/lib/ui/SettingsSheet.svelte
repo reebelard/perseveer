@@ -89,6 +89,8 @@
       <input id="hnd" type="range" min="0" max="1" step="0.05" bind:value={hand} disabled={reduced()} oninput={() => (renderPrefs.hand = hand)} onchange={() => app.setHandheld(hand)} />
     </div>
     <label class="check"><input type="checkbox" checked={app.perfOverlay} onchange={(e) => app.setPerfOverlay((e.target as HTMLInputElement).checked)} /> Show frame rate</label>
+    <button class="btn" onclick={() => (location.href = location.pathname + '?perf')}>Run the smoothness test</button>
+    <small class="hint">About 2 minutes, on its own test data: your days aren't touched. It ends with a table of frame rates per screen.</small>
     <p class="note">Reduced motion follows your system setting: the world stays still, the music only glows, and transitions are instant.</p>
   </section>
 
@@ -242,4 +244,5 @@
   .close { align-self: flex-end; }
   @media (hover: hover) { .close:hover, .row button:not(:disabled):hover, .btn:hover, .backs button:hover { border-color: var(--id); color: var(--text); } .seg button:not(:disabled):hover { color: var(--text); } input:hover { border-color: var(--line-strong); } }
   .row button:active, .btn:active, .seg button:active { transform: scale(.97); }
+  .hint { display: block; color: var(--text-muted); font-size: 12px; margin-top: 4px; }
 </style>

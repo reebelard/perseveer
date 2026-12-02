@@ -43,7 +43,7 @@ Strict scoring: an answer counts only if its name matches a pattern written befo
 | Main list (tuned against) | 336 | 100% | Shows what's covered; flatters, because the aliases were written against it |
 | Held-out 1, first run | 123 | **52.0%** | Before the breadth work; the real starting point |
 | Held-out 2, first run | 143 | **66.4%** | After the first data batch |
-| **Final held-out, first and only run** | **150** | **92.7%** (139) | The figure to quote. 4 of the 11 misses are right but failed the strict pattern ("cup of green tea" → "Beverages, tea, green, brewed"); the real misses are dal baati churma, ker sangri, gatte ki sabzi, sattu sharbat, kosha mangsho, KitKat, 5 Star |
+| **Final held-out, first and only run** | **150** | **92.7%** (139) | The figure to quote. 3 of the 11 misses are right but failed the strict pattern ("cup of green tea" → "Beverages, tea, green, brewed", brown rice, chole kulche → chole); the 8 real misses are dal baati churma, ker sangri, gatte ki sabzi, sattu sharbat, kosha mangsho, KitKat, 5 Star and "scrambled eggs on toast" |
 
 Speed: 3–5 ms per phrase on the build machine, list already loaded; the list loads in the background as its own
 204 KB (gzipped) file, so the first screen doesn't carry it.
@@ -52,5 +52,5 @@ Speed: 3–5 ms per phrase on the build machine, list already loaded; the list l
 
 1. Allow `world.openfoodfacts.org` and `static.openfoodfacts.org` (Open Food Facts, ODbL) for packaged brands with
    real label values, and `fdc.nal.usda.gov` for USDA Foundation Foods (fresher than SR Legacy).
-2. The seven real misses above go in the next data batch.
+2. The eight real misses above go in the next data batch.
 3. Ask INDB's authors and ICMR-NIN (IFCT 2017) for permission before a public launch.

@@ -1,6 +1,7 @@
 /**
  * The scripted smoothness tour (only with ?perf or #perf): the character select, then a seeded test day:
- * the world arriving, idle, ticking tasks, scrolling and food. Results land in window.__aura.
+ * the world arriving, idle, ticking tasks (the reactions), the day-won celebration, scrolling, food, days, the intro,
+ * the world with music and the Wall. Results land in window.__aura and on screen.
  */
 import { db, setSetting } from './db';
 import { dayKey, addDays } from './time';
@@ -41,7 +42,8 @@ export async function run(extra: Record<string, (m: typeof perf) => Promise<void
     const bands = [...document.querySelectorAll<HTMLButtonElement>('.band')].slice(0, 8);
     for (const b of bands) { b.click(); await perf.wait(650); }
   });
-  await perf.wait(2500);
+  // all eight musts are done: the day is won, so the celebration plays now
+  await perf.measure('day won: celebration', 7500);
   await perf.measure('day: scrolling', 3000, async () => {
     const el = $('.day')!; const max = el.scrollHeight - el.clientHeight; const t0 = performance.now();
     await new Promise<void>((res) => { const f = (n: number) => { const t = (n - t0) / 2600; el.scrollTop = max * (t < 0.5 ? t * 2 : 2 - t * 2); if (t < 1) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });

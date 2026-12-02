@@ -15,6 +15,10 @@ if (perfMode) void (async () => {
   pre.textContent = (out as { label: string; fps: number; p95: number; p99: number; worst: number; dropped: number; frames: number; longTasks: number }[])
     .map((r) => `${r.label.padEnd(24)} ${r.fps.toFixed(1).padStart(5)} fps  p95 ${r.p95.toFixed(1)}  p99 ${r.p99.toFixed(1)}  worst ${r.worst.toFixed(0)}ms  dropped ${r.dropped}/${r.frames}  long ${r.longTasks}`).join('\n');
   document.body.appendChild(pre);
+  // the way back from the test (in the Windows app there's no address bar)
+  const back = document.createElement('a'); back.href = location.pathname; back.textContent = 'Back to Aura';
+  back.style.cssText = 'position:fixed;right:12px;top:12px;z-index:99;padding:8px 12px;background:#f3e6cf;color:#111;font:13px Inter,sans-serif;border-radius:6px;text-decoration:none';
+  document.body.appendChild(back);
 })();
 
 if (location.search.includes('posetest')) import('./lib/world/posetest').then((m) => m.run());
