@@ -11,7 +11,8 @@
 import type { CharacterId } from './characters';
 
 export type Shape = 'hit' | 'late' | 'hold' | 'twice' | 'swing' | 'keep';
-export interface Move { b: string; ax: 'x' | 'y' | 'z' | 'tw' | 'fist' | 'wing'; a: number; s: Shape; m?: 1 }
+/** ax 'shut' closes the eyes while the move is more than half in (a celebration that opens them on the beat) */
+export interface Move { b: string; ax: 'x' | 'y' | 'z' | 'tw' | 'fist' | 'wing' | 'shut'; a: number; s: Shape; m?: 1 }
 /* wing beats only in the flare, and small: more stretches the folded feathers and hides the mantle */
 /**
  * A motion-captured clip (Mixamo, retargeted onto the shared skeleton by tools/characters/retarget.py) played by a

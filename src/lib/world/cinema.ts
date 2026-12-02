@@ -272,10 +272,145 @@ export const CELEBRATIONS: Partial<Record<CharacterId, Script[]>> = {
       acts: [{ at: -2.9, r: { ...act('walk to the edge', 2.9, []), clip: { id: 'fl_startwalk', anchor: 'end', hold: true, fade: 0.05 } } },
         { at: -0.3, r: { ...act('stands', 9, [{ b: 'head', ax: 'x', a: -0.1, s: 'keep' }]), clip: { id: 'fl_fitidle', loop: true, hold: true, fade: 0.6, k: 0.6 } } }] }
   ],
+  /*
+   * The hero. Storm ruins, gold light. Upright and generous; he never celebrates, he stands.
+   */
+  hero: [
+    // from one knee he stands; on the beat the cape catches the wind
+    { name: 'Low hero', climax: 2.2, hush: 0.75, hand: 0.05, roll: -2, ramp: { into: 0.3, slow: 0.32, out: 1.2 }, freeze: 1.4, gaze: 0.4, shots: [
+      { dur: 2.2, from: [22, 0.3, 3.8, 1.3, 44], to: [8, 0.34, 3.2, 1.75, 42], ease: 'land' },
+      { dur: 3.4, to: [4, 0.36, 3.1, 1.85, 42], ease: 'track' }],
+      acts: [{ at: -1.9, r: { ...act('stands', 9, [{ b: '*', ax: 'fist', a: 0.8, s: 'keep' }]), clip: { id: 'kneelup', from: 4.8, to: 6.9, hold: true, fade: 0.05 } } }] },
+    // friend filming: he walks through the ruins; stops on the beat and looks to the camera
+    { name: 'Through the ruins', climax: 2.6, hush: 0.55, hand: 0.06, ramp: { into: 0.25, slow: 0.32, out: 1.1 }, freeze: 1.4, gaze: 0.0, place: [0.6, 0.3, -0.5], shots: [
+      { dur: 2.6, from: [-44, 1.6, 5.6, 1.7, 42], to: [-30, 1.6, 4.6, 1.8, 40], ease: 'track' },
+      { dur: 3.0, to: [-24, 1.6, 4.3, 1.85, 40], ease: 'land' }],
+      acts: [{ at: -2.6, r: { ...act('walks', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.2, r: act('stands tall', 9, [{ b: 'spine02', ax: 'x', a: -0.06, s: 'keep' }, { b: '*', ax: 'fist', a: 0.8, s: 'keep' }]) }] },
+    // selfie: head down in the rain, eyes closed; he looks up into the lens on the beat
+    { name: 'Rain', climax: 2.2, hush: 0.5, hand: 0.06, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.0, shots: [
+      { dur: 2.2, from: [14, 2.45, 1.5, 2.2, 46], to: [6, 2.42, 1.2, 2.2, 46], ease: 'land' },
+      { dur: 3.0, to: [4, 2.4, 1.15, 2.2, 46], ease: 'track' }],
+      acts: [{ at: -2.2, r: act('head down', 2.25, [{ b: 'head', ax: 'x', a: 0.32, s: 'hold' }, { b: 'neck01', ax: 'x', a: 0.1, s: 'hold' }, { b: '*', ax: 'shut', a: 1, s: 'hold' }]) },
+        { at: -0.1, r: act('chin up', 9, [{ b: 'head', ax: 'x', a: -0.1, s: 'keep' }, { b: 'spine02', ax: 'x', a: -0.04, s: 'keep' }]) }] },
+    // the rare one: he walks to the cliff edge; the gold shaft breaks through on the drop
+    { name: 'The edge', climax: 3.0, hush: 0.85, big: true, hand: 0.045, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, place: [0, -1.6, Math.PI], shots: [
+      { dur: 3.0, from: [8, 1.9, 5.4, 1.8, 42], to: [4, 1.7, 4.4, 1.9, 40], ease: 'track' },
+      { dur: 3.4, to: [2, 1.6, 4.2, 2.0, 40], ease: 'land' }],
+      acts: [{ at: -3.0, r: { ...act('walks to the edge', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.2, r: act('stands', 9, [{ b: 'head', ax: 'x', a: -0.12, s: 'keep' }, { b: '*', ax: 'fist', a: 0.8, s: 'keep' }]) }] }
+  ],
+  /*
+   * The silent warrior. Moonlit bamboo. Small, exact, still: the staff does the talking.
+   */
+  warrior: [
+    // he plants the staff; on the beat he lifts his head, eyes still closed
+    { name: 'Low hero', climax: 2.2, hush: 0.75, hand: 0.04, roll: -1.5, ramp: { into: 0.3, slow: 0.32, out: 1.2 }, freeze: 1.4, shots: [
+      { dur: 2.2, from: [24, 0.3, 3.8, 1.3, 44], to: [8, 0.34, 3.2, 1.75, 42], ease: 'land' },
+      { dur: 3.4, to: [4, 0.36, 3.1, 1.85, 42], ease: 'track' }],
+      acts: [{ at: -1.6, r: act('plants the staff', 9, [{ b: 'upperarm01R', ax: 'x', a: -0.25, s: 'keep' }, { b: 'lowerarm01R', ax: 'x', a: 0.3, s: 'keep' }, { b: 'spine02', ax: 'x', a: 0.05, s: 'keep' }, { b: '*', ax: 'shut', a: 1, s: 'keep' }]) },
+        { at: -1.5, r: act('head bowed', 1.8, [{ b: 'head', ax: 'x', a: 0.3, s: 'hold' }]) }] },
+    // friend filming, slow: one clean turn of the staff, ending on the beat
+    { name: 'One turn', climax: 2.4, hush: 0.55, hand: 0.05, ramp: { into: 0.25, slow: 0.3, out: 1.1 }, freeze: 1.4, shots: [
+      { dur: 2.4, from: [-50, 1.5, 4.8, 1.6, 40], to: [-70, 1.5, 4.4, 1.7, 40], ease: 'track' },
+      { dur: 3.0, to: [-78, 1.5, 4.3, 1.75, 40], ease: 'land' }],
+      acts: [{ at: -1.2, r: act('turns the staff', 1.25, [{ b: 'wristR', ax: 'tw', a: 3.1, s: 'keep' }, { b: 'lowerarm01R', ax: 'x', a: -0.6, s: 'hit' }, { b: 'spine02', ax: 'y', a: 0.12, s: 'hit' }]) },
+        { at: 0, r: act('still', 9, [{ b: 'head', ax: 'y', a: 0.25, s: 'keep' }]) }] },
+    // selfie: he opens his eyes on the beat
+    { name: 'Eyes', climax: 2.2, hush: 0.5, hand: 0.04, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.0, shots: [
+      { dur: 2.2, from: [10, 2.45, 1.4, 2.2, 44], to: [4, 2.42, 1.15, 2.2, 44], ease: 'land' },
+      { dur: 3.0, to: [3, 2.4, 1.1, 2.2, 44], ease: 'track' }],
+      acts: [{ at: -2.2, r: act('eyes closed', 2.2, [{ b: '*', ax: 'shut', a: 1, s: 'hold' }, { b: 'head', ax: 'x', a: 0.08, s: 'hold' }]) }] },
+    // the rare one: he walks into the bamboo, back to the camera, the moon ahead
+    { name: 'The grove', climax: 3.0, hush: 0.85, big: true, hand: 0.04, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, place: [0, -1.6, Math.PI], shots: [
+      { dur: 3.0, from: [6, 1.9, 5.4, 1.8, 42], to: [3, 1.7, 4.4, 1.9, 40], ease: 'track' },
+      { dur: 3.4, to: [2, 1.6, 4.2, 2.0, 40], ease: 'land' }],
+      acts: [{ at: -3.0, r: { ...act('walks', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.2, r: act('stands', 9, [{ b: 'head', ax: 'x', a: -0.14, s: 'keep' }]) }] }
+  ],
+  /*
+   * The machine. The forge hangar, violet light. Precise, mechanical, never wasted.
+   */
+  machine: [
+    // powering up: head down, fists closing; on the beat the head comes up and the chest locks out
+    { name: 'Low hero', climax: 2.2, hush: 0.8, hand: 0.04, roll: -2, ramp: { into: 0.3, slow: 0.32, out: 1.2 }, freeze: 1.4, gaze: 0.3, shots: [
+      { dur: 2.2, from: [24, 0.3, 3.8, 1.3, 44], to: [8, 0.34, 3.2, 1.75, 42], ease: 'land' },
+      { dur: 3.4, to: [4, 0.36, 3.1, 1.85, 42], ease: 'track' }],
+      acts: [{ at: -2.2, r: act('powers down', 2.2, [{ b: 'head', ax: 'x', a: 0.4, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.08, s: 'hold' }]) },
+        { at: -1.6, r: act('fists', 9, [{ b: '*', ax: 'fist', a: 1, s: 'keep' }, { b: 'lowerarm01*', ax: 'x', a: -0.4, s: 'keep' }]) },
+        { at: -0.05, r: act('locks out', 9, [{ b: 'spine02', ax: 'x', a: -0.08, s: 'keep' }, { b: 'clavicle*', ax: 'z', a: 0.06, s: 'keep', m: 1 }]) }] },
+    // friend filming: he rolls his neck and shoulders; a hard stop on the beat, head tilted to the lens
+    { name: 'Neck roll', climax: 2.6, hush: 0.55, hand: 0.05, ramp: { into: 0.25, slow: 0.3, out: 1.1 }, freeze: 1.4, gaze: 0.0, shots: [
+      { dur: 2.6, from: [-36, 1.6, 4.6, 1.8, 40], to: [-24, 1.65, 4.0, 1.9, 40], ease: 'track' },
+      { dur: 3.0, to: [-20, 1.65, 3.9, 1.95, 40], ease: 'land' }],
+      acts: [{ at: -2.6, r: { ...act('neck roll', 2.6, []), clip: { id: 'neckstretch', from: 0.2, to: 2.8, fade: 0.3 } } },
+        { at: -0.05, r: act('hard stop', 9, [{ b: 'head', ax: 'z', a: 0.12, s: 'keep' }, { b: '*', ax: 'fist', a: 1, s: 'keep' }]) }] },
+    // selfie: close, half the face in violet; the head tilts into the lens on the beat
+    { name: 'Visor', climax: 2.2, hush: 0.6, hand: 0.04, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.0, shots: [
+      { dur: 2.2, from: [-16, 2.45, 1.4, 2.2, 44], to: [-8, 2.42, 1.15, 2.2, 44], ease: 'land' },
+      { dur: 3.0, to: [-6, 2.4, 1.1, 2.2, 44], ease: 'track' }],
+      acts: [{ at: -0.1, r: act('tilt', 9, [{ b: 'head', ax: 'z', a: -0.1, s: 'keep' }, { b: 'head', ax: 'x', a: -0.05, s: 'keep' }]) }] },
+    // the rare one: he walks out of the hangar into the light
+    { name: 'Doors', climax: 3.0, hush: 0.85, big: true, hand: 0.04, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, place: [0, -1.6, Math.PI], shots: [
+      { dur: 3.0, from: [6, 1.9, 5.4, 1.8, 42], to: [3, 1.7, 4.4, 1.9, 40], ease: 'track' },
+      { dur: 3.4, to: [2, 1.6, 4.2, 2.0, 40], ease: 'land' }],
+      acts: [{ at: -3.0, r: { ...act('walks out', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.2, r: act('stands', 9, [{ b: '*', ax: 'fist', a: 1, s: 'keep' }]) }] }
+  ],
+  /*
+   * The monk. The bell temple at dawn. Slow, inward; the gestures are the old ones, given time.
+   */
+  monk: [
+    // palms together; they open on the beat, low, palms up
+    { name: 'Low hero', climax: 2.2, hush: 0.75, hand: 0.035, roll: -1.5, ramp: { into: 0.3, slow: 0.32, out: 1.2 }, freeze: 1.4, gaze: 0.5, shots: [
+      { dur: 2.2, from: [22, 0.3, 3.8, 1.3, 44], to: [8, 0.34, 3.2, 1.75, 42], ease: 'land' },
+      { dur: 3.4, to: [4, 0.36, 3.1, 1.85, 42], ease: 'track' }],
+      acts: [{ at: -2.2, r: act('palms together', 2.2, [{ b: 'upperarm01*', ax: 'x', a: -0.32, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: 0.12, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'x', a: -1.45, s: 'hold' },
+          { b: 'lowerarm01*', ax: 'y', a: -1.0, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'tw', a: -0.9, s: 'hold', m: 1 }, { b: 'head', ax: 'x', a: 0.2, s: 'hold' }]) },
+        { at: -0.05, r: act('opens', 9, [{ b: 'upperarm01*', ax: 'z', a: 0.5, s: 'keep', m: 1 }, { b: 'upperarm01*', ax: 'x', a: -0.3, s: 'keep' }, { b: 'lowerarm01*', ax: 'z', a: 0.2, s: 'keep', m: 1 }, { b: 'lowerarm01*', ax: 'tw', a: -1.25, s: 'keep', m: 1 }, { b: 'head', ax: 'x', a: -0.12, s: 'keep' }]) }] },
+    // friend filming, slow: a formal bow; he rises as the bell sounds on the beat
+    { name: 'The bow', climax: 2.6, hush: 0.55, hand: 0.035, ramp: { into: 0.25, slow: 0.3, out: 1.1 }, freeze: 1.4, shots: [
+      { dur: 2.6, from: [-40, 1.5, 5.0, 1.6, 40], to: [-28, 1.5, 4.4, 1.7, 40], ease: 'track' },
+      { dur: 3.0, to: [-24, 1.5, 4.3, 1.75, 40], ease: 'land' }],
+      acts: [{ at: -2.2, r: { ...act('bows', 2.8, []), clip: { id: 'bow', fade: 0.3 } } }] },
+    // selfie: his eyes open slowly on the beat; the trace of a smile
+    { name: 'Eyes', climax: 2.2, hush: 0.5, hand: 0.035, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.2, shots: [
+      { dur: 2.2, from: [10, 2.45, 1.4, 2.2, 44], to: [4, 2.42, 1.15, 2.2, 44], ease: 'land' },
+      { dur: 3.0, to: [3, 2.4, 1.1, 2.2, 44], ease: 'track' }],
+      acts: [{ at: -2.2, r: act('eyes closed', 2.25, [{ b: '*', ax: 'shut', a: 1, s: 'hold' }, { b: 'head', ax: 'x', a: 0.1, s: 'hold' }]) }] },
+    // the rare one: he walks up the temple steps; the sun clears the mountains on the drop
+    { name: 'The steps', climax: 3.0, hush: 0.85, big: true, hand: 0.035, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, place: [-1.2, -2.6, Math.PI], shots: [
+      { dur: 3.0, from: [6, 1.9, 6.0, 1.8, 42], to: [3, 1.7, 5.0, 1.9, 40], ease: 'track' },
+      { dur: 3.4, to: [2, 1.6, 4.8, 2.0, 40], ease: 'land' }],
+      acts: [{ at: -3.0, r: { ...act('walks', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.2, r: act('stands', 9, [{ b: 'head', ax: 'x', a: -0.14, s: 'keep' }]) }] }
+  ],
+  /*
+   * The phoenix: low, slow, ember light. Low hero is the proof the language started from.
+   */
   phoenix: [
     { name: 'Low hero', climax: 2.3, hush: 0.75, hand: 0.055, roll: -2.5, ramp: { into: 0.3, slow: 0.32, out: 1.25 }, freeze: 1.4, gaze: 0.5, shots: [
       { dur: 2.3, from: [18, 0.24, 3.9, 1.45, 44], to: [6, 0.3, 3.25, 1.62, 42], ease: 'land' },
-      { dur: 3.4, to: [2, 0.32, 3.1, 1.72, 42], ease: 'track' }] }
+      { dur: 3.4, to: [2, 0.32, 3.1, 1.72, 42], ease: 'track' }] },
+    // friend filming, circling slowly: it walks out of the smoke; one wing beat on the drop throws embers past the lens
+    { name: 'Out of the smoke', climax: 2.6, hush: 0.6, hand: 0.06, ramp: { into: 0.25, slow: 0.32, out: 1.1 }, freeze: 1.4, gaze: 0.3, place: [0.4, 0.4, -0.35], shots: [
+      { dur: 2.6, from: [-46, 1.5, 5.4, 1.7, 42], to: [-30, 1.45, 4.4, 1.75, 40], ease: 'track' },
+      { dur: 3.0, to: [-24, 1.4, 4.1, 1.8, 40], ease: 'land' }],
+      acts: [{ at: -2.6, r: { ...act('walks out', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.1, r: act('wing beat', 1.4, [{ b: '*', ax: 'wing', a: 1.2, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.06, s: 'hit' }, { b: 'head', ax: 'x', a: -0.1, s: 'late' }]) }] },
+    // selfie: close, looking down into the lens; a slow breath out on the beat lights the cracks in its skin
+    { name: 'Embers', climax: 2.2, hush: 0.55, hand: 0.05, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.0, shots: [
+      { dur: 2.2, from: [12, 2.5, 1.5, 2.0, 46], to: [6, 2.45, 1.2, 2.0, 46], ease: 'land' },
+      { dur: 3.0, to: [4, 2.42, 1.15, 2.0, 46], ease: 'track' }],
+      acts: [{ at: -2.2, r: { ...act('breathing', 9, [{ b: 'head', ax: 'x', a: -0.12, s: 'keep' }]), clip: { id: 'breathing', loop: true, hold: true, fade: 0.5, k: 0.6 } } },
+        { at: -0.3, r: act('breath out', 1.8, [{ b: 'spine02', ax: 'x', a: 0.06, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: -0.06, s: 'hit', m: 1 }, { b: 'head', ax: 'x', a: 0.05, s: 'late' }]) }] },
+    // the rare one: follow, then turn; it walks away and turns on the drop as the wings rise above its head
+    { name: 'Turn', climax: 3.0, hush: 0.8, big: true, hand: 0.045, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, gaze: 0.3, place: [0, -1.4, Math.PI], shots: [
+      { dur: 3.0, from: [6, 1.9, 5.2, 1.8, 42], to: [3, 1.7, 4.4, 1.9, 40], ease: 'track' },
+      { dur: 3.4, to: [2, 1.6, 4.2, 2.0, 40], ease: 'land' }],
+      acts: [{ at: -3.0, r: { ...act('walks away', 2.6, []), clip: { id: 'startwalk', from: 0.3, to: 2.9, anchor: 'end', hold: true, fade: 0.3 } } },
+        { at: -0.5, r: { ...act('turns', 9, []), clip: { id: 'walkturn', from: 0, to: 1.0, hold: true, fade: 0.2 } } },
+        { at: -0.1, r: act('wings rise', 9, [{ b: '*', ax: 'wing', a: 1, s: 'keep' }, { b: 'head', ax: 'x', a: -0.12, s: 'keep' }]) }] }
   ]
 };
 

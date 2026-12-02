@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { layout, pick, variantsOf, viewAt, CELEBRATIONS, type View } from './cinema';
 import type { CharacterId } from './characters';
-const ALL: CharacterId[] = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'];
+const ALL: CharacterId[] = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix', 'firstlight'];
 describe('cinematics', () => {
   it('every script ends a shot at its climax, so the camera stops on the beat', () => {
     for (const c of ALL) for (const s of variantsOf(c)) {
@@ -18,7 +18,9 @@ describe('cinematics', () => {
     }
   });
   it('places machine cuts on the beats before the climax', () => {
-    const tl = layout(variantsOf('machine')[0], 4.4, 0.55);
+    // cuts counted in beats (the old machine 'Sequence'): each lands on a beat before the climax
+    const V: View = [0, 1.6, 6, 1.8, 30];
+    const tl = layout({ name: 'Sequence', climax: 4.0, hush: 0.8, shots: [{ dur: 1, beats: 4, from: V, to: V }, { dur: 1, beats: 3, to: V }, { dur: 1, beats: 2, to: V }, { dur: 1, beats: 1, to: V }, { dur: 2.8, to: V }] }, 4.4, 0.55);
     expect(tl.shots[1].start).toBeCloseTo(4.4 - 3 * 0.55); expect(tl.shots[3].start).toBeCloseTo(4.4 - 0.55);
   });
   it('daily versions run about 7 s, milestones about 11 (the old cinematics)', () => {

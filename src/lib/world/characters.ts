@@ -243,17 +243,20 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     }
     const beat = (p.wings > 0.6 && !p.reduce ? Math.sin(p.time * 1.3) * 0.07 * (p.wings - 0.6) / 0.4 : 0) + flare * 0.06 + react(reacts);
     wings.forEach((w) => w.update(p.wings, p.time, beat));
+    if (shut) eyes.forEach((e) => (e.visible = false));
   }
   /* the reactions playing now, added on top of the pose; returns how much they beat the phoenix's wings */
   const AX: Record<string, [number, number, number]> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+  let shut = false;
   function react(list: { v: number; t: number; k: number; r?: Reaction }[]): number {
-    let wing = 0;
+    let wing = 0; shut = false;
     for (const r of list) {
       const R = r.r ?? REACTIONS[id][r.v]; if (!R) continue;
       if (R.clip) playClip(R.clip, r.t * R.dur, R.dur, r.k);
       for (const mv of R.moves) {
         const amt = mv.a * shape(mv.s, r.t) * r.k; if (!amt) continue;
         if (mv.ax === 'wing') { wing += amt; continue; }
+        if (mv.ax === 'shut') { if (Math.abs(amt) > 0.5) shut = true; continue; }
         if (mv.ax === 'fist') { for (const s of mv.b === '*' ? ['L', 'R'] : [mv.b]) fist(Math.min(1, Math.abs(amt)), s); continue; }
         const sides: [string, number][] = mv.b.includes('*') ? [[mv.b.replace('*', 'L'), 1], [mv.b.replace('*', 'R'), -1]] : [[mv.b, 1]];
         for (const [name, sg] of sides) {
