@@ -22,6 +22,12 @@
   out; neck roll and a hard stop; visor close-up; out of the hangar), the monk (palms open; the bow; eyes open; the
   steps) and the phoenix (low hero; out of the smoke with a wing beat; embers; the turn). The old orbit and crane
   cinematics are retired. Eyes can close and open on the beat.
+- **Four more worlds, direction C:** the hero's storm ruins, the warrior's bamboo courtyard, the machine's hangar and
+  the monk's temple now look out on views rendered once in Cycles (cliffs and the sea with ruins on the headlands; bamboo
+  groves on misty hills under the moon; the hangar hall running away under its girders and light strips; mountain
+  ridges in mist), in two states each: the storm breaks to gold, the hall's work lights come up and the sun rises over
+  the monk's mountains as the day fills; the warrior's night turns to blue hour with the real hour. Their near sets
+  stay live (everything still answers the music) and now carry CC0 rock, paving, bamboo and metal surfaces.
 - **No music, no silence:** a short synthesised bed builds to the climax when no song is playing.
 - **The select screen:** the underdog and First Light stand in front of their own pre-rendered cities.
 - **Fixes:** the underdog's hood pull uses a measured hands-behind-head pose (his hands no longer meet in front of his

@@ -64,6 +64,12 @@ function backdrop(dir: string, lon: [number, number], lat: [number, number]) {
   const ready = Promise.all([load('tN', 'night.jpg'), load('tNW', 'night-win.jpg'), load('tD', 'dusk.jpg'), load('tDW', 'dusk-win.jpg')]).then(() => {});
   return { mesh, U, ready };
 }
+const TL = new THREE.TextureLoader();
+/** A CC0 surface (ambientCG, shrunk to 512 px) on a material: colour and normal, tiled `rep` times. */
+function surface<M extends THREE.MeshStandardMaterial>(m: M, name: string, rep: number, normal = 0.8): M {
+  const load = (f: string, srgb: boolean) => { const t = TL.load('world/tex/' + f + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+  m.map = load(name + '_col', true); m.normalMap = load(name + '_nrm', false); m.normalScale.set(normal, normal); m.needsUpdate = true; return m;
+}
 /** The character select's cheap view of a rebuilt world: the middle of its pre-rendered backdrop on a card behind the set. */
 function farCard(dir: string, w: number, h: number, z: number, y = 0, ry = 0.44, oy = 0.2) {
   const tex = new THREE.TextureLoader().load(dir + 'night.jpg'); tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
@@ -141,9 +147,11 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
   if (id === 'hero') {
     palette = { skyTop: L(0x05070c), skyHor: L(0x141b26), skyTopLive: L(0x0a0f1a), skyHorLive: L(0x4a3a28), fog: L(0x0f141c), fogLive: L(0x1c1812), fogDensity: 0.04,
       key: L(0xffc27a), rim: L(0x9fb6d6), hemiSky: L(0x3a4658), hemiGround: L(0x0a0b0d), hemi: 0.22, dust: { col: L(0x9fb6d6), add: false, size: 14, kind: 'rain' }, hour: 23 };
-    add(ground(lite ? 14 : 70, lite ? 24 : 80, 0x1a1d22, 0x2c3036, { rough: 0.9, light: pool(5) }));
+    const gr = add(ground(lite ? 14 : 70, lite ? 24 : 80, 0x1a1d22, 0x2c3036, { rough: 0.9, light: pool(5) }));
     // broken columns of a coastal ruin, some standing, some fallen
     const col = new THREE.CylinderGeometry(0.32, 0.36, 1, 10); const stone = new THREE.MeshStandardMaterial({ color: L(0x4a4d52), roughness: 0.92 });
+    if (!lite) { surface(gr.material as THREE.MeshStandardMaterial, 'ground', 18); (gr.material as THREE.MeshStandardMaterial).color.setScalar(2.4); surface(stone, 'rock', 1); stone.color.setScalar(0.75); }
+    else add(farCard('world/hero/', 30, 11, -12, -2.2));
     const cols: Parameters<typeof instanced>[2] = [];
     for (let i = 0; i < N(9); i++) { const a = -2.95 + i * 0.3 + rnd() * 0.15, r = 4.5 + rnd() * 3.5; const h = 1 + rnd() * 3.2; cols.push({ p: [Math.cos(a) * r - 1, h / 2, Math.sin(a) * r * 0.8 - 2], s: [1, h, 1], r: [0, rnd() * 3, (rnd() - 0.5) * 0.08] }); }
     for (let i = 0; i < N(3); i++) cols.push({ p: [-4 + i * 3.2, 0.3, -3.5 - rnd() * 2], r: [0, rnd() * 3, Math.PI / 2], s: [1, 2.2 + rnd(), 1] });
@@ -152,22 +160,20 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     for (let i = 0; i < N(14); i++) { const a = rnd() * 6.28, r = 3 + rnd() * 8; rocks.push({ p: [Math.cos(a) * r, 0.1, Math.sin(a) * r - 2], s: [0.6 + rnd() * 1.4, 0.4 + rnd() * 0.8, 0.6 + rnd()], r: [rnd(), rnd() * 6, rnd()] }); }
     add(instanced(rock, stone, rocks));
     if (far) {
-      // the sea, a slow dark swell, and cliffs beyond
-      const sea = new THREE.Mesh(new THREE.PlaneGeometry(200, 60, 1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: L(0x0b1018), roughness: 0.25, metalness: 0.3 }));
-      sea.position.set(0, -0.6, -42); add(sea);
-      add(ridge(160, 9, -55, 0x0c1118, 1.4, -0.5)); add(ridge(200, 16, -80, 0x0a0e14, 0.8, -0.5));
+      // the sea, the cliffs and the ruins beyond: rendered once in Cycles (direction C); the storm breaks to gold as the day fills
+      const bd = backdrop('world/hero/', [-100, 100], [-14, 36]); sky = bd.mesh; add(sky); assets = bd.ready;
       // a shaft of gold through the cloud, the hero's light
       const shaftM = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, uniforms: { o: { value: 0.1 } },
         vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader: 'uniform float o;varying vec2 vUv;void main(){float a=pow(sin(vUv.x*3.1416),3.)*smoothstep(0.,.6,vUv.y)*o;gl_FragColor=vec4(vec3(1.,.76,.45)*a,a);}' });
       const shaft = new THREE.Mesh(new THREE.PlaneGeometry(7, 44), shaftM); shaft.position.set(-9, 18, -22); shaft.rotation.z = 0.32; add(shaft);
-      update = (t, a) => { shaftM.uniforms.o.value = 0.05 + 0.1 * a.day + 0.04 * a.M + 0.05 * a.B; };
+      update = (t, a) => { shaftM.uniforms.o.value = 0.05 + 0.1 * a.day + 0.04 * a.M + 0.05 * a.B; bd.U.dusk.value += (0.08 + 0.8 * a.day - bd.U.dusk.value) * 0.015; bd.U.gain.value = 0.5 + 0.2 * a.day + 0.08 * a.M; };
     }
   } else if (id === 'warrior') {
     palette = { skyTop: L(0x04060d), skyHor: L(0x131c2c), skyTopLive: L(0x070c1a), skyHorLive: L(0x2a3b58), fog: L(0x0c1220), fogLive: L(0x152034), fogDensity: 0.045,
       key: L(0xb8c8ff), rim: L(0x8fb8e8), hemiSky: L(0x4a5a80), hemiGround: L(0x0a0c12), hemi: 0.42, dust: { col: L(0xd6f0a0), add: true, size: 12, kind: 'firefly' }, hour: 1 };
     // stone tiles: a grid painted into the ground
-    add(ground(lite ? 14 : 60, lite ? 28 : 96, 0x2a2e38, 0x3e424c, { rough: 0.85, light: pool(4.5), pattern: (x, z) => { const fx = Math.abs(((x / 1.4) % 1 + 1) % 1 - 0.5), fz = Math.abs(((z / 1.4) % 1 + 1) % 1 - 0.5); return Math.max(fx, fz) > 0.47 ? -0.35 : 0; } }));
+    const wg = add(ground(lite ? 14 : 60, lite ? 28 : 96, 0x2a2e38, 0x3e424c, { rough: 0.85, light: pool(4.5), pattern: (x, z) => { const fx = Math.abs(((x / 1.4) % 1 + 1) % 1 - 0.5), fz = Math.abs(((z / 1.4) % 1 + 1) % 1 - 0.5); return Math.max(fx, fz) > 0.47 ? -0.35 : 0; } }));
     // bamboo groves: tall thin stalks with a slight lean, in clumps behind and to the left
     const stalk = new THREE.CylinderGeometry(0.06, 0.07, 1, 6); const bam = new THREE.MeshStandardMaterial({ color: L(0x3c6a40), roughness: 0.6, emissive: L(0x0c1a10), emissiveIntensity: 1 });
     const st: Parameters<typeof instanced>[2] = [];
@@ -176,25 +182,26 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
       for (let k = 0; k < 9; k++) { const h = 5 + rnd() * 5; st.push({ p: [cx + (rnd() - 0.5) * 1.6, h / 2, cz + (rnd() - 0.5) * 1.6], s: [1, h, 1], r: [(rnd() - 0.5) * 0.08, 0, (rnd() - 0.5) * 0.1] }); }
     }
     const bamboo = add(instanced(stalk, bam, st));
+    if (!lite) { surface(wg.material as THREE.MeshStandardMaterial, 'paving', 22); (wg.material as THREE.MeshStandardMaterial).color.setScalar(1.8); surface(bam, 'bamboo', 1, 0.6); bam.color.setScalar(0.55); bam.emissiveIntensity = 0.4; }
+    else add(farCard('world/warrior/', 30, 11, -12, -2.2));
     // a gate: two posts and two beams, the courtyard's frame
     const wood = new THREE.MeshStandardMaterial({ color: L(0x2a1612), roughness: 0.8 });
     const box = new THREE.BoxGeometry(1, 1, 1);
     add(instanced(box, wood, [{ p: [-4.2, 2.2, -5], s: [0.32, 4.4, 0.32] }, { p: [0.4, 2.2, -5], s: [0.32, 4.4, 0.32] }, { p: [-1.9, 4.45, -5], s: [6.2, 0.32, 0.4] }, { p: [-1.9, 3.7, -5], s: [5.2, 0.2, 0.3] }]));
     if (far) {
-      add(ridge(160, 10, -45, 0x0b111c, 1, 0)); add(ridge(200, 18, -70, 0x080c15, 0.7, 0));
-      // the moon, with a soft halo
-      const moon = new THREE.Mesh(new THREE.CircleGeometry(2.2, 48), new THREE.MeshBasicMaterial({ color: L(0xeef2ff), fog: false }));
-      moon.position.set(12, 22, -90); add(moon);
-      const halo = new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, uniforms: { o: { value: 0.35 } },
-        vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-        fragmentShader: 'uniform float o;varying vec2 vUv;void main(){float d=length(vUv-.5)*2.;float a=pow(max(0.,1.-d),2.5)*o;gl_FragColor=vec4(vec3(.75,.82,1.)*a,a);}' }));
-      halo.position.copy(moon.position).add(new THREE.Vector3(0, 0, -0.5)); add(halo);
-      update = (t, a) => { (halo.material as THREE.ShaderMaterial).uniforms.o.value = 0.3 + 0.12 * a.day + 0.08 * a.M; bamboo.rotation.z = Math.sin(t * 0.4) * 0.004 - (a.gust ?? 0) * 0.022; };
+      // the groves on the hills and the moon: rendered once in Cycles (direction C); night, then blue hour toward dawn
+      const bd = backdrop('world/warrior/', [-100, 100], [-14, 36]); sky = bd.mesh; add(sky); assets = bd.ready;
+      let dusk = duskOf(new Date().getHours() + new Date().getMinutes() / 60), duskAt = 0;
+      update = (t, a) => {
+        if (t - duskAt > 60) { duskAt = t; dusk = duskOf(new Date().getHours() + new Date().getMinutes() / 60); }
+        bd.U.dusk.value += (dusk - bd.U.dusk.value) * 0.01; bd.U.gain.value = 0.55 + 0.15 * a.day + 0.1 * a.M;
+        bamboo.rotation.z = Math.sin(t * 0.4) * 0.004 - (a.gust ?? 0) * 0.022;
+      };
     }
   } else if (id === 'machine') {
     palette = { skyTop: L(0x06050b), skyHor: L(0x120e20), skyTopLive: L(0x0c0818), skyHorLive: L(0x2a1a4a), fog: L(0x0b0916), fogLive: L(0x160f2a), fogDensity: 0.05,
       key: L(0xd6c8ff), rim: L(0x6fe3ff), hemiSky: L(0x3a3058), hemiGround: L(0x08070c), hemi: 0.22, dust: { col: L(0xffb070), add: true, size: 10, kind: 'rise' }, hour: 22 };
-    add(ground(lite ? 14 : 50, lite ? 24 : 80, 0x1e1d22, 0x2a292f, { rough: 0.55, metal: 0.2, light: pool(5), pattern: (x, z) => (Math.abs(((x / 3) % 1 + 1) % 1 - 0.5) > 0.49 || Math.abs(((z / 3) % 1 + 1) % 1 - 0.5) > 0.49 ? -0.3 : 0) }));
+    const mg = add(ground(lite ? 14 : 50, lite ? 24 : 80, 0x1e1d22, 0x2a292f, { rough: 0.55, metal: 0.2, light: pool(5), pattern: (x, z) => (Math.abs(((x / 3) % 1 + 1) % 1 - 0.5) > 0.49 || Math.abs(((z / 3) % 1 + 1) % 1 - 0.5) > 0.49 ? -0.3 : 0) }));
     // light strips in the floor, violet and cyan
     const strip = new THREE.BoxGeometry(1, 0.02, 0.06);
     const v = glowMat(0x8a6cff, 2.2), c = glowMat(0x58d6ff, 1.6); glows.push({ m: v, base: 2.2, k: 'B' }, { m: c, base: 1.6, k: 'H' });
@@ -203,16 +210,20 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     add(instanced(strip, c, [{ p: [0, 0.01, -5.6], s: [18, 1, 1] }], false));
     // hangar walls: ribbed bays behind, with lit seams
     const beam = new THREE.BoxGeometry(1, 1, 1); const steel = new THREE.MeshStandardMaterial({ color: L(0x26252c), roughness: 0.5, metalness: 0.6 });
+    let hall: ReturnType<typeof backdrop> | null = null;
     const ribs: Parameters<typeof instanced>[2] = [];
     for (let i = 0; i < N(11); i++) ribs.push({ p: [-14 + i * 2.8, 5, -9], s: [0.4, 10, 0.6] });
     ribs.push({ p: [-2, 10, -9], s: [32, 0.5, 0.8] }, { p: [-2, 6.5, -6], s: [24, 0.35, 0.35] });
     add(instanced(beam, steel, ribs));
+    if (!lite) { surface(mg.material as THREE.MeshStandardMaterial, 'metal', 14, 0.6); (mg.material as THREE.MeshStandardMaterial).color.setScalar(1.6); surface(steel, 'metal', 1, 0.5); }
+    else add(farCard('world/machine/', 30, 11, -12, -2.2));
     const seam = new THREE.BoxGeometry(0.05, 9, 0.05); const seams: Parameters<typeof instanced>[2] = [];
     for (let i = 0; i < N(10); i++) seams.push({ p: [-12.6 + i * 2.8, 5, -8.7] });
     add(instanced(seam, v, seams, false));
     if (far) {
       // the back wall and a gantry crane in silhouette
-      const wall = new THREE.Mesh(new THREE.PlaneGeometry(60, 14), new THREE.MeshStandardMaterial({ color: L(0x121118), roughness: 0.9 })); wall.position.set(0, 7, -9.4); add(wall);
+      // the hall beyond the bays, rendered once in Cycles (direction C): its work lights come up as the day fills
+      const bd = backdrop('world/machine/', [-100, 100], [-14, 36]); sky = bd.mesh; add(sky); assets = bd.ready; hall = bd;
       add(instanced(beam, steel, [{ p: [-9, 4, -5], s: [0.3, 8, 0.3] }, { p: [5, 4, -5], s: [0.3, 8, 0.3] }, { p: [-2, 8, -5], s: [14.5, 0.5, 0.5] }, { p: [-1, 6.4, -5], s: [0.08, 3.2, 0.08] }]));
       const hook = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.06, 6, 16, Math.PI * 1.4), steel); hook.position.set(-1, 4.7, -5); add(hook);
       // the hook hangs from a pivot at the trolley, so it swings like it has weight
@@ -220,7 +231,10 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
       const sw = new Swing(4.2, 0.7);
       hookSwing = (t, a) => { pivot.rotation.z = sw.step(t, (a.kick ?? 0) * 0.18 * (0.4 + a.B)); };
     }
-    update = (t, a) => { for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.55 + 0.45 * a.day) * (1 + 0.45 * (gl.k === 'B' ? a.B : a.H)); hookSwing(t, a); };
+    update = (t, a) => {
+      for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.55 + 0.45 * a.day) * (1 + 0.45 * (gl.k === 'B' ? a.B : a.H)); hookSwing(t, a);
+      if (hall) { hall.U.dusk.value += (0.15 + 0.85 * a.day - hall.U.dusk.value) * 0.015; hall.U.lit.value = 0.7 + 0.35 * a.B + 0.2 * a.H; hall.U.gain.value = 0.6 + 0.15 * a.day; }
+    };
   } else if (id === 'underdog') {
     palette = { skyTop: L(0x070912), skyHor: L(0x1a1f2e), skyTopLive: L(0x0c0f1e), skyHorLive: L(0x3a2440), fog: L(0x10141d), fogLive: L(0x1a1424), fogDensity: 0.038,
       key: L(0xcfe8ff), rim: L(0x4fe0d0), hemiSky: L(0x3a4258), hemiGround: L(0x0a0b10), hemi: 0.22, dust: { col: L(0xa8c4e0), add: false, size: 14, kind: 'rain' }, hour: 21 };
@@ -330,8 +344,11 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     palette = { skyTop: L(0x2b3a5c), skyHor: L(0xc98a64), skyTopLive: L(0x3a4a70), skyHorLive: L(0xffb070), fog: L(0x8a6a5a), fogLive: L(0xc98a64), fogDensity: 0.032,
       key: L(0xffb27a), rim: L(0xffd9a0), hemiSky: L(0xe0b090), hemiGround: L(0x2a1c16), hemi: 0.35, dust: { col: L(0xffc8c0), add: false, size: 12, kind: 'drift' }, hour: 6.5 };
     // a stone platform with steps down toward the camera
-    add(ground(lite ? 14 : 60, lite ? 24 : 80, 0x6a5a4e, 0x8a7868, { rough: 0.9, light: pool(6) }));
+    const tg = add(ground(lite ? 14 : 60, lite ? 24 : 80, 0x6a5a4e, 0x8a7868, { rough: 0.9, light: pool(6) }));
     const stoneM = new THREE.MeshStandardMaterial({ color: L(0x8a7a6a), roughness: 0.92 }), box = new THREE.BoxGeometry(1, 1, 1);
+    if (!lite) { surface(tg.material as THREE.MeshStandardMaterial, 'paving', 20); surface(stoneM, 'rock', 1); }
+    else add(farCard('world/monk/', 30, 11, -12, -2.2));
+    let peaks: ReturnType<typeof backdrop> | null = null;
     add(instanced(box, stoneM, [{ p: [-1.5, -0.12, 3.6], s: [14, 0.24, 1.2] }, { p: [-1.5, -0.36, 4.8], s: [16, 0.24, 1.2] }]));
     // temple pillars and a roof beam behind, a bronze bell hanging under it
     const pillar = new THREE.CylinderGeometry(0.28, 0.3, 1, 12), lacq = new THREE.MeshStandardMaterial({ color: L(0x6a1c12), roughness: 0.6 });
@@ -343,15 +360,16 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     const bell = new THREE.Mesh(new THREE.LatheGeometry(pts, 24), new THREE.MeshStandardMaterial({ color: L(0x7a5a2a), roughness: 0.35, metalness: 0.85, side: THREE.DoubleSide }));
     bell.position.set(-5, 4.9, -9.5); bell.castShadow = true; add(bell);
     if (far) {
-      // misty peaks in layers, warm where the sun comes up
-      add(ridge(140, 14, -40, 0x6a4a52, 1.2, -1)); add(ridge(180, 22, -65, 0x4a3a50, 0.9, -1)); add(ridge(220, 30, -95, 0x3a3048, 0.6, -1));
-      const sun = new THREE.Mesh(new THREE.CircleGeometry(4, 48), new THREE.MeshBasicMaterial({ color: L(0xfff0d0), fog: false }));
-      sun.position.set(-18, 6, -120); add(sun);
+      // the mountains in mist, rendered once in Cycles (direction C): blue before dawn, and the sun comes up as the day fills
+      peaks = backdrop('world/monk/', [-100, 100], [-14, 36]); sky = peaks.mesh; add(sky); assets = peaks.ready;
     }
     // the bell hangs from the beam: strong downbeats set it swinging, slowly, and it takes its time to settle
     const bellPivot = new THREE.Group(); bellPivot.position.set(-5, 5.15, -9.5); g.add(bellPivot); bell.position.set(0, -0.25, 0); g.remove(bell); bellPivot.add(bell);
     const bellSw = new Swing(1.6, 0.22);
-    update = (t, a) => { bellPivot.rotation.z = Math.sin(t * 0.6) * 0.01 + bellSw.step(t, (a.down ?? 0) * 0.11 * (0.3 + a.B)) - (a.gust ?? 0) * 0.01; };
+    update = (t, a) => {
+      bellPivot.rotation.z = Math.sin(t * 0.6) * 0.01 + bellSw.step(t, (a.down ?? 0) * 0.11 * (0.3 + a.B)) - (a.gust ?? 0) * 0.01;
+      if (peaks) { peaks.U.dusk.value += (0.1 + 0.85 * a.day - peaks.U.dusk.value) * 0.015; peaks.U.gain.value = 0.55 + 0.2 * a.day + 0.06 * a.M; }
+    };
   }
   return { group: g, palette, update, assets, sky, celebrate, dispose: () => disposeList.forEach((d) => d.dispose()) };
 }

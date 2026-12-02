@@ -34,3 +34,17 @@ $B -b --python tools/world/backdrop_firstlight.py -- out/flbd dusk 3600 16
 The two backdrop states are pre-dawn indigo (`night`) and sunrise (`dusk`); the app mixes them by how much of the day
 is done, and the rare celebration brings the sun up on the drop. The city is built in chunks of ~12k faces: bmesh
 operators slow down as a mesh grows, and one big mesh took over 20 minutes.
+
+## The hero, silent warrior, machine and monk (direction C, far view)
+
+Their near sets stay live in code (columns, bamboo, the gate, the hangar bays, the bell: all answer the music) and now
+carry CC0 surfaces from ambientCG (`public/world/tex/`, 512 px WebP: rock, ground, paving, planks, bamboo, metal). The far
+view is one Cycles panorama per world in two states, from `backdrop_world.py`:
+
+```
+for id in hero warrior machine monk; do for st in night dusk; do
+  $B -b --python tools/world/backdrop_world.py -- $id out/bd_$id $st 3000 12      # about 1 to 3 min each
+done; done
+```
+hero: storm (night) breaking to gold (dusk) as the day fills · warrior: night to blue hour, by the real hour ·
+machine: the hall's work lights come up as the day fills · monk: blue before dawn to sunrise as the day fills.
