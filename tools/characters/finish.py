@@ -130,8 +130,31 @@ def hood(mat):
     a = o.modifiers.new('rig', 'ARMATURE'); a.object = rig
     return o
 
+def hood_down(up):
+    """The same hood, pulled back: rotated off the head about the nape and lying on the upper back.
+    The app swaps it in at the beat of the selfie celebration, under the arms that pull it back."""
+    me = up.data.copy(); o = bpy.data.objects.new('HoodDown', me); bpy.context.collection.objects.link(o); o.parent = rig
+    nape = Vector((0, bone_head('neck01').y + 0.06, bone_head('neck01').z - 0.02))
+    from mathutils import Matrix
+    R = Matrix.Rotation(math.radians(-140), 3, 'X')
+    for v in me.vertices:
+        p = R @ (v.co - nape); p.z *= 0.6; p.y *= 0.55; p.x *= 1.05; v.co = nape + p
+    for v in me.vertices:   # lie on the back, never inside it
+        hit = bvh.find_nearest(v.co)
+        if hit[0] is None: continue
+        d = (v.co - hit[0]).dot(hit[1])
+        if d < 0.012 or d > 0.05: v.co = hit[0] + hit[1] * min(max(d, 0.012), 0.05)   # bunched, but on the back
+    for g in list(o.vertex_groups): o.vertex_groups.remove(g)
+    g1, g2 = o.vertex_groups.new(name='spine01'), o.vertex_groups.new(name='neck01')
+    idx = [v.index for v in me.vertices]; g1.add(idx, 0.7, 'REPLACE'); g2.add(idx, 0.3, 'REPLACE')
+    for m in up.modifiers:
+        if m.type == 'SOLIDIFY': s = o.modifiers.new('solid', 'SOLIDIFY'); s.thickness = m.thickness; s.offset = 1; s.use_rim = True
+    sd = o.modifiers.new('sub', 'SUBSURF'); sd.levels = 1
+    a = o.modifiers.new('rig', 'ARMATURE'); a.object = rig
+    return o
+
 if ID == 'underdog':
-    hood(bpy.data.materials['Hoodie'])
+    hood_down(hood(bpy.data.materials['Hoodie']))
     WR = ('wrist.L', 'wrist.R', 'metacarpal1.L', 'metacarpal2.L', 'metacarpal3.L', 'metacarpal4.L', 'metacarpal1.R', 'metacarpal2.R', 'metacarpal3.R', 'metacarpal4.R', 'lowerarm02.L', 'lowerarm02.R')
     def wrap_keep(f, w, dl): return min(w(v, WR) for v in f.verts) > 0.55
     body_faces(wrap_keep, 0.003, 'Wraps', fabric('Wraps', 'wraps', 9, 0.85, 0.8), smooth=2, solid=0.002)

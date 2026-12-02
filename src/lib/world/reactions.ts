@@ -10,7 +10,7 @@
  */
 import type { CharacterId } from './characters';
 
-export type Shape = 'hit' | 'late' | 'hold' | 'twice' | 'swing';
+export type Shape = 'hit' | 'late' | 'hold' | 'twice' | 'swing' | 'keep';
 export interface Move { b: string; ax: 'x' | 'y' | 'z' | 'tw' | 'fist' | 'wing'; a: number; s: Shape; m?: 1 }
 /* wing beats only in the flare, and small: more stretches the folded feathers and hides the mantle */
 export interface Reaction { name: string; dur: number; tier: 1 | 2 | 3; moves: Move[] }
@@ -27,6 +27,7 @@ export function shape(s: Shape, t: number): number {
     case 'hold': return t < 0.25 ? out3(t / 0.25) : t < 0.62 ? 1 : 1 - smooth((t - 0.62) / 0.38);
     case 'twice': return Math.max(hit(t / 0.5, 0.3), 0.85 * hit((t - 0.38) / 0.62, 0.25));
     case 'swing': return Math.sin(t * Math.PI * 2) * (1 - smooth(t)) * 1.2;
+    case 'keep': return out3(t / 0.12); // rises and stays (a held final pose; the celebration cuts away)
   }
 }
 

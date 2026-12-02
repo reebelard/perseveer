@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { loadCharacter, type Character, type CharacterId } from './characters';
-import { REACTIONS, ReactionPicker } from './reactions';
+import { type Reaction, REACTIONS, ReactionPicker } from './reactions';
 import { Handheld } from './handheld';
 import { createPipeline, renderPrefs, PRESETS } from './render';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
@@ -302,6 +302,9 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   let handT = 0, handNext = 1.4, handInit = false, handRoll = 0;
   const handOff = new THREE.Vector3(), handGoal = new THREE.Vector3(), handPos = new THREE.Vector3(), handLook = new THREE.Vector3();
   const cv: View = [0, 0, 0, 0, 0], cPos = new THREE.Vector3(), cLook = new THREE.Vector3(), heroC = new THREE.Vector3();
+  /* a celebration's own action (bone moves on the body), its hood and where it stands */
+  let actsLive: { r: Reaction; t: number }[] = [], actsNext: { at: number; r: Reaction }[] = [], hooded = false;
+  const heroHome = new THREE.Vector3(), heroAt = new THREE.Vector3();
   const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
   function frame(now: number) {
@@ -319,14 +322,19 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       const pre = c.t < tl.climax, k = Math.min(1, c.t / tl.climax);
       cineLit = attack(clamp((c.t - tl.climax + 0.12) / 0.55, 0, 1));
       if (!c.climaxed && c.t >= tl.climax - 0.04) {
-        c.climaxed = true; if (!reduce) { ringT = 0; burst = 1; if (tl.script.big) ring2 = 0; startReaction(1); }
+        c.climaxed = true; if (!reduce) { ringT = 0; burst = 1; if (tl.script.big) ring2 = 0; if (!tl.script.acts) startReaction(1); }
       }
       cw = c.w;
       // lead-in: gathered and low, lit from behind; at the climax: open, head up, fully lit
       V.flare = lerp(V.flare, cineLit, cw); V.wings = lerp(V.wings, cineLit, cw); V.push = lerp(V.push, 1, cw);
       V.head = lerp(V.head, pre ? 0.22 + 0.3 * k : 1, cw); V.slow = lerp(V.slow, pre ? 0.75 * (1 - k * k) : 0, cw); V.most = lerp(V.most, 0, cw);
       cineRoll = (tl.script.roll ?? 0) * cineLit;
-      if (c.w <= 0 && (c.skip >= 1 || c.t >= tl.length)) { cine = null; c.onEnd?.(); }
+      if (!reduce) {
+        while (actsNext.length && c.t >= tl.climax + actsNext[0].at) actsLive.push({ r: actsNext.shift()!.r, t: 0 });
+        if (tl.script.hood != null && !hooded && c.t >= tl.climax + tl.script.hood) { hooded = true; hero?.hood(true); }
+      }
+      envW?.celebrate?.(tl.script.wipe != null && !reduce ? c.t - (tl.climax + tl.script.wipe) : null, cw);
+      if (c.w <= 0 && (c.skip >= 1 || c.t >= tl.length)) { cine = null; actsLive = []; actsNext = []; if (hooded) { hooded = false; hero?.hood(false); } envW?.celebrate?.(null, 0); c.onEnd?.(); }
     }
     const hush = cw ? lerp(1, cineLit ? lerp(1 - (cine?.tl.script.hush ?? 0) * 0.6, 1.12, cineLit) : 1 - (cine?.tl.script.hush ?? 0) * (1 - 0.4 * Math.min(1, (cine?.t ?? 0) / (cine?.tl.climax ?? 1))), cw) : 1;
     burst = Math.max(0, burst - dt / 1.8);
@@ -408,16 +416,20 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       if (active) { _hp.set(0, 2.3, 0).project(cam); const hx = (_hp.x + 1) / 2, hy = (1 - _hp.y) / 2;
         lookX += (clamp((gazeX - hx) * 0.55, -0.28, 0.28) - lookX) * Math.min(1, dt * 2.2); lookY += (clamp((hy - gazeY) * 0.35, -0.12, 0.14) - lookY) * Math.min(1, dt * 2.2);
       } else { lookX += (0 - lookX) * Math.min(1, dt * 0.8); lookY += (0 - lookY) * Math.min(1, dt * 0.8); }
+      for (const a of actsLive) a.t = Math.min(0.999, a.t + dt / a.r.dur);
       for (let i = reacts.length - 1; i >= 0; i--) { const r = reacts[i]; r.t += dt / r.dur; if (r.fade) r.fade = Math.max(0, r.fade - dt / 0.25); if (r.t >= 1 || (r.fade === 0 && i < reacts.length - 1 && r.t > 0)) reacts.splice(i, 1); }
       // a celebration can end with the character looking into the lens
       const gz = cine && cine.tl.script.gaze != null ? clamp((cine.t - cine.tl.climax - cine.tl.script.gaze) / 0.9, 0, 1) * cw : 0;
       if (gz > 0) { _hp.copy(cam.position).sub(heroC); const az = Math.atan2(_hp.x, _hp.z), el = Math.atan2(_hp.y - 2.2, Math.hypot(_hp.x, _hp.z));
         lookX += (clamp(az * 0.6, -0.28, 0.28) * gz - lookX) * Math.min(1, dt * 3); lookY += (clamp(el * 0.5, -0.14, 0.14) * gz - lookY) * Math.min(1, dt * 3); }
       const lk = gz > 0 ? 1 : 1 - V.flare;
-      hero.pose({ time, dark, rise: 0, open: V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * lk, lookY: lookY * lk,
-        most: V.most, slow: V.slow, reacts: reacts.map((r) => ({ v: r.v, t: r.t, k: r.k * (r.fade ? r.fade : 1) })), wind: 0.35 + V.atmo * 0.3 + gust * 0.55, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
+      const own = !!(cine && cine.tl.script.acts && !reduce);
+      hero.pose({ time, dark, rise: 0, open: own ? V.flare * (1 - cw) : V.flare, headUp: V.head, wings: V.wings, reduce, look: lookX * lk, lookY: lookY * lk,
+        most: V.most, slow: V.slow, reacts: [...reacts.map((r) => ({ v: r.v, t: r.t, k: r.k * (r.fade ? r.fade : 1) })), ...actsLive.map((a) => ({ v: -1, t: a.t, k: cw, r: a.r }))], wind: 0.35 + V.atmo * 0.3 + gust * 0.55, bass: B, detail: pipe.pixelRatio >= 1 ? 1 : 0.4 });
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
-      hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, 0, cw);
+      const pl = cine?.tl.script.place;
+      hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, pl ? pl[2] : 0, cw);
+      if (pl) { heroAt.set(pl[0], 0, pl[1]); hero.root.position.lerpVectors(heroHome, heroAt, cw > 0.5 ? 1 : 0); } else hero.root.position.copy(heroHome);
     }
     const dly = 1 - V.dolly;
     camA.set(3.0, 2.0, 8.8); camB.set(1.1, 2.05, 5.6); camA.lerp(camB, clamp(V.push + breathe * 0.025, 0, 1));
@@ -429,8 +441,11 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     if (cine && cw > 0) {
       viewAt(cine.tl, cine.t, cv);
       const az = cv[0] * Math.PI / 180, d = cv[2] * (portrait ? 1.18 : 1), hand = reduce ? 0 : (cine.tl.script.hand ?? 0) * renderPrefs.hand * 2;
-      cPos.set(heroC.x + Math.sin(az) * d, cv[1], heroC.z + Math.cos(az) * d);
-      cLook.set(heroC.x, cv[3], heroC.z);
+      const pl = cine.tl.script.place, cx = pl ? pl[0] : heroC.x, cz = pl ? pl[1] : heroC.z, ry = pl ? pl[2] : 0;
+      // views stay in world terms: azimuth 0 is the home camera's side (behind a character placed facing the city)
+      const az2 = az + ry * 0;
+      cPos.set(cx + Math.sin(az2) * d, cv[1], cz + Math.cos(az2) * d);
+      cLook.set(cx, cv[3], cz);
       if (hand) {
         // a person holding the camera: slow drift, breathing sway, a small correction now and then, and a hand
         // that follows the action a touch late
@@ -456,7 +471,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     if (!opts.manual) raf = requestAnimationFrame(frame);
   }
   if (!opts.manual) raf = requestAnimationFrame(frame);
-  if (perfMode || location.search.includes('debug')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam, heroC, reacts, picks: [] as string[] };
+  if (perfMode || location.search.includes('debug') || location.search.includes('cinetest')) (window as unknown as Record<string, unknown>).__world = { R, scene, pipe, glowGeo, stones, cam, heroC, reacts, env: envW, picks: [] as string[] };
 
   return {
     onReady(cb: () => void) { onReady = cb; if (ready) cb(); },
@@ -491,6 +506,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     cinematic(script: Script, landing: number | null, period: number | null, onEnd?: () => void) {
       if (phase !== 'day') { onEnd?.(); return; }
       cine = { tl: layout(script, landing, period), t: 0, w: 0, skip: -1, climaxed: false, onEnd }; ringT = -1; handInit = false;
+      actsLive = []; actsNext = [...(script.acts ?? [])].sort((a, b) => a.at - b.at); hooded = false;
       return cine.tl.climax;
     },
     /** Deep work: calm and dim the world (eased over a few seconds), or bring it back. */

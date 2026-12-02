@@ -35,7 +35,7 @@ export async function run() {
       let at: number | null = null; for (let k = Math.ceil((clock + min) / P); k * P <= clock + max; k++) if (k % 4 === 0) { at = k * P - clock; break; }
       if (at == null) at = Math.ceil((clock + min) / P) * P - clock;
       ct = 0; (window as unknown as { __cineT: number }).__cineT = 0; let ended = false; world.cinematic(s, at, P, () => (ended = true));
-      if (cel != null) overlay(s.freeze ? () => world.freezeAt : null, at);
+      if (cel != null) overlay(s.freeze ? () => world.freezeAt : null, at, (IDENTITIES.find((i) => i.k === id) as { name?: string } | undefined)?.name ?? id);
       return { name: s.name, landing: at, ended: () => ended };
     },
     /** a task completed, `p` of the day done: for recording the task reactions in their world */
@@ -47,7 +47,7 @@ export async function run() {
 }
 
 /** The celebration overlay for recordings: letterbox, film grain, and the result on the held frame (same as the app). */
-function overlay(freezeAt: (() => number | null) | null, climax: number) {
+function overlay(freezeAt: (() => number | null) | null, climax: number, who: string) {
   const n = document.createElement('canvas'); n.width = n.height = 160; const g = n.getContext('2d')!, d = g.createImageData(160, 160);
   for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
   g.putImageData(d, 0, 0);
@@ -61,7 +61,7 @@ function overlay(freezeAt: (() => number | null) | null, climax: number) {
   document.head.appendChild(css);
   for (const k of ['t', 'b']) { const b = document.createElement('i'); b.className = 'bar ' + k; document.body.appendChild(b); }
   const gr = document.createElement('div'); gr.className = 'grain'; document.body.appendChild(gr);
-  const r = document.createElement('div'); r.className = 'res'; r.innerHTML = '<small>THE PHOENIX</small>Day 47. Won.'; document.body.appendChild(r);
+  const r = document.createElement('div'); r.className = 'res'; r.innerHTML = `<small>${who.toUpperCase()}</small>Day 47. Won.`; document.body.appendChild(r);
   // shown in step with the frame clock: poll each frame
   const t0 = performance.now(); void climax;
   const tick = () => { const f = freezeAt?.(); if (f != null && (window as unknown as { __cineT?: number }).__cineT! >= f) r.classList.add('on'); else requestAnimationFrame(tick); };

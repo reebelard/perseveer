@@ -501,7 +501,7 @@
       <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
     </div>
   {/if}
-  <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{verdict ? 'Won.' : ''}<small>{verdict ? (cine?.grade === 'dawn' ? 'Back. The first win of the new run.' : cine?.milestone && cine.count ? `${cine.count} days won` : cine?.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}${cine?.grade === 'gold' ? ' · every target hit' : ''}`) : ''}</small></p>
+  <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{#if verdict && cine}<span class="who">{ident.name}</span>Day {cine.count || app.dayNumber}. Won.<small>{cine.grade === 'dawn' ? 'Back. The first win of the new run.' : cine.milestone && cine.count ? `${cine.count} days won` : cine.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll}${cine.grade === 'gold' ? ' · every target hit' : ''}`}</small>{:else}{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small>{/if}</p>
 </div>
 {#if cine}
   <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>
@@ -608,6 +608,8 @@
   .verdict.on { opacity: 1; transform: none; }
   .verdict.film { z-index: 7; top: auto; bottom: calc(9vh + 28px); pointer-events: none; }
   .verdict.gold::after { content: ''; display: block; width: 96px; height: 2px; margin-top: 14px; background: linear-gradient(90deg, #d8b060, #c8902a 70%, transparent); }
+  .verdict .who { display: block; font: 500 13px var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: 10px; }
+  .verdict.film { font-size: clamp(48px, 6vw, 64px); }
   .verdict small { display: block; font: 400 15px var(--body); color: var(--text-secondary); margin-top: 12px; }
   @media (hover: hover) {
     .tabs button:hover { color: var(--text); }

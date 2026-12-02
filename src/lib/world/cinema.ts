@@ -1,7 +1,8 @@
 /**
  * The all-tasks-done cinematic, one per character.
  *
- * Faces are never framed in close-up (AURA-CONCEPT): no shot comes closer than 2.9 m at head height.
+ * Faces of the old characters are never framed in close-up: no shot comes closer than 2.9 m at head height. The
+ * rebuilt characters (MPFB2, with real faces) may come closer in their celebrations (the underdog's selfie: 1.75 m).
  * Each script is a list of shots around the character (polar: azimuth from the front, height, distance, the
  * height looked at, lens). A shot with `from` cuts; without it, the camera keeps moving from where the last
  * shot ended. Everything before the climax is stretched or squeezed (at most about a third) so the climax,
@@ -13,6 +14,7 @@
  */
 import { attack, camera, release, bezier } from '../motion';
 import type { CharacterId } from './characters';
+import type { Reaction, Move } from './reactions';
 
 /** [azimuth deg (0 = in front, + = screen right), camera height m, distance m, look-at height m, lens fov deg] */
 export type View = [number, number, number, number, number];
@@ -36,6 +38,15 @@ export interface Script {
   freeze?: number;
   /** the character looks into the lens from this many seconds after the climax */
   gaze?: number;
+  /** the body's own action: bone moves started `at` seconds from the climax (negative = before). With acts the
+   * generic arms-open ending is off: the action is the ending */
+  acts?: { at: number; r: Reaction }[];
+  /** where the character stands for this one: x, z (world), and which way it faces (radians; PI = towards the city) */
+  place?: [number, number, number];
+  /** seconds from the climax when the hood is pulled back (characters with a hood) */
+  hood?: number;
+  /** seconds from the climax when the world's own beat lands (the underdog's city lights come on block by block) */
+  wipe?: number;
 }
 
 /** Scene speed at time t (real seconds) of a laid-out celebration: the speed ramp and the final freeze. */
@@ -188,7 +199,49 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
  * into slow motion, the wings open on the beat and the head lifts and looks down into the lens; it ramps back,
  * the operator settles the shot, and the frame holds on "Day 47. Won."
  */
+const act = (name: string, dur: number, moves: Move[]): Reaction => ({ name, dur, tier: 3, moves });
+// poses measured on the rebuilt underdog with the posetest (&mv=): arm axes are the body's own (x forward, z sideways)
+const GUARD: Move[] = [{ b: 'upperarm01*', ax: 'x', a: -0.9, s: 'keep' }, { b: 'upperarm01*', ax: 'z', a: -0.35, s: 'keep', m: 1 }, { b: 'lowerarm01*', ax: 'x', a: -2.1, s: 'keep' },
+  { b: 'lowerarm01*', ax: 'y', a: -0.5, s: 'keep', m: 1 }, { b: '*', ax: 'fist', a: 1, s: 'keep' }, { b: 'head', ax: 'x', a: 0.12, s: 'keep' }];
+/** a straight left from the guard, at the lens */
+const jab = (s: 'hit' | 'keep' = 'hit'): Move[] => [{ b: 'upperarm01L', ax: 'x', a: -0.6, s }, { b: 'upperarm01L', ax: 'y', a: 0.6, s }, { b: 'lowerarm01L', ax: 'x', a: 2.1, s },
+  { b: 'lowerarm01L', ax: 'y', a: 0.5, s }, { b: 'spine03', ax: 'y', a: -0.12, s }];
+/** a slip: the head and shoulders duck off the line between punches */
+const slip: Move[] = [{ b: 'spine02', ax: 'z', a: 0.12, s: 'hit' }, { b: 'spine02', ax: 'x', a: 0.08, s: 'hit' }, { b: 'head', ax: 'z', a: 0.08, s: 'hit' }];
+
 export const CELEBRATIONS: Partial<Record<CharacterId, Script[]>> = {
+  /*
+   * The underdog. Handheld, close, never posed: he gets ready, he works, he looks up. The rare one (4) plays on
+   * milestones: he stands at the parapet and the city comes on behind the drop.
+   */
+  underdog: [
+    { name: 'Low hero', climax: 2.4, hush: 0.75, hand: 0.05, roll: -2, ramp: { into: 0.3, slow: 0.32, out: 1.2 }, freeze: 1.4, gaze: 0.35, shots: [
+      { dur: 2.4, from: [24, 0.28, 3.6, 1.4, 44], to: [8, 0.32, 3.0, 1.62, 42], ease: 'land' },
+      { dur: 3.2, to: [4, 0.34, 2.9, 1.7, 42], ease: 'track' }],
+      // tightening the wraps, head down; the hands drop and the head comes up on the beat
+      acts: [{ at: -2.4, r: act('wraps', 3.0, [{ b: 'upperarm01*', ax: 'x', a: -0.45, s: 'hold' }, { b: 'lowerarm01*', ax: 'x', a: -1.7, s: 'hold' }, { b: 'lowerarm01*', ax: 'y', a: -0.55, s: 'hold', m: 1 },
+        { b: 'lowerarm01R', ax: 'tw', a: 0.5, s: 'swing' }, { b: 'L', ax: 'fist', a: 0.7, s: 'hold' }, { b: 'head', ax: 'x', a: 0.42, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.1, s: 'hold' }]) }] },
+    { name: 'Shadowbox', climax: 3.0, hush: 0.5, hand: 0.07, roll: 1.5, ramp: { into: 0.25, slow: 0.3, out: 1.0 }, freeze: 1.4, shots: [
+      { dur: 1.8, from: [-38, 1.35, 3.4, 1.45, 40], to: [-26, 1.35, 3.1, 1.5, 40], ease: 'track' },
+      { dur: 1.2, to: [-8, 1.4, 2.6, 1.5, 38], ease: 'land' },
+      { dur: 2.6, to: [-6, 1.4, 2.55, 1.5, 38], ease: 'track' }],
+      // two combinations; the last cross lands at the lens on the beat and stays there
+      acts: [{ at: -3.0, r: act('guard', 7, GUARD) },
+        { at: -2.6, r: act('jab', 0.4, jab()) }, { at: -2.25, r: act('jab', 0.4, jab()) }, { at: -1.75, r: act('slip', 0.6, slip) },
+        { at: -1.1, r: act('jab', 0.4, jab()) }, { at: -0.12, r: act('straight', 2.4, jab('keep')) }] },
+    { name: 'Hood back', climax: 2.2, hush: 0.55, hand: 0.06, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.25, hood: -0.04, shots: [
+      { dur: 2.2, from: [10, 1.95, 2.15, 1.78, 40], to: [4, 1.9, 1.8, 1.78, 40], ease: 'land' },
+      { dur: 3.0, to: [2, 1.88, 1.75, 1.78, 40], ease: 'track' }],
+      // both hands go up to the hood and push it back on the beat; then a breath out
+      acts: [{ at: -1.6, r: act('hood back', 2.5, [{ b: 'upperarm01*', ax: 'x', a: -0.6, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: -1.35, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'z', a: -1.7, s: 'hold', m: 1 },
+        { b: 'head', ax: 'x', a: 0.18, s: 'hold' }]) },
+        { at: 0.2, r: act('breath out', 1.6, [{ b: 'spine02', ax: 'x', a: 0.06, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: -0.05, s: 'hit', m: 1 }, { b: 'head', ax: 'x', a: -0.08, s: 'late' }]) }] },
+    { name: 'The edge', climax: 3.4, hush: 0.85, big: true, hand: 0.045, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, wipe: 0, place: [0, -5.9, Math.PI], shots: [
+      { dur: 3.4, from: [12, 0.9, 5.8, 1.6, 44], to: [4, 1.25, 3.7, 1.85, 40], ease: 'land' },
+      { dur: 3.4, to: [2, 1.3, 3.5, 1.95, 40], ease: 'track' }],
+      // he stands at the parapet, looking out; the head lifts as the city comes on
+      acts: [{ at: -1.0, r: act('look out', 12, [{ b: 'head', ax: 'x', a: -0.16, s: 'keep' }, { b: 'spine02', ax: 'x', a: -0.05, s: 'keep' }, { b: '*', ax: 'fist', a: 0.6, s: 'keep' }]) }] }
+  ],
   phoenix: [
     { name: 'Low hero', climax: 2.3, hush: 0.75, hand: 0.055, roll: -2.5, ramp: { into: 0.3, slow: 0.32, out: 1.25 }, freeze: 1.4, gaze: 0.5, shots: [
       { dur: 2.3, from: [18, 0.24, 3.9, 1.45, 44], to: [6, 0.3, 3.25, 1.62, 42], ease: 'land' },
@@ -202,19 +255,30 @@ export const STILL: Script = { name: 'Still', climax: 1.4, hush: 0.5, shots: [{ 
 export const MILESTONES = [7, 30, 100, 365];
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 
-/** Which cinematic a day gets: the same day always replays the same one. */
+/** Which cinematic a day gets: the same day always replays the same one. A character with its four
+ * celebrations gets one of the first three, never the same as yesterday's, and the fourth on milestones. */
 export function pick(character: CharacterId, date: string, wonCount: number, reduce = false): { script: Script; variant: number; milestone: boolean } {
   if (reduce) return { script: STILL, variant: -1, milestone: false };
+  const cel = CELEBRATIONS[character];
+  if (cel && cel.length >= 4) {
+    if (MILESTONES.includes(wonCount)) return { script: cel[3], variant: 3, milestone: true };
+    const w = dailyOf(character, date);
+    return { script: cel[w], variant: w, milestone: false };
+  }
   const set = C[character] ?? C.hero;
   if (MILESTONES.includes(wonCount)) return { script: set.milestone, variant: 3, milestone: true };
   const v = Math.floor(hash(character + date) * set.daily.length);
   return { script: set.daily[v], variant: v, milestone: false };
 }
+/** The three daily ones take turns, so no two days in a row get the same one (each character starts elsewhere). */
+const dailyOf = (character: CharacterId, date: string) => (Math.round(Date.parse(date + 'T00:00:00Z') / 864e5) + Math.floor(hash(character) * 3)) % 3;
 export function scriptOf(character: CharacterId, variant: number): Script {
+  const cel = CELEBRATIONS[character];
+  if (cel && cel.length >= 4) return variant < 0 ? STILL : cel[Math.min(3, variant)];
   const set = C[character] ?? C.hero;
   return variant < 0 ? STILL : variant >= set.daily.length ? set.milestone : set.daily[variant];
 }
-export const variantsOf = (character: CharacterId) => [...(C[character] ?? C.hero).daily, (C[character] ?? C.hero).milestone];
+export const variantsOf = (character: CharacterId) => { const cel = CELEBRATIONS[character]; return cel && cel.length >= 4 ? [...cel] : [...(C[character] ?? C.hero).daily, (C[character] ?? C.hero).milestone]; };
 
 /* ---------- a script laid out in real seconds ---------- */
 /** land: already moving at the start, settling into a stop exactly at the end (the climax). */

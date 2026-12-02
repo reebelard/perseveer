@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layout, pick, variantsOf, viewAt, type View } from './cinema';
+import { layout, pick, variantsOf, viewAt, CELEBRATIONS, type View } from './cinema';
 import type { CharacterId } from './characters';
 const ALL: CharacterId[] = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'];
 describe('cinematics', () => {
@@ -21,8 +21,8 @@ describe('cinematics', () => {
     const tl = layout(variantsOf('machine')[0], 4.4, 0.55);
     expect(tl.shots[1].start).toBeCloseTo(4.4 - 3 * 0.55); expect(tl.shots[3].start).toBeCloseTo(4.4 - 0.55);
   });
-  it('daily versions run about 7 s, milestones about 11', () => {
-    for (const c of ALL) variantsOf(c).forEach((s, i, a) => {
+  it('daily versions run about 7 s, milestones about 11 (the old cinematics)', () => {
+    for (const c of ALL) if (!(CELEBRATIONS[c]?.length ?? 0 >= 4) || (CELEBRATIONS[c]?.length ?? 0) < 4) variantsOf(c).forEach((s, i, a) => {
       const len = layout(s, null, null).length;
       if (i < a.length - 1) { expect(len).toBeGreaterThan(6.5); expect(len).toBeLessThan(7.8); } else { expect(len).toBeGreaterThan(10.4); expect(len).toBeLessThan(12.6); }
     });
@@ -32,6 +32,21 @@ describe('cinematics', () => {
     expect(pick('monk', '2026-11-28', 30).milestone).toBe(true);
     const seen = new Set(Array.from({ length: 30 }, (_, i) => pick('warrior', `2026-12-${String(i + 1).padStart(2, '0')}`, 2).variant));
     expect(seen.size).toBe(3);
+  });
+  it('celebrations run 5 to 7 s (the rare one up to 8), with a held final frame', () => {
+    for (const c of ALL) for (const [i, s] of (CELEBRATIONS[c] ?? []).entries()) {
+      const len = layout(s, null, null).length;
+      expect(len, `${c} ${s.name}`).toBeGreaterThanOrEqual(5); expect(len, `${c} ${s.name}`).toBeLessThanOrEqual(i === 3 ? 8 : 7);
+      if ((CELEBRATIONS[c]?.length ?? 0) >= 4) expect(s.freeze, `${c} ${s.name}`).toBeGreaterThan(1);
+    }
+  });
+  it('a character with four celebrations never gets the same daily one two days running', () => {
+    let prev = -1;
+    for (let i = 1; i <= 60; i++) {
+      const d = new Date(2027, 0, i), key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const v = pick('underdog', key, 5).variant; expect(v).toBeLessThan(3); expect(v).not.toBe(prev); prev = v;
+    }
+    expect(pick('underdog', '2027-01-05', 30).variant).toBe(3);
   });
   it('the view is continuous within a shot', () => {
     const tl = layout(variantsOf('hero')[1], null, null), a: View = [0, 0, 0, 0, 0], b: View = [0, 0, 0, 0, 0];

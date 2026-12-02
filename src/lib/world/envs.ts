@@ -35,8 +35,10 @@ export interface EnvAudio { B: number; M: number; H: number; beat: number; day: 
 export interface Env { group: THREE.Group; palette: Palette; update: (t: number, a: EnvAudio) => void; dispose: () => void;
   /** a rebuilt world (direction C): its set and backdrop load from files; the world waits for them */
   assets?: Promise<void>;
-  /** a pre-rendered backdrop that replaces the generic sky dome (and lights the set through reflections) */
-  sky?: THREE.Mesh }
+  /** a pre-rendered backdrop that replaces the generic sky dome */
+  sky?: THREE.Mesh;
+  /** a celebration's world beat: seconds from it (negative before), and how much the celebration is on screen; null when none */
+  celebrate?: (t: number | null, w: number) => void }
 
 /**
  * A pre-rendered backdrop (rendered in Blender, see tools/world): a wide panorama slice of `lon` x `lat` degrees,
@@ -46,14 +48,15 @@ export interface Env { group: THREE.Group; palette: Palette; update: (t: number,
 function backdrop(dir: string, lon: [number, number], lat: [number, number]) {
   const tl = new THREE.TextureLoader(), U = {
     tN: { value: null as THREE.Texture | null }, tNW: { value: null as THREE.Texture | null }, tD: { value: null as THREE.Texture | null }, tDW: { value: null as THREE.Texture | null },
-    dusk: { value: 0 }, lit: { value: 0.7 }, gain: { value: 0.55 }, lon: { value: new THREE.Vector2(...lon) }, lat: { value: new THREE.Vector2(...lat) } };
+    dusk: { value: 0 }, lit: { value: 0.7 }, gain: { value: 0.55 }, wipe: { value: -1 }, lon: { value: new THREE.Vector2(...lon) }, lat: { value: new THREE.Vector2(...lat) } };
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(120, 64, 32), new THREE.ShaderMaterial({ uniforms: U, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 vD;void main(){vec4 w=modelMatrix*vec4(position,1.);vD=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: `uniform sampler2D tN,tNW,tD,tDW;uniform float dusk,lit,gain;uniform vec2 lon,lat;varying vec3 vD;
+    fragmentShader: `uniform sampler2D tN,tNW,tD,tDW;uniform float dusk,lit,gain,wipe;uniform vec2 lon,lat;varying vec3 vD;
       vec3 lin(vec3 c){return pow(c,vec3(2.2));}
       void main(){vec3 d=normalize(vD);float lo=degrees(atan(d.x,-d.z)),la=degrees(asin(clamp(d.y,-1.,1.)));
         vec2 uv=vec2((lo-lon.x)/(lon.y-lon.x),(la-lat.x)/(lat.y-lat.x)),c=clamp(uv,vec2(.001),vec2(.999));
-        vec3 n=lin(texture2D(tN,c).rgb)+(lit-1.)*lin(texture2D(tNW,c).rgb),k=lin(texture2D(tD,c).rgb)+(lit-1.)*lin(texture2D(tDW,c).rgb);
+        float dx=abs(uv.x-.5)*2.,L=wipe<0.?lit:mix(0.,2.4,smoothstep(dx-.05,dx,wipe));
+        vec3 n=lin(texture2D(tN,c).rgb)+(L-1.)*lin(texture2D(tNW,c).rgb),k=lin(texture2D(tD,c).rgb)+(L-1.)*lin(texture2D(tDW,c).rgb);
         vec3 col=max(mix(n,k,dusk),0.);col*=1.-.65*smoothstep(0.,.5,uv.y-1.);col*=smoothstep(-.06,0.,uv.y);
         gl_FragColor=vec4(col*gain,1.);}` }));
   mesh.renderOrder = -1; mesh.frustumCulled = false;
@@ -125,7 +128,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
   let update: Env['update'] = () => {};
   let hookSwing: Env['update'] = () => {};
   let palette: Palette;
-  let assets: Promise<void> | undefined, sky: THREE.Mesh | undefined;
+  let assets: Promise<void> | undefined, sky: THREE.Mesh | undefined, celebrate: Env['celebrate'];
 
   if (id === 'hero') {
     palette = { skyTop: L(0x05070c), skyHor: L(0x141b26), skyTopLive: L(0x0a0f1a), skyHorLive: L(0x4a3a28), fog: L(0x0f141c), fogLive: L(0x1c1812), fogDensity: 0.04,
@@ -260,12 +263,14 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
         add(gl.scene); res();
       }, undefined, () => res()));
       assets = Promise.all([set, bd.ready]).then(() => {});
+      // the rare celebration: the city is dark behind him, then comes on block by block from the middle out, on the drop
+      celebrate = (t, w) => { bd.U.wipe.value = t == null || w < 0.5 ? -1 : t < 0 ? 0 : Math.min(1.05, t / 1.4); };
       let dusk = duskOf(new Date().getHours() + new Date().getMinutes() / 60), duskAt = 0;
       update = (t, a) => {
         if (t - duskAt > 60) { duskAt = t; dusk = duskOf(new Date().getHours() + new Date().getMinutes() / 60); }
         bd.U.dusk.value += (dusk - bd.U.dusk.value) * 0.01;
         // the skyline answers the music: more windows burn with the mids and highs, eased
-        bd.U.lit.value = 0.55 + 0.25 * a.day + 0.18 * a.M + 0.14 * a.H; bd.U.gain.value = 0.5 + 0.15 * a.day;
+        const wp = bd.U.wipe.value; bd.U.lit.value = 0.55 + 0.25 * a.day + 0.18 * a.M + 0.14 * a.H; bd.U.gain.value = (0.5 + 0.15 * a.day) * (wp < 0 ? 1 : 0.7 + 0.55 * Math.min(1, wp));
         for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a);
       };
     }
@@ -296,7 +301,7 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
     const bellSw = new Swing(1.6, 0.22);
     update = (t, a) => { bellPivot.rotation.z = Math.sin(t * 0.6) * 0.01 + bellSw.step(t, (a.down ?? 0) * 0.11 * (0.3 + a.B)) - (a.gust ?? 0) * 0.01; };
   }
-  return { group: g, palette, update, assets, sky, dispose: () => disposeList.forEach((d) => d.dispose()) };
+  return { group: g, palette, update, assets, sky, celebrate, dispose: () => disposeList.forEach((d) => d.dispose()) };
 }
 
 /**

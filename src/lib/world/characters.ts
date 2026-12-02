@@ -4,10 +4,11 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { REACTIONS, shape } from './reactions';
+import { REACTIONS, shape, type Reaction } from './reactions';
 
 export const L = (h: number | string) => new THREE.Color(h as number).convertSRGBToLinear();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const CURL_SIGN = 1; // measured: + curls the rebuilt hands into fists
 export const CHARACTER_IDS = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'] as const;
 export type CharacterId = (typeof CHARACTER_IDS)[number];
 
@@ -20,13 +21,15 @@ export type CharacterId = (typeof CHARACTER_IDS)[number];
 export interface Pose { time: number; dark: number; rise: number; open: number; headUp: number; wings: number; look?: number; lookY?: number; reduce?: boolean;
   most?: number; slow?: number; react?: number; wind?: number; bass?: number; detail?: number;
   /** reactions playing now: which one (index into REACTIONS), how far through (0..1), how strong (0..1) */
-  reacts?: { v: number; t: number; k: number }[] }
+  reacts?: { v: number; t: number; k: number; r?: Reaction }[] }
 
 export interface Character {
   id: CharacterId;
   root: THREE.Object3D;
   glow: (v: number) => void;   // ember / seam / eye glow
   pose: (p: Pose) => void;
+  /** characters with a hood: pull it back (true) or put it up (false) */
+  hood: (down: boolean) => void;
   dispose: () => void;
 }
 
@@ -51,7 +54,8 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if (m.name === 'Feather') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; m.emissive = L(0xffffff); m.roughness = 0.75; wingMat = m; glowMats.push({ m, base: 0.5 }); }
     if (m.name === 'Plate') { m.emissive = L(0xffffff); glowMats.push({ m, base: 1.2 }); }
     // the rebuilt characters (MPFB2 base): a real eye texture, and alpha-cut brows, lashes and hair cards
-    if (m.name === 'Iris' && m.map) { m.roughness = 0.12; m.color.setRGB(1, 1, 1); if (id === 'machine') { m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); } }
+    // (the sclera bloomed white under the rim light at full brightness)
+    if (m.name === 'Iris' && m.map) { m.roughness = 0.12; m.color.setScalar(0.62); if (id === 'machine') { m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); } }
     else if (m.name === 'Iris') {
       if (id === 'phoenix') { m.emissive = L(0xff6a1a); glowMats.push({ m, base: 0.9 }); }
       else if (id === 'machine') { m.color = L(0x2a2433); m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); }
@@ -60,6 +64,8 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if (m.name === 'Hair') { m.roughness = 0.6; m.metalness = 0; }
     if ((m.name === 'Hair' || m.name === 'Brows' || m.name === 'Lashes') && m.map) { m.transparent = false; m.alphaTest = 0.4; m.depthWrite = true; mesh.castShadow = m.name === 'Hair'; }
     if (m.name === 'Teeth') { m.roughness = 0.35; }
+    // the rebuilt underdog's grey joggers and teal wraps caught the key light and bloomed: a stop darker
+    if (m.map && (m.name === 'Pants' || m.name === 'Wraps')) m.color.setScalar(m.name === 'Pants' ? 0.45 : 0.7);
     if (/Cloth|Cape|Tunic|Trousers|Robe|Pants|Hoodie|Shorts|Towel|Orange|Wraps|Wrap|Sash|Leather/.test(m.name)) { m.side = THREE.DoubleSide; m.roughness = Math.max(m.roughness, 0.8); }
     if (/Towel/.test(m.name)) m.color.multiplyScalar(0.7); // near-white cloth bloomed into a glowing bar under the rim light
   });
@@ -76,11 +82,23 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
   function twist(name: string, ang: number) { const b = bones[name]; if (!b || !ang) return; b.quaternion.multiply(_tw.setFromAxisAngle(_Y, ang)); }
   const _X = new THREE.Vector3(1, 0, 0), _Z = new THREE.Vector3(0, 0, 1);
   /** close the hands into fists (0..1): each finger joint bends about its own axis */
+  // The rebuilt characters (MPFB2 rig, which has face bones such as 'oris01') hold their hands differently, so their
+  // curl axis is measured from the hand itself: the line across the knuckles, in each finger bone's own frame.
+  const rebuilt = !!bones['oris01'], curl: Record<string, THREE.Vector3> = {};
+  if (rebuilt) {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Quaternion();
+    for (const s of ['L', 'R']) {
+      const i = bones['finger2-1' + s], k = bones['finger5-1' + s]; if (!i || !k) continue;
+      i.getWorldPosition(a); k.getWorldPosition(b); const line = b.sub(a).normalize().multiplyScalar(CURL_SIGN * (s === 'L' ? 1 : -1));
+      for (let f = 2; f <= 5; f++) for (let j = 1; j <= 3; j++) { const bn = bones[`finger${f}-${j}${s}`]; if (!bn) continue; bn.getWorldQuaternion(q); curl[bn.name] = line.clone().applyQuaternion(q.invert()).normalize(); }
+    }
+  }
   function fist(k: number, s: string) {
     if (!k) return;
-    for (let f = 2; f <= 5; f++) [1.1, 1.4, 0.9].forEach((a, j) => { const b = bones[`finger${f}-${j + 1}${s}`]; if (b) b.quaternion.multiply(_tw.setFromAxisAngle(_X, a * k)); });
-    const t = bones[`finger1-2${s}`]; if (t) t.quaternion.multiply(_tw.setFromAxisAngle(_Z, (s === 'L' ? -0.6 : 0.6) * k));
+    for (let f = 2; f <= 5; f++) [1.1, 1.4, 0.9].forEach((a, j) => { const b = bones[`finger${f}-${j + 1}${s}`]; if (b) b.quaternion.multiply(_tw.setFromAxisAngle(curl[b.name] ?? _X, a * k)); });
+    const t = bones[`finger1-2${s}`]; if (t) t.quaternion.multiply(_tw.setFromAxisAngle(_Z, (s === 'L' ? -0.6 : 0.6) * k * (rebuilt ? 0.5 : 1)));
   }
+
 
   const wings: ReturnType<typeof makeWing>[] = [];
   if (id === 'phoenix' && bones['spine01'] && wingMat) [1, -1].forEach((sg) => wings.push(makeWing(root, bones['spine01'], wingMat!, sg)));
@@ -217,10 +235,10 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
   }
   /* the reactions playing now, added on top of the pose; returns how much they beat the phoenix's wings */
   const AX: Record<string, [number, number, number]> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
-  function react(list: { v: number; t: number; k: number }[]): number {
+  function react(list: { v: number; t: number; k: number; r?: Reaction }[]): number {
     let wing = 0;
     for (const r of list) {
-      const R = REACTIONS[id][r.v]; if (!R) continue;
+      const R = r.r ?? REACTIONS[id][r.v]; if (!R) continue;
       for (const mv of R.moves) {
         const amt = mv.a * shape(mv.s, r.t) * r.k; if (!amt) continue;
         if (mv.ax === 'wing') { wing += amt; continue; }
@@ -242,7 +260,11 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose()); } });
   }
   pose({ time: 0, dark: 1, rise: 0, open: 0, headUp: 0, wings: 0 });
-  return { id, root, glow, pose, dispose };
+  // a hood up, and the same hood pulled back (swapped on the beat, under the arms that pull it)
+  const hoodUp = root.getObjectByName('Hood'), hoodDown = root.getObjectByName('HoodDown');
+  if (hoodDown) hoodDown.visible = false;
+  function hood(down: boolean) { if (hoodUp && hoodDown) { hoodUp.visible = !down; hoodDown.visible = down; } }
+  return { id, root, glow, pose, hood, dispose };
 }
 
 /* phoenix wings: three segments, ~80 feather cards rebuilt each frame from folded (0) to spread (1) */
