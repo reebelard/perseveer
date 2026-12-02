@@ -66,7 +66,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
    */
   const look = new URLSearchParams(location.search).get('look');
   if (look === 'ibl' || look === 'hybrid') {
-    const HDR: Record<string, string> = { hero: 'quarry_01_1k', warrior: 'moonless_golf_1k', machine: 'pedestrian_overpass_1k', underdog: 'moonless_golf_1k', monk: 'blouberg_sunrise_2_1k', phoenix: 'venice_sunset_1k' };
+    const HDR: Record<string, string> = { hero: 'quarry_01_1k', warrior: 'moonless_golf_1k', machine: 'pedestrian_overpass_1k', underdog: 'moonless_golf_1k', monk: 'blouberg_sunrise_2_1k', phoenix: 'venice_sunset_1k', firstlight: 'blouberg_sunrise_2_1k' };
     R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = look === 'hybrid' ? 0.9 : 1.1;
     new RGBELoader().load(`./hdri/${HDR[opts.character] ?? 'venice_sunset_1k'}.hdr`, (tex) => {
       const pm = new THREE.PMREMGenerator(R), envTex = pm.fromEquirectangular(tex).texture; pm.dispose();

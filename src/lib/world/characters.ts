@@ -9,7 +9,7 @@ import { REACTIONS, shape, type ClipRef, type Reaction } from './reactions';
 export const L = (h: number | string) => new THREE.Color(h as number).convertSRGBToLinear();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const CURL_SIGN = 1; // measured: + curls the rebuilt hands into fists
-export const CHARACTER_IDS = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'] as const;
+export const CHARACTER_IDS = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix', 'firstlight'] as const;
 export type CharacterId = (typeof CHARACTER_IDS)[number];
 
 /**
@@ -62,7 +62,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if (m.name === 'Plate') { m.emissive = L(0xffffff); glowMats.push({ m, base: 1.2 }); }
     // the rebuilt characters (MPFB2 base): a real eye texture, and alpha-cut brows, lashes and hair cards
     // (the sclera bloomed white under the rim light at full brightness)
-    if (m.name === 'Iris' && m.map) { m.roughness = 0.12; m.color.setScalar(0.62); if (id === 'machine') { m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); } }
+    if (m.name === 'Iris' && m.map) { m.roughness = 0.3; m.color.setScalar(0.42); if (id === 'machine') { m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); } }
     else if (m.name === 'Iris') {
       if (id === 'phoenix') { m.emissive = L(0xff6a1a); glowMats.push({ m, base: 0.9 }); }
       else if (id === 'machine') { m.color = L(0x2a2433); m.emissive = L(0x8a6cff); glowMats.push({ m, base: 0.3 }); }
@@ -72,8 +72,8 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if ((m.name === 'Hair' || m.name === 'Brows' || m.name === 'Lashes') && m.map) { m.transparent = false; m.alphaTest = 0.4; m.depthWrite = true; mesh.castShadow = m.name === 'Hair'; }
     if (m.name === 'Teeth') { m.roughness = 0.35; }
     // the rebuilt underdog's grey joggers and teal wraps caught the key light and bloomed: a stop darker
-    if (m.map && (m.name === 'Pants' || m.name === 'Wraps')) m.color.setScalar(m.name === 'Pants' ? 0.45 : 0.7);
-    if (/Cloth|Cape|Tunic|Trousers|Robe|Pants|Hoodie|Shorts|Towel|Orange|Wraps|Wrap|Sash|Leather/.test(m.name)) { m.side = THREE.DoubleSide; m.roughness = Math.max(m.roughness, 0.8); }
+    if (m.map && (m.name === 'Pants' || m.name === 'Wraps')) m.color.setScalar(m.name === 'Pants' ? 0.3 : 0.5);
+    if (/Cloth|Cape|Tunic|Trousers|Robe|Pants|Hoodie|Shorts|Top|Tights|Towel|Orange|Wraps|Wrap|Sash|Leather/.test(m.name)) { m.side = THREE.DoubleSide; m.roughness = Math.max(m.roughness, 0.8); }
     if (/Towel/.test(m.name)) m.color.multiplyScalar(0.7); // near-white cloth bloomed into a glowing bar under the rim light
   });
   root.updateMatrixWorld(true);
@@ -128,7 +128,8 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     machine: { breath: 1.75, depth: 0.7, shift: 0.5, chest: 0.03 },
     underdog: { breath: 2.05, depth: 1, shift: 1.8, chest: 0 },
     monk: { breath: 0.75, depth: 1.4, shift: 0.15, chest: 0.01 },
-    phoenix: { breath: 1.55, depth: 1, shift: 0.6, chest: 0.03 }
+    phoenix: { breath: 1.55, depth: 1, shift: 0.6, chest: 0.03 },
+    firstlight: { breath: 1.7, depth: 1.25, shift: 0.35, chest: 0.02 }
   };
   const PS = PERSONA[id];
 
@@ -224,6 +225,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
         : SIG === 'underdog' ? [2.35, -0.25, 0.55, 0.3, 1]
         : SIG === 'warrior' ? [0.06, 0, 0, 0, 0]
         : SIG === 'monk' ? [0.5, -0.3, 0.2, 1.25, 0]
+        : SIG === 'firstlight' ? [0.1, -0.02, 0.18, 0, 0.5]
         : [0.72, -0.32, 0.28, 1.25, 0];
       turn('clavicle' + s, 0, 0, 1, sg * (SIG === 'underdog' ? 0.25 : 0) * open + sg * 0.05 * most - sg * 0.03 * slow);
       turn('clavicle' + s, 1, 0, 0, 0.12 * roll * (s === 'L' ? 1 : 0.6));
@@ -271,6 +273,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     const fade = ref.fade ?? 0.25, env = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
     const w = k * (ref.k ?? 1) * env(el / fade) * (ref.hold ? 1 : env((dur - el) / fade)); if (w <= 0) return;
     const fr = sec * c.fps, i = Math.min(c.frames - 1, Math.floor(fr)), j = Math.min(c.frames - 1, i + 1), a = fr - i;
+    const ref0 = Math.min(c.frames - 1, Math.round((ref.anchor === 'end' ? to : from) * c.fps));
     for (const name in c.bones) {
       const b = bones[name]; if (!b) continue; const v = c.bones[name];
       _c1.fromArray(v, i * 4).slerp(_c2.fromArray(v, j * 4), a);
@@ -278,7 +281,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     }
     if (hips && c.root.length) {
       // height as captured; across the floor only relative to where the clip starts, so it never jumps
-      _cv.fromArray(c.root, i * 3).lerp(_cv2.fromArray(c.root, j * 3), a); _cv2.fromArray(c.root, 0);
+      _cv.fromArray(c.root, i * 3).lerp(_cv2.fromArray(c.root, j * 3), a); _cv2.fromArray(c.root, ref0 * 3);
       hips.position.x += (_cv.x - _cv2.x) * w; hips.position.y += _cv.y * w; hips.position.z += (_cv.z - _cv2.z) * w;
     }
   }

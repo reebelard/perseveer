@@ -11,7 +11,8 @@ export const IDENTITIES: Identity[] = [
   { k: 'machine', name: 'The machine', colour: '#a99bff', world: 'forge hangar', line: 'Never misses.' },
   { k: 'underdog', name: 'The underdog', colour: '#38b2c4', world: 'rooftop gym', line: 'Nobody bet on him.' },
   { k: 'monk', name: 'The monk', colour: '#e87b22', world: 'bell temple', line: 'Discipline as stillness.' },
-  { k: 'phoenix', name: 'The phoenix', colour: '#e0503a', world: 'phoenix', line: 'Rising from a low point.' }
+  { k: 'phoenix', name: 'The phoenix', colour: '#e0503a', world: 'phoenix', line: 'Rising from a low point.' },
+  { k: 'firstlight', name: 'First Light', colour: '#f2a65e', world: 'terrace before dawn', line: 'Trains before the city wakes.' }
 ];
 /** Worlds still being built fall back to the field of ash, and the app says so. */
 export const worldFor = (k: string) => IDENTITIES.find((i) => i.k === k)?.world ?? 'phoenix';

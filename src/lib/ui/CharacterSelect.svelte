@@ -11,7 +11,8 @@
   const STATIONS = [
     { id: 'hero', note: 110, motion: [0.22, 0.25, 15] }, { id: 'warrior', note: 98, motion: [-0.12, 0.4, 13] },
     { id: 'machine', note: 82.4, motion: [0.9, 0.08, 9] }, { id: 'underdog', note: 73.4, motion: [-2.6, 0.03, 8] },
-    { id: 'monk', note: 130.8, motion: [0.12, 0.5, 18] }, { id: 'phoenix', note: 87.3, motion: [0.55, 0.35, 16] }
+    { id: 'monk', note: 130.8, motion: [0.12, 0.5, 18] }, { id: 'phoenix', note: 87.3, motion: [0.55, 0.35, 16] },
+    { id: 'firstlight', note: 92.5, motion: [0.3, 0.3, 12] }
   ] as const;
   const ids = STATIONS.map((s) => IDENTITIES.find((i) => i.k === s.id)!);
   let canvas: HTMLCanvasElement;

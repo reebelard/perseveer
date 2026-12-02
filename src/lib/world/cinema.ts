@@ -62,7 +62,7 @@ export function speedAt(tl: Timeline, t: number): number {
   return 1;
 }
 
-const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
+const C: Partial<Record<CharacterId, { daily: Script[]; milestone: Script }>> = {
   /* The hero: classic, warm, a crane that rises with him. Storm ruins. */
   hero: {
     daily: [
@@ -229,7 +229,7 @@ export const CELEBRATIONS: Partial<Record<CharacterId, Script[]>> = {
       { dur: 2.2, from: [10, 1.95, 2.15, 1.78, 40], to: [4, 1.9, 1.8, 1.78, 40], ease: 'land' },
       { dur: 3.0, to: [2, 1.88, 1.75, 1.78, 40], ease: 'track' }],
       // both hands go up to the hood and push it back on the beat; then a breath out
-      acts: [{ at: -1.6, r: act('hood back', 2.5, [{ b: 'upperarm01*', ax: 'x', a: -0.6, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: -1.35, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'z', a: -1.7, s: 'hold', m: 1 },
+      acts: [{ at: -1.6, r: act('hood back', 2.5, [{ b: 'upperarm01*', ax: 'z', a: 2.1, s: 'hold', m: 1 }, { b: 'upperarm01*', ax: 'x', a: -0.35, s: 'hold' }, { b: 'lowerarm01*', ax: 'z', a: 2.3, s: 'hold', m: 1 },
         { b: 'head', ax: 'x', a: 0.18, s: 'hold' }]) },
         { at: 0.1, r: { ...act('settle', 4, []), clip: { id: 'breathing', from: 1, loop: true, hold: true, fade: 0.8, k: 0.7 } } },
         { at: 0.2, r: act('breath out', 1.6, [{ b: 'spine02', ax: 'x', a: 0.06, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: -0.05, s: 'hit', m: 1 }, { b: 'head', ax: 'x', a: -0.08, s: 'late' }]) }] },
@@ -239,6 +239,38 @@ export const CELEBRATIONS: Partial<Record<CharacterId, Script[]>> = {
       // he stands at the parapet, looking out; the head lifts as the city comes on
       acts: [{ at: -2.4, r: { ...act('look around', 12, []), clip: { id: 'lookaround', from: 1.5, loop: true, hold: true, fade: 0.8, k: 0.75 } } },
         { at: -1.0, r: act('look out', 12, [{ b: 'head', ax: 'x', a: -0.16, s: 'keep' }, { b: 'spine02', ax: 'x', a: -0.05, s: 'keep' }, { b: '*', ax: 'fist', a: 0.6, s: 'keep' }]) }] }
+  ],
+  /*
+   * First Light. A runner on his terrace before dawn; nothing showy. Motion-captured (Mixamo) and retargeted.
+   * The rare one (4) plays on milestones: he walks to the parapet and the sun breaks over the city on the drop.
+   */
+  firstlight: [
+    // from the floor under the bar: a muscle-up, the top lands on the beat and he holds it, still
+    { name: 'Low hero', climax: 2.6, hush: 0.7, hand: 0.05, roll: -2, ramp: { into: 0.3, slow: 0.32, out: 1.2 }, freeze: 1.4, place: [3.2, -1.67, 0], shots: [
+      { dur: 2.6, from: [26, 0.22, 3.4, 1.9, 44], to: [10, 0.26, 3.0, 2.4, 42], ease: 'land' },
+      { dur: 3.0, to: [6, 0.28, 2.9, 2.5, 42], ease: 'track' }],
+      acts: [{ at: -3.6, r: { ...act('hang', 1.6, [{ b: '*', ax: 'fist', a: 0.8, s: 'keep' }]), clip: { id: 'fl_hang', loop: true, fade: 0.3 } } },
+        { at: -2.07, r: { ...act('muscle-up', 9, [{ b: '*', ax: 'fist', a: 0.8, s: 'keep' }]), clip: { id: 'fl_climb', from: 0, to: 2.07, hold: true, fade: 0.25 } } }] },
+    // friend filming: he finishes a sprint across the roof, slows, hands on his head, and turns to the lens on the drop
+    { name: 'Friend filming', climax: 2.4, hush: 0.5, hand: 0.07, roll: 1.5, ramp: { into: 0.25, slow: 0.32, out: 1.0 }, freeze: 1.4, gaze: 0.0, place: [0.6, -0.4, -0.9], shots: [
+      { dur: 2.4, from: [-40, 1.5, 5.2, 1.6, 42], to: [-28, 1.55, 4.2, 1.8, 40], ease: 'track' },
+      { dur: 3.0, to: [-22, 1.6, 3.8, 1.9, 40], ease: 'land' }],
+      acts: [{ at: -2.4, r: { ...act('sprint in', 1.77, []), clip: { id: 'fl_runstop', anchor: 'end', hold: true, fade: 0.1 } } },
+        { at: -0.9, r: { ...act('catch his breath', 9, []), clip: { id: 'fl_fitidle', loop: true, hold: true, fade: 0.6, k: 0.8 } } },
+        { at: -0.6, r: act('hands on head', 6, [{ b: 'upperarm01*', ax: 'z', a: 2.2, s: 'keep', m: 1 }, { b: 'upperarm01*', ax: 'x', a: -0.2, s: 'keep' }, { b: 'lowerarm01*', ax: 'z', a: 2.3, s: 'keep', m: 1 }, { b: 'spine02', ax: 'x', a: -0.06, s: 'keep' }]) }] },
+    // selfie: phone up, a look at the watch, a slow breath out; eyes into the lens on the beat, then a small sure nod
+    { name: 'Selfie', climax: 2.2, hush: 0.5, hand: 0.06, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.0, shots: [
+      { dur: 2.2, from: [14, 1.92, 1.3, 1.84, 46], to: [6, 1.9, 1.05, 1.86, 46], ease: 'land' },
+      { dur: 3.0, to: [4, 1.9, 1.0, 1.87, 46], ease: 'track' }],
+      acts: [{ at: -2.2, r: act('checks the watch', 1.6, [{ b: 'upperarm01L', ax: 'x', a: -0.35, s: 'hold' }, { b: 'lowerarm01L', ax: 'x', a: -1.6, s: 'hold' }, { b: 'lowerarm01L', ax: 'tw', a: 0.9, s: 'hold' }, { b: 'head', ax: 'x', a: 0.3, s: 'hold' }, { b: 'head', ax: 'y', a: 0.15, s: 'hold' }]) },
+        { at: -0.55, r: act('breath out', 1.4, [{ b: 'spine02', ax: 'x', a: 0.05, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: -0.05, s: 'hit', m: 1 }]) },
+        { at: 0.35, r: { ...act('nod', 1.4, []), clip: { id: 'fl_nod', from: 0.3, to: 1.7, fade: 0.2, k: 0.7 } } }] },
+    // the rare one: a follow shot to the parapet; he stops, and the sun breaks over the skyline on the beat
+    { name: 'First light', climax: 3.0, hush: 0.85, big: true, hand: 0.045, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, wipe: 0, place: [0.3, -5.6, Math.PI], shots: [
+      { dur: 3.0, from: [8, 1.9, 4.6, 1.9, 42], to: [4, 1.7, 3.6, 2.0, 40], ease: 'track' },
+      { dur: 3.4, to: [2, 1.6, 3.4, 2.05, 40], ease: 'land' }],
+      acts: [{ at: -2.9, r: { ...act('walk to the edge', 2.9, []), clip: { id: 'fl_startwalk', anchor: 'end', hold: true, fade: 0.05 } } },
+        { at: -0.3, r: { ...act('stands', 9, [{ b: 'head', ax: 'x', a: -0.1, s: 'keep' }]), clip: { id: 'fl_fitidle', loop: true, hold: true, fade: 0.6, k: 0.6 } } }] }
   ],
   phoenix: [
     { name: 'Low hero', climax: 2.3, hush: 0.75, hand: 0.055, roll: -2.5, ramp: { into: 0.3, slow: 0.32, out: 1.25 }, freeze: 1.4, gaze: 0.5, shots: [
@@ -263,7 +295,7 @@ export function pick(character: CharacterId, date: string, wonCount: number, red
     const w = dailyOf(character, date);
     return { script: cel[w], variant: w, milestone: false };
   }
-  const set = C[character] ?? C.hero;
+  const set = C[character] ?? C.hero!;
   if (MILESTONES.includes(wonCount)) return { script: set.milestone, variant: 3, milestone: true };
   const v = Math.floor(hash(character + date) * set.daily.length);
   return { script: set.daily[v], variant: v, milestone: false };
@@ -273,10 +305,10 @@ const dailyOf = (character: CharacterId, date: string) => (Math.round(Date.parse
 export function scriptOf(character: CharacterId, variant: number): Script {
   const cel = CELEBRATIONS[character];
   if (cel && cel.length >= 4) return variant < 0 ? STILL : cel[Math.min(3, variant)];
-  const set = C[character] ?? C.hero;
+  const set = C[character] ?? C.hero!;
   return variant < 0 ? STILL : variant >= set.daily.length ? set.milestone : set.daily[variant];
 }
-export const variantsOf = (character: CharacterId) => { const cel = CELEBRATIONS[character]; return cel && cel.length >= 4 ? [...cel] : [...(C[character] ?? C.hero).daily, (C[character] ?? C.hero).milestone]; };
+export const variantsOf = (character: CharacterId) => { const cel = CELEBRATIONS[character]; return cel && cel.length >= 4 ? [...cel] : [...(C[character] ?? C.hero!).daily, (C[character] ?? C.hero!).milestone]; };
 
 /* ---------- a script laid out in real seconds ---------- */
 /** land: already moving at the start, settling into a stop exactly at the end (the climax). */
