@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { REACTIONS, shape, type Reaction } from './reactions';
+import { REACTIONS, shape, type ClipRef, type Reaction } from './reactions';
 
 export const L = (h: number | string) => new THREE.Color(h as number).convertSRGBToLinear();
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -31,6 +31,13 @@ export interface Character {
   /** characters with a hood: pull it back (true) or put it up (false) */
   hood: (down: boolean) => void;
   dispose: () => void;
+}
+
+/* motion-captured clips: per-bone local rotations against the rest pose (x, y, z, w per frame) and a root offset */
+export interface Clip { fps: number; frames: number; bones: Record<string, number[]>; root: number[] }
+const CLIPS: Record<string, Clip> = {}, CLIP_LOADS: Record<string, Promise<void>> = {};
+export function loadClip(id: string, base = 'motion/'): Promise<void> {
+  return (CLIP_LOADS[id] ??= fetch(`${base}${id}.json`).then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) CLIPS[id] = c; }).catch(() => {}));
 }
 
 const loader = new GLTFLoader();
@@ -70,6 +77,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if (/Towel/.test(m.name)) m.color.multiplyScalar(0.7); // near-white cloth bloomed into a glowing bar under the rim light
   });
   root.updateMatrixWorld(true);
+  const hips = bones['root'], hipsRest = hips ? hips.position.clone() : new THREE.Vector3();
 
   const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _bq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _ax = new THREE.Vector3();
   const _tw = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
@@ -189,6 +197,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
   const SIG = id;
   function pose(p: Pose) {
     for (const k in rest) bones[k].quaternion.copy(rest[k]);
+    if (hips) hips.position.copy(hipsRest);
     const br = p.reduce ? 0 : Math.sin(p.time * PS.breath) * PS.depth, sway = p.reduce ? 0 : Math.sin(p.time * 0.43);
     const shift = p.reduce ? 0 : Math.sin(p.time * 0.19) * Math.sin(p.time * 0.07 + 2) * PS.shift; // slow weight shifts
     const { dark, rise, open, headUp } = p;
@@ -239,6 +248,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     let wing = 0;
     for (const r of list) {
       const R = r.r ?? REACTIONS[id][r.v]; if (!R) continue;
+      if (R.clip) playClip(R.clip, r.t * R.dur, R.dur, r.k);
       for (const mv of R.moves) {
         const amt = mv.a * shape(mv.s, r.t) * r.k; if (!amt) continue;
         if (mv.ax === 'wing') { wing += amt; continue; }
@@ -251,6 +261,26 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
       }
     }
     return wing;
+  }
+  /* a clip at `el` seconds into a reaction of `dur` seconds: slerped over the pose by its fade envelope */
+  const _c1 = new THREE.Quaternion(), _c2 = new THREE.Quaternion(), _cv = new THREE.Vector3(), _cv2 = new THREE.Vector3();
+  function playClip(ref: ClipRef, el: number, dur: number, k: number) {
+    const c = CLIPS[ref.id]; if (!c) return;
+    const len = (c.frames - 1) / c.fps, from = ref.from ?? 0, to = Math.min(len, ref.to ?? len), span = Math.max(1e-3, to - from);
+    let sec = el * (ref.rate ?? 1); sec = ref.loop ? from + (sec % span) : Math.min(to, from + sec);
+    const fade = ref.fade ?? 0.25, env = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    const w = k * (ref.k ?? 1) * env(el / fade) * (ref.hold ? 1 : env((dur - el) / fade)); if (w <= 0) return;
+    const fr = sec * c.fps, i = Math.min(c.frames - 1, Math.floor(fr)), j = Math.min(c.frames - 1, i + 1), a = fr - i;
+    for (const name in c.bones) {
+      const b = bones[name]; if (!b) continue; const v = c.bones[name];
+      _c1.fromArray(v, i * 4).slerp(_c2.fromArray(v, j * 4), a);
+      b.quaternion.slerp(_c1.premultiply(rest[name]), w);
+    }
+    if (hips && c.root.length) {
+      // height as captured; across the floor only relative to where the clip starts, so it never jumps
+      _cv.fromArray(c.root, i * 3).lerp(_cv2.fromArray(c.root, j * 3), a); _cv2.fromArray(c.root, 0);
+      hips.position.x += (_cv.x - _cv2.x) * w; hips.position.y += _cv.y * w; hips.position.z += (_cv.z - _cv2.z) * w;
+    }
   }
   function glow(v: number) {
     glowMats.forEach(({ m, base }) => (m.emissiveIntensity = base * (0.6 + v)));

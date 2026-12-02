@@ -10,12 +10,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { loadCharacter, type Character, type CharacterId } from './characters';
+import { loadCharacter, loadClip, type Character, type CharacterId } from './characters';
 import { type Reaction, REACTIONS, ReactionPicker } from './reactions';
 import { Handheld } from './handheld';
 import { createPipeline, renderPrefs, PRESETS } from './render';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { layout, viewAt, speedAt, type Script, type Timeline, type View } from './cinema';
+import { layout, viewAt, speedAt, CELEBRATIONS, type Script, type Timeline, type View } from './cinema';
 import { attack, release } from '../motion';
 import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
@@ -249,6 +249,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   });
   loadCharacter(opts.character).then((c) => {
     if (disposed) { c.dispose(); return; }
+    // the motion-captured clips its celebrations use, fetched while the day is still being lived
+    for (const sc of CELEBRATIONS[opts.character] ?? []) for (const a of sc.acts ?? []) if (a.r.clip) loadClip(a.r.clip.id);
     hero = c; hero.root.scale.setScalar(1.3); hero.root.rotation.y = 0; hero.root.updateMatrixWorld(true);
     // where the body actually stands (models sit a little off their origin): the cinematic aims here
     const spine = hero.root.getObjectByName('spine01') ?? hero.root.getObjectByName('spine02'); if (spine) { spine.getWorldPosition(heroC); heroC.y = 0; }
@@ -507,6 +509,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       if (phase !== 'day') { onEnd?.(); return; }
       cine = { tl: layout(script, landing, period), t: 0, w: 0, skip: -1, climaxed: false, onEnd }; ringT = -1; handInit = false;
       actsLive = []; actsNext = [...(script.acts ?? [])].sort((a, b) => a.at - b.at); hooded = false;
+      for (const a of actsNext) if (a.r.clip) loadClip(a.r.clip.id);
       return cine.tl.climax;
     },
     /** Deep work: calm and dim the world (eased over a few seconds), or bring it back. */

@@ -200,12 +200,6 @@ const C: Record<CharacterId, { daily: Script[]; milestone: Script }> = {
  * the operator settles the shot, and the frame holds on "Day 47. Won."
  */
 const act = (name: string, dur: number, moves: Move[]): Reaction => ({ name, dur, tier: 3, moves });
-// poses measured on the rebuilt underdog with the posetest (&mv=): arm axes are the body's own (x forward, z sideways)
-const GUARD: Move[] = [{ b: 'upperarm01*', ax: 'x', a: -0.9, s: 'keep' }, { b: 'upperarm01*', ax: 'z', a: -0.35, s: 'keep', m: 1 }, { b: 'lowerarm01*', ax: 'x', a: -2.1, s: 'keep' },
-  { b: 'lowerarm01*', ax: 'y', a: -0.5, s: 'keep', m: 1 }, { b: '*', ax: 'fist', a: 1, s: 'keep' }, { b: 'head', ax: 'x', a: 0.12, s: 'keep' }];
-/** a straight left from the guard, at the lens */
-const jab = (s: 'hit' | 'keep' = 'hit'): Move[] => [{ b: 'upperarm01L', ax: 'x', a: -0.6, s }, { b: 'upperarm01L', ax: 'y', a: 0.6, s }, { b: 'lowerarm01L', ax: 'x', a: 2.1, s },
-  { b: 'lowerarm01L', ax: 'y', a: 0.5, s }, { b: 'spine03', ax: 'y', a: -0.12, s }];
 /** a slip: the head and shoulders duck off the line between punches */
 const slip: Move[] = [{ b: 'spine02', ax: 'z', a: 0.12, s: 'hit' }, { b: 'spine02', ax: 'x', a: 0.08, s: 'hit' }, { b: 'head', ax: 'z', a: 0.08, s: 'hit' }];
 
@@ -225,22 +219,26 @@ export const CELEBRATIONS: Partial<Record<CharacterId, Script[]>> = {
       { dur: 1.8, from: [-38, 1.35, 3.4, 1.45, 40], to: [-26, 1.35, 3.1, 1.5, 40], ease: 'track' },
       { dur: 1.2, to: [-8, 1.4, 2.6, 1.5, 38], ease: 'land' },
       { dur: 2.6, to: [-6, 1.4, 2.55, 1.5, 38], ease: 'track' }],
-      // two combinations; the last cross lands at the lens on the beat and stays there
-      acts: [{ at: -3.0, r: act('guard', 7, GUARD) },
-        { at: -2.6, r: act('jab', 0.4, jab()) }, { at: -2.25, r: act('jab', 0.4, jab()) }, { at: -1.75, r: act('slip', 0.6, slip) },
-        { at: -1.1, r: act('jab', 0.4, jab()) }, { at: -0.12, r: act('straight', 2.4, jab('keep')) }] },
+      // motion-captured (Mixamo): a bouncing guard, two jab-crosses and a slip; the last cross lands on the beat and stays
+      acts: [{ at: -3.0, r: { ...act('guard', 7, [{ b: '*', ax: 'fist', a: 1, s: 'keep' }]), clip: { id: 'fightidle', loop: true, hold: true, fade: 0.4 } } },
+        { at: -2.7, r: { ...act('jab-cross', 1.2, []), clip: { id: 'jabcross', from: 0.2, to: 1.4, fade: 0.15 } } },
+        { at: -1.45, r: act('slip', 0.6, slip) },
+        { at: -1.4 + 0.12, r: { ...act('jab-cross', 1.0, []), clip: { id: 'jabcross', from: 0.25, to: 1.25, fade: 0.15 } } },
+        { at: -0.567, r: { ...act('cross', 2.8, []), clip: { id: 'jabcross', from: 0.1, to: 0.667, hold: true, fade: 0.12 } } }] },
     { name: 'Hood back', climax: 2.2, hush: 0.55, hand: 0.06, ramp: { into: 0.25, slow: 0.35, out: 1.1 }, freeze: 1.3, gaze: 0.25, hood: -0.04, shots: [
       { dur: 2.2, from: [10, 1.95, 2.15, 1.78, 40], to: [4, 1.9, 1.8, 1.78, 40], ease: 'land' },
       { dur: 3.0, to: [2, 1.88, 1.75, 1.78, 40], ease: 'track' }],
       // both hands go up to the hood and push it back on the beat; then a breath out
       acts: [{ at: -1.6, r: act('hood back', 2.5, [{ b: 'upperarm01*', ax: 'x', a: -0.6, s: 'hold' }, { b: 'upperarm01*', ax: 'z', a: -1.35, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'z', a: -1.7, s: 'hold', m: 1 },
         { b: 'head', ax: 'x', a: 0.18, s: 'hold' }]) },
+        { at: 0.1, r: { ...act('settle', 4, []), clip: { id: 'breathing', from: 1, loop: true, hold: true, fade: 0.8, k: 0.7 } } },
         { at: 0.2, r: act('breath out', 1.6, [{ b: 'spine02', ax: 'x', a: 0.06, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: -0.05, s: 'hit', m: 1 }, { b: 'head', ax: 'x', a: -0.08, s: 'late' }]) }] },
     { name: 'The edge', climax: 3.4, hush: 0.85, big: true, hand: 0.045, ramp: { into: 0.3, slow: 0.35, out: 1.4 }, freeze: 1.6, wipe: 0, place: [0, -5.9, Math.PI], shots: [
       { dur: 3.4, from: [12, 0.9, 5.8, 1.6, 44], to: [4, 1.25, 3.7, 1.85, 40], ease: 'land' },
       { dur: 3.4, to: [2, 1.3, 3.5, 1.95, 40], ease: 'track' }],
       // he stands at the parapet, looking out; the head lifts as the city comes on
-      acts: [{ at: -1.0, r: act('look out', 12, [{ b: 'head', ax: 'x', a: -0.16, s: 'keep' }, { b: 'spine02', ax: 'x', a: -0.05, s: 'keep' }, { b: '*', ax: 'fist', a: 0.6, s: 'keep' }]) }] }
+      acts: [{ at: -2.4, r: { ...act('look around', 12, []), clip: { id: 'lookaround', from: 1.5, loop: true, hold: true, fade: 0.8, k: 0.75 } } },
+        { at: -1.0, r: act('look out', 12, [{ b: 'head', ax: 'x', a: -0.16, s: 'keep' }, { b: 'spine02', ax: 'x', a: -0.05, s: 'keep' }, { b: '*', ax: 'fist', a: 0.6, s: 'keep' }]) }] }
   ],
   phoenix: [
     { name: 'Low hero', climax: 2.3, hush: 0.75, hand: 0.055, roll: -2.5, ramp: { into: 0.3, slow: 0.32, out: 1.25 }, freeze: 1.4, gaze: 0.5, shots: [

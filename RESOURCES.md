@@ -50,3 +50,9 @@ and USDA FoodData Central are reachable for the next food batch.
 - CMU mocap terms (as quoted on Papers with Code): https://paperswithcode.com/dataset/cmu-motion-capture · database: http://mocap.cs.cmu.edu/
 - Bandai Namco Research motion dataset (CC BY-NC 4.0): https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset
 - tempo-food-db and @ifct2017/compositions: their `package.json` and `LICENSE` files (npm, checked 2 Dec 2026)
+
+## Motion capture (Stage 8)
+
+| What | Source | Licence | Where it is used |
+|---|---|---|---|
+| Male Fight Idle Boxing Stance, Short Jab Cross, Breathing Idle, Idle Stand Looking Around (also downloaded, not shipped yet: Stretching Neck, Running Forwards To Standing Idle) | Adobe Mixamo, mixamo.com, downloaded 2 Dec 2026 on Vedanth's Adobe account | Mixamo terms: free to use in personal, commercial and non-profit projects; the raw animation files may not be redistributed on their own | `public/motion/*.json`: retargeted onto Aura's MakeHuman skeleton by `tools/characters/retarget.py` and baked into per-bone rotations. The original FBX files stay off the repo (kept in the private workspace only). |

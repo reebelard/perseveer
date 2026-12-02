@@ -13,7 +13,13 @@ import type { CharacterId } from './characters';
 export type Shape = 'hit' | 'late' | 'hold' | 'twice' | 'swing' | 'keep';
 export interface Move { b: string; ax: 'x' | 'y' | 'z' | 'tw' | 'fist' | 'wing'; a: number; s: Shape; m?: 1 }
 /* wing beats only in the flare, and small: more stretches the folded feathers and hides the mantle */
-export interface Reaction { name: string; dur: number; tier: 1 | 2 | 3; moves: Move[] }
+/**
+ * A motion-captured clip (Mixamo, retargeted onto the shared skeleton by tools/characters/retarget.py) played by a
+ * reaction: seconds `from`..`to` of the clip, looped or held on its last frame, faded in and out over `fade` s.
+ * The reaction's own moves still add on top (fists, a look).
+ */
+export interface ClipRef { id: string; from?: number; to?: number; rate?: number; loop?: boolean; hold?: boolean; fade?: number; k?: number }
+export interface Reaction { name: string; dur: number; tier: 1 | 2 | 3; moves: Move[]; clip?: ClipRef }
 
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const out3 = (x: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
