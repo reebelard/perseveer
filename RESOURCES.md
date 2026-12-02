@@ -65,3 +65,10 @@ and USDA FoodData Central are reachable for the next food batch.
 | Fabric082A (top, tights), Fabric070 (shorts), Concrete047A (terrace), Concrete036 (parapet, stair room), PaintedMetal006 (bar, pipes, door) | ambientCG | CC0 | First Light's character and terrace |
 | exterior_aircon_unit, plastic_crate_02, power_box_01 | Poly Haven | CC0 | the terrace |
 | The neighbourhood backdrop (houses, tanks, palms, towers, sky) | made procedurally in Blender (`tools/world/backdrop_firstlight.py`) | ours | `public/world/firstlight/` |
+
+## The other worlds' surfaces and far views (Stage 8)
+
+| What | Source | Licence | Where it is used |
+|---|---|---|---|
+| Rock030, Ground037, PavingStones070, Planks021, Bamboo001A, MetalPlates006 (shrunk to 512 px WebP) | ambientCG | CC0 | `public/world/tex/`: the hero's columns and ground, the warrior's paving and bamboo, the machine's floor and steel, the monk's stone |
+| Far views for the hero, warrior, machine and monk | made procedurally in Blender (`tools/world/backdrop_world.py`) | ours | `public/world/<id>/` |
