@@ -4,50 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0a0a0c" />
-  <title>Aura · phone proof</title>
+  <title>Aura · tests</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #0a0a0c; color: #e8e8ec; overflow: hidden;
-      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-    canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-    .panel { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
-    .card { max-width: 560px; width: 100%; background: rgba(14, 14, 18, .88); border: 1px solid rgba(255, 255, 255, .08);
-      border-radius: 14px; padding: 22px 22px 18px; box-sizing: border-box; max-height: calc(100vh - 48px); overflow: auto; }
-    h1 { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; color: #a7a7b0; margin: 0 0 10px; }
-    p { margin: 0 0 14px; color: #c9c9d0; }
-    button { font: inherit; font-weight: 600; color: #0a0a0c; background: #e8e8ec; border: 0; border-radius: 10px; padding: 12px 18px; margin: 4px 8px 4px 0; }
-    button.quiet { background: transparent; color: #e8e8ec; border: 1px solid rgba(255, 255, 255, .18); }
-    .phase { position: fixed; left: 14px; top: calc(10px + env(safe-area-inset-top)); font-size: 12px; letter-spacing: .08em;
-      text-transform: uppercase; color: rgba(255, 255, 255, .55); pointer-events: none; }
-    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; margin: 6px 0 14px; }
-    th, td { text-align: right; padding: 5px 4px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-    th:first-child, td:first-child { text-align: left; }
-    th { color: #8d8d96; font-weight: 500; }
-    .pass { color: #9fe3a5; } .fail { color: #ff9b8a; }
-    .small { font-size: 12px; color: #8d8d96; word-break: break-word; }
-    .hidden { display: none; }
+    html, body { margin: 0; height: 100%; background: #0a0a0c; color: #e8e8ec; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { min-height: 100%; display: grid; place-content: center; gap: 12px; padding: 24px; box-sizing: border-box; }
+    h1 { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; color: #a7a7b0; margin: 0 0 6px; }
+    a { display: block; text-decoration: none; color: #e8e8ec; border: 1px solid rgba(255, 255, 255, .14); border-radius: 14px; padding: 16px 18px; min-width: 260px; }
+    a b { display: block; font-size: 17px; } a span { color: #8d8d96; font-size: 13px; }
+    a.first { background: #e8e8ec; color: #0a0a0c; } a.first span { color: #3a3a42; }
   </style>
 </head>
 <body>
-  <div class="phase hidden" id="phase"></div>
-  <div class="panel" id="start">
-    <div class="card">
-      <h1>Aura · phone proof · v2</h1>
-      <p>The heaviest scene the new plan needs: your future character with 60 live face shapes, in a grown world with real relief, scanned rocks, grass, fire, fireflies, shadows, bloom and depth of field.</p>
-      <p>It takes about 2 minutes. Keep the screen on and don't touch it until the results show.</p>
-      <p class="small" id="loadstate">Loading…</p>
-      <button id="go" disabled>Start the test</button>
-    </div>
-  </div>
-  <div class="panel hidden" id="done">
-    <div class="card">
-      <h1>Results</h1>
-      <p id="verdict"></p>
-      <table id="table"></table>
-      <p class="small" id="device"></p>
-      <button id="copy">Copy results</button><button class="quiet" id="again">Run again</button>
-      <p class="small" id="copied"></p>
-    </div>
-  </div>
-  <script type="module" src="/src/main.js"></script>
+  <main>
+    <h1>Aura · stage 0</h1>
+    <a class="first" href="look.html"><b>Look test</b><span>The finished character, the phoenix beside it, one celebration</span></a>
+    <a href="speed.html"><b>Speed test</b><span>Two minutes, measures every frame</span></a>
+  </main>
 </body>
 </html>
