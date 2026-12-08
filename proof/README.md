@@ -16,3 +16,18 @@ Build: `npm ci && npm run build`. Android: built by `.github/workflows/proof.yml
 Assets (all CC0): Poly Haven `rocky_terrain_02`, `namaqualand_boulder_02`, `grass_medium_01`, `blouberg_sunrise_2`;
 MakeHuman/MPFB base, skin, eyes, brows, lashes, `short02` hair, `elvs_crude_t-shirt_male`, `cortu_cargo_pants`,
 `shoes06`. Motion: the app's own retargeted clips. Skin pore detail: generated in the page.
+
+## PS2 look test (`ps2.html`)
+
+The same character rebuilt the way a PS2-era game would ship it, to judge the style before the plan changes.
+- Character: about 9,000 triangles (decimated from the MPFB base), the app's rig and clips, sculpted hair (209 tapered
+  clumps grown from the scalp, rigid to the head), small painted textures (skin and outfit 512 px, boots 256, hair 128)
+  with soft light and occlusion baked in, shown with nearest filtering.
+- Rendering: one material lit per vertex (ambient, the dusk sun as key and rim, the fire), the 3D drawn at 480 lines
+  (720 on "Fine") and scaled up without smoothing, bloom, and a gentle ordered dither. The interface stays sharp.
+- World: the Ash world at dusk, built in the page: ground, ruins, dead trees, the standing stone with the ring,
+  a pixel-sprite fire, embers and falling ash.
+- Assets (CC0 unless noted): MakeHuman/MPFB base, skin, eyes, brows, lashes, `male_casualsuit02` (repainted as a
+  tunic with belt, baldric and bracers), `culturalibre_male_boots` (author culturalibre, original by Roachburn);
+  ground from Poly Haven `rocky_terrain_02`; stone, bark, flames and the ring are made here; Barlow Condensed
+  (SIL Open Font License 1.1, `public/fonts/OFL.txt`).
