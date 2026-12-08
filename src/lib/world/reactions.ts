@@ -78,15 +78,6 @@ export const REACTIONS: Record<CharacterId, Reaction[]> = {
     { name: 'double pump', dur: 1.3, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.2, s: 'twice' }, { b: 'upperarm01R', ax: 'z', a: 0.12, s: 'twice' }, { b: 'lowerarm01R', ax: 'x', a: -1.75, s: 'twice' }, { b: 'lowerarm01R', ax: 'y', a: 0.7, s: 'twice' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.07, s: 'twice' }, { b: 'head', ax: 'x', a: 0.1, s: 'twice' }] },
     { name: 'chest thump', dur: 1.4, tier: 3, moves: [{ b: 'upperarm01R', ax: 'x', a: -0.25, s: 'hold' }, { b: 'upperarm01R', ax: 'z', a: 0.3, s: 'hold' }, { b: 'lowerarm01R', ax: 'x', a: -1.75, s: 'hold' }, { b: 'lowerarm01R', ax: 'y', a: 0.95, s: 'hold' }, { b: 'R', ax: 'fist', a: 1, s: 'hold' }, { b: 'spine02', ax: 'x', a: 0.05, s: 'twice' }, { b: 'head', ax: 'x', a: -0.1, s: 'late' }] }
   ],
-  // First Light: a runner; economical, light, never wastes a gesture
-  firstlight: [
-    { name: 'breath out', dur: 1.4, tier: 1, moves: [{ b: 'spine02', ax: 'x', a: 0.05, s: 'hit' }, { b: 'clavicle*', ax: 'z', a: -0.05, s: 'hit', m: 1 }, { b: 'head', ax: 'x', a: 0.06, s: 'late' }] },
-    { name: 'small nod', dur: 0.9, tier: 1, moves: [{ b: 'head', ax: 'x', a: 0.13, s: 'hit' }, { b: 'neck01', ax: 'x', a: 0.05, s: 'hit' }] },
-    { name: 'checks the watch', dur: 1.6, tier: 2, moves: [{ b: 'upperarm01L', ax: 'x', a: -0.35, s: 'hold' }, { b: 'lowerarm01L', ax: 'x', a: -1.6, s: 'hold' }, { b: 'lowerarm01L', ax: 'tw', a: 0.9, s: 'hold' }, { b: 'head', ax: 'x', a: 0.28, s: 'hold' }, { b: 'head', ax: 'y', a: 0.15, s: 'hold' }] },
-    { name: 'shakes out the arms', dur: 1.2, tier: 2, moves: [{ b: 'upperarm01*', ax: 'z', a: 0.12, s: 'twice', m: 1 }, { b: 'lowerarm01*', ax: 'tw', a: 0.5, s: 'twice', m: 1 }, { b: 'spine02', ax: 'x', a: 0.04, s: 'hit' }] },
-    { name: 'hands on hips', dur: 1.6, tier: 3, moves: [{ b: 'upperarm01*', ax: 'z', a: 0.55, s: 'hold', m: 1 }, { b: 'lowerarm01*', ax: 'z', a: 1.2, s: 'hold', m: 1 }, { b: 'spine02', ax: 'x', a: -0.05, s: 'hit' }, { b: 'head', ax: 'x', a: -0.1, s: 'late' }] },
-    { name: 'chin up', dur: 1.2, tier: 3, moves: [{ b: 'head', ax: 'x', a: -0.18, s: 'hit' }, { b: 'spine02', ax: 'x', a: -0.07, s: 'hit' }, { b: '*', ax: 'fist', a: 0.6, s: 'hit' }] }
-  ],
   // the monk: still, slow, inward
   monk: [
     { name: 'a bow', dur: 1.6, tier: 1, moves: [{ b: 'spine04', ax: 'x', a: 0.1, s: 'hit' }, { b: 'head', ax: 'x', a: 0.2, s: 'hit' }] },

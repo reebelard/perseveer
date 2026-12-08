@@ -2,6 +2,11 @@
 
 ## Unreleased · The Next Level
 
+### 8 Dec 2026 · First Light removed
+- First Light is gone from the app: his character, his terrace and backdrop, his reactions, celebrations and motion
+  clips, his select station, and his build scripts. Anyone who had picked him lands on the hero. The other six keep
+  everything from Stage 8 (their celebrations, the motion-capture playback, the rebuilt worlds).
+
 ### Stage 8 · Motion capture, First Light, celebrations for everyone (2 Dec 2026)
 - **Motion capture (Mixamo):** clips are retargeted onto Aura's shared skeleton in Blender
   (`tools/characters/retarget.py`: each bone's world rotation carried over through a T-pose correction, baked as local

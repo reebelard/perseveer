@@ -156,7 +156,7 @@ class Sounds {
  */
 export const VICTORY: Record<string, { rate: number; lp: number }> = {
   phoenix: { rate: 0.86, lp: 2400 }, hero: { rate: 0.92, lp: 3200 }, warrior: { rate: 0.8, lp: 1800 },
-  machine: { rate: 0.75, lp: 2600 }, underdog: { rate: 0.88, lp: 2200 }, monk: { rate: 0.95, lp: 4200 }, firstlight: { rate: 0.9, lp: 3600 }
+  machine: { rate: 0.75, lp: 2600 }, underdog: { rate: 0.88, lp: 2200 }, monk: { rate: 0.95, lp: 4200 }
 };
 /** Tests only (?debug): every sound that played, as theme:event. */
 const LOG: string[] | null = typeof location !== 'undefined' && location.search.includes('debug') ? ((window as unknown as { __soundLog: string[] }).__soundLog = []) : null;

@@ -134,7 +134,7 @@ function glowMat(col: number, base: number) { return new THREE.MeshStandardMater
 
 /* ---------- the worlds ---------- */
 export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env {
-  seed = { hero: 11, warrior: 23, machine: 37, underdog: 51, monk: 67, firstlight: 79 }[id];
+  seed = { hero: 11, warrior: 23, machine: 37, underdog: 51, monk: 67 }[id];
   const g = new THREE.Group(); const glows: { m: THREE.MeshStandardMaterial; base: number; k: 'B' | 'M' | 'H' }[] = [];
   const disposeList: (THREE.BufferGeometry | THREE.Material)[] = [];
   const add = <T extends THREE.Object3D>(o: T) => { g.add(o); o.traverse((x) => { const m = x as THREE.Mesh; if (m.geometry) disposeList.push(m.geometry); if (m.material) disposeList.push(...([] as THREE.Material[]).concat(m.material)); }); return o; };
@@ -295,49 +295,6 @@ export function buildEnv(id: Exclude<CharacterId, 'phoenix'>, lite = false): Env
         // the skyline answers the music: more windows burn with the mids and highs, eased
         const wp = bd.U.wipe.value; bd.U.lit.value = 0.55 + 0.25 * a.day + 0.18 * a.M + 0.14 * a.H; bd.U.gain.value = (0.5 + 0.15 * a.day) * (wp < 0 ? 1 : 0.7 + 0.55 * Math.min(1, wp));
         for (const gl of glows) gl.m.emissiveIntensity = gl.base * (0.6 + 0.4 * a.day) * (1 + 0.3 * (gl.k === 'B' ? a.B : a.H)); swingBag(t, a);
-      };
-    }
-  } else if (id === 'firstlight') {
-    /*
-     * First Light: a Bengaluru terrace before dawn (direction C, like the underdog's roof). The sky goes from indigo
-     * to sunrise as the day fills: the backdrop's two states are pre-dawn and sunrise, mixed by how much is done.
-     * On the rare celebration the sun breaks over the skyline on the drop.
-     */
-    palette = { skyTop: L(0x070a1c), skyHor: L(0x2a2440), skyTopLive: L(0x14204a), skyHorLive: L(0xb0644a), fog: L(0x161830), fogLive: L(0x5a3e48), fogDensity: 0.03,
-      key: L(0xd6dcff), rim: L(0xffa866), hemiSky: L(0x4a4c7a), hemiGround: L(0x120f14), hemi: 0.3, dust: { col: L(0xffd8c0), add: false, size: 10, kind: 'drift' }, hour: 5.5 };
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    if (lite) {
-      // the character select keeps a light set: the terrace, the parapet, the black tank and his bar, Bengaluru behind
-      add(farCard('world/firstlight/', 30, 11, -12, -2.2, 0.24, 0.235)); // low houses: a tighter, lower crop
-      add(ground(14, 20, 0x2a2826, 0x3a3734, { rough: 0.9, light: pool(5.5) }));
-      const plaster = new THREE.MeshStandardMaterial({ color: L(0x6a6058), roughness: 0.95 }), steel = new THREE.MeshStandardMaterial({ color: L(0x4a4e54), roughness: 0.5, metalness: 0.6 });
-      add(instanced(box, plaster, [{ p: [0, 0.48, -6.5], s: [16, 0.96, 0.23] }, { p: [-5.4, 1.35, -4.3], s: [2.7, 2.7, 2.7] }]));
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.25, 24), new THREE.MeshStandardMaterial({ color: L(0x0c0c0e), roughness: 0.55 })); tank.position.set(-5.6, 3.42, -4.5); add(tank);
-      add(instanced(new THREE.CylinderGeometry(0.03, 0.03, 1, 8), steel, [{ p: [2.45, 1.27, -1.6], s: [1, 2.55, 1] }, { p: [3.95, 1.27, -1.6], s: [1, 2.55, 1] }, { p: [3.2, 2.3, -1.6], r: [0, 0, Math.PI / 2], s: [0.6, 1.6, 0.6] }]));
-    } else {
-      const SET = 'world/firstlight/', bd = backdrop(SET, [-100, 100], [-14, 36]);
-      sky = bd.mesh; add(sky);
-      const set = new Promise<void>((res) => new GLTFLoader().load(SET + 'set.gltf', (gl) => {
-        gl.scene.traverse((o) => {
-          const m = o as THREE.Mesh; if (!m.isMesh) return;
-          m.castShadow = !/^(Roof|Parapet|Coping|ParapetL|ParapetR)$/.test(m.name) && !/^Wire/.test(m.name); m.receiveShadow = true;
-          const mat = m.material as THREE.MeshStandardMaterial; mat.envMapIntensity = 0.5;
-          if (m.name === 'Roof') { mat.aoMapIntensity = 1; mat.color.setScalar(0.42); } // pale concrete went white under the key light
-          if (/^(Bar|BarPost|BarFoot|Pole|Mast|Yagi|Pipe)/.test(m.name)) { mat.color.setScalar(0.3); mat.metalness = 0.3; mat.roughness = Math.max(mat.roughness, 0.55); }
-          // old plaster and concrete, not bright: they stay in the half-light before the sun
-          if (/^(Parapet|Coping|ParapetL|ParapetR|Mumty|MumtyCap)$/.test(m.name)) mat.color.setRGB(0.5, 0.46, 0.42);
-          if (/crate/i.test(mat.name)) mat.color.setRGB(0.3, 0.32, 0.36);
-        });
-        add(gl.scene); res();
-      }, undefined, () => res()));
-      assets = Promise.all([set, bd.ready]).then(() => {});
-      // the rare celebration: still before the sun, then it breaks over the skyline on the drop
-      let rise = -1;
-      celebrate = (t, w) => { rise = t == null || w < 0.5 ? -1 : t < 0 ? 0 : Math.min(1, t / 1.3); };
-      update = (t, a) => {
-        const want = rise >= 0 ? rise : 0.1 + 0.75 * a.day;
-        bd.U.dusk.value += (want - bd.U.dusk.value) * (rise >= 0 ? 0.25 : 0.015);
-        bd.U.lit.value = 0.6 + 0.15 * a.day + 0.18 * a.M + 0.14 * a.H; bd.U.gain.value = 0.52 + 0.18 * a.day + (rise > 0 ? 0.3 * rise : 0);
       };
     }
   } else {

@@ -11,8 +11,7 @@ export const IDENTITIES: Identity[] = [
   { k: 'machine', name: 'The machine', colour: '#a99bff', world: 'forge hangar', line: 'Never misses.' },
   { k: 'underdog', name: 'The underdog', colour: '#38b2c4', world: 'rooftop gym', line: 'Nobody bet on him.' },
   { k: 'monk', name: 'The monk', colour: '#e87b22', world: 'bell temple', line: 'Discipline as stillness.' },
-  { k: 'phoenix', name: 'The phoenix', colour: '#e0503a', world: 'phoenix', line: 'Rising from a low point.' },
-  { k: 'firstlight', name: 'First Light', colour: '#f2a65e', world: 'terrace before dawn', line: 'Trains before the city wakes.' }
+  { k: 'phoenix', name: 'The phoenix', colour: '#e0503a', world: 'phoenix', line: 'Rising from a low point.' }
 ];
 /** Worlds still being built fall back to the field of ash, and the app says so. */
 export const worldFor = (k: string) => IDENTITIES.find((i) => i.k === k)?.world ?? 'phoenix';
@@ -84,7 +83,8 @@ class App {
   async load() {
     this.today = dayKey();
     this.onboarded = await getSetting('onboarded', false);
-    this.identity = await getSetting('identity', 'hero');
+    // a character that has since been removed (First Light, 8 Dec) falls back to the hero rather than an empty stage
+    const id = await getSetting('identity', 'hero'); this.identity = IDENTITIES.some((i) => i.k === id) ? id : 'hero';
     this.chosen = (await getSetting('identityChosen', false)) || this.onboarded;
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);

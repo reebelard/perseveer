@@ -183,47 +183,6 @@ if ID == 'underdog':
     # the skin under the sweatshirt (well inside its cuffs, collar and hem) goes, so a raised arm can't poke through it
     hide_under(lambda f, w, dl: all(w(v, HAND) < 0.01 and w(v, HEAD) < 0.02 and w(v, ('neck01',)) < 0.3 and w(v, LEGS) < 0.25 and w(v, FEET) < 0.01 and w(v, tuple(f'lowerarm02.{s}' for s in S)) < 0.35 for v in f.verts))
 
-if ID == 'firstlight':
-    # a fitted long-sleeve top: everything from the waist up but the head, the upper neck and the hands
-    def top_keep(f, w, dl): return all(w(v, HAND) < 0.25 and w(v, HEAD) < 0.35 and w(v, LEGS) < 0.8 and w(v, FEET) < 0.1 for v in f.verts)
-    # tights: the legs down to just above the shoes
-    def tights_keep(f, w, dl): return all(w(v, LEGS + ('root',)) > 0.45 and w(v, FEET) < 0.2 for v in f.verts)
-    body_faces(top_keep, 0.0035, 'Top', fabric('Top', 'top', 7, 0.8, 0.8), smooth=2, solid=0.002)
-    body_faces(tights_keep, 0.0025, 'Tights', fabric('Tights', 'tights', 8, 0.55, 0.6), smooth=1, solid=0.0015)
-    # a plain sports watch on the left wrist: a band where forearm meets hand
-    def watch_keep(f, w, dl): return all(0.3 < w(v, ('wrist.L',)) < 0.65 for v in f.verts)
-    body_faces(watch_keep, 0.006, 'Watch', plain('Watch', rough=0.45, color=(0.025, 0.025, 0.028)), smooth=2, solid=0.006)
-    hide_under(lambda f, w, dl: top_keep(f, w, dl) or tights_keep(f, w, dl))
-    # loose running shorts over the tights and the hem of the top: hips to mid-thigh, cut a little looser
-    UPPER = ('root', 'spine05') + tuple(f'{b}.{s}' for s in S for b in ('pelvis', 'upperleg01'))
-    def shorts_keep(f, w, dl): return all(w(v, UPPER + tuple(f'upperleg02.{s}' for s in S)) > 0.3 and w(v, ('spine03', 'spine02')) < 0.2 and w(v, tuple(f'{b}.{s}' for s in S for b in ('lowerleg01', 'lowerleg02'))) < 0.05 and w(v, tuple(f'upperleg02.{s}' for s in S)) < 0.55 for v in f.verts)
-    body_faces(shorts_keep, 0.0, 'Shorts', fabric('Shorts', 'shorts', 6, 0.8, 0.7), smooth=3, solid=0.003,
-               push_fn=lambda v: 0.012 + 0.01 * max(0.0, min(1.0, (bone_head('root').z - v.co.z) / 0.25)))
-    # over-ear headphones resting around the neck: a band behind the neck, the cups low on the collarbones
-    nk = bone_head('neck01'); nt = bone_tail('neck01'); cz = nk.z + 0.005
-    bm = bmesh.new()
-    for sg in (1, -1):
-        m = bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=0.036, radius2=0.034, depth=0.026)
-        from mathutils import Matrix
-        T = Matrix.Translation((sg * 0.08, nk.y - 0.02, cz - 0.01)) @ Matrix.Rotation(math.radians(sg * 70), 4, 'Z') @ Matrix.Rotation(math.radians(80), 4, 'Y') @ Matrix.Rotation(math.radians(-20), 4, 'X')
-        bmesh.ops.transform(bm, matrix=T, verts=m['verts'])
-    pts = [Vector((0.085 * math.cos(a), nk.y + 0.02 + 0.07 * math.sin(a), cz + 0.03 * math.sin(a))) for a in [math.radians(x) for x in range(0, 181, 12)]]
-    prev = None
-    for i, p in enumerate(pts):
-        ring = bmesh.ops.create_circle(bm, cap_ends=False, segments=8, radius=0.008)['verts']
-        d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
-        bmesh.ops.transform(bm, matrix=Matrix.Translation(p) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4(), verts=ring)
-        if prev: bmesh.ops.bridge_loops(bm, edges=[e for e in bm.edges if e.verts[0] in ring + prev and e.verts[1] in ring + prev and (e.verts[0] in ring) == (e.verts[1] in ring)])
-        prev = ring
-    for v in bm.verts:   # sit on the top, never inside the body
-        hit = bvh.find_nearest(v.co)
-        if hit[0] is not None and (v.co - hit[0]).dot(hit[1]) < 0.012: v.co = hit[0] + hit[1] * 0.012
-    me = bpy.data.meshes.new('Phones'); bm.to_mesh(me); bm.free(); ph = bpy.data.objects.new('Phones', me); bpy.context.collection.objects.link(ph); ph.parent = rig
-    me.materials.append(plain('Phones', rough=0.5, color=(0.03, 0.03, 0.034)))
-    for poly in me.polygons: poly.use_smooth = True
-    ga, gb = ph.vertex_groups.new(name='neck01'), ph.vertex_groups.new(name='spine01'); idx = [v.index for v in me.vertices]; ga.add(idx, 0.4, 'REPLACE'); gb.add(idx, 0.6, 'REPLACE')
-    a = ph.modifiers.new('rig', 'ARMATURE'); a.object = rig
-
 bpy.ops.wm.save_as_mainfile(filepath=OUT + '/full.blend')
 
 if PREVIEW:
