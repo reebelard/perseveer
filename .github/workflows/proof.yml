@@ -1,0 +1,35 @@
+name: proof
+
+# Stage 0: the phone proof as an Android test app (debug APK). Never part of a release; no secrets used.
+on:
+  push:
+    branches: ['stage0/**']
+    paths: ['proof/**', '.github/workflows/proof.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: proof }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: proof/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: ./fetch-assets.sh
+      - run: npm run build
+      - run: npx cap add android
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: proof/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aura-proof-apk
+          path: proof/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

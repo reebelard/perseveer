@@ -1,0 +1,6 @@
+node_modules
+dist
+android
+public/a/terrain_*.jpg
+public/a/grass/
+public/a/sky.hdr

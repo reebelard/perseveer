@@ -1,0 +1,10 @@
+{
+  "name": "aura-proof",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Stage 0: the heaviest planned scene, measured on the phone and the laptop. Not part of the app.",
+  "scripts": { "dev": "vite", "build": "vite build", "preview": "vite preview" },
+  "dependencies": { "three": "0.187.0", "@capacitor/core": "9.1.1", "@capacitor/android": "9.1.1" },
+  "devDependencies": { "vite": "^8.4.0", "@capacitor/cli": "9.1.1" }
+}
