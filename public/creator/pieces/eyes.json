@@ -1,0 +1,1 @@
+{"id":"eyes","kind":"eyes","verts":96,"tris":172,"rigid":true,"layout":{"uv":[0,"<f4",[96,2]],"index":[768,"<u2",[172,3]],"rel":[1800,"<f4",[96,3]],"bone":[2952,"|u1",[96]]},"tex":"eyes.webp","alpha":false,"irises":["blue","bluegreen","brown","brownlight","deepblue","green","grey","ice","lightblue"]}

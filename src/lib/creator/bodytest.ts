@@ -7,7 +7,9 @@ import '../world/compat';
 import * as THREE from 'three';
 import { L, loadClip, characterFrom } from '../world/characters';
 import { createPipeline } from '../world/render';
-import { loadBody, bodyMesh, DEFAULT_MACRO, type Shape } from './body';
+import { loadBody, DEFAULT_MACRO, type Shape } from './body';
+import { figure, loadPiece } from './figure';
+import { skinMaterial, SKIN_BASES } from './skin';
 
 export const EXTREMES: Record<string, Shape> = {
   default: { macro: DEFAULT_MACRO, s: {} },
@@ -37,9 +39,15 @@ export async function run() {
         s: Object.fromEntries([...body.slider].filter(([, v]) => FACE_G.has(v.g)).map(([id]) => [id, (rnd() * 2 - 1) * 0.7])) }]))
     : EXTREMES;
   const names = Object.keys(looks), gap = face ? 0.55 : 0.95; let refHips: number | undefined;
+  // &wear=eyes,brows,lashes,tunic,boots,short02
+  const wearing = await Promise.all((q.get('wear') ?? '').split(',').filter(Boolean).map((id) => loadPiece(id)));
   for (const [k, name] of names.entries()) {
-    const mat = new THREE.MeshStandardMaterial({ color: L(0xb98a6c), roughness: 0.6 });
-    const bm = bodyMesh(body, looks[name], mat);
+    // six different skins: base, tone and undertone, hair colour, iris
+    const HAIR = ['#1c1410', '#3b2a1e', '#0e0c0b', '#6b4a2e', '#8a6a4a', '#2a1d16'], IRIS = ['brown', 'green', 'brownlight', 'grey', 'blue', 'bluegreen'];
+    const sk = await skinMaterial({ base: SKIN_BASES[k % 6], tone: [0.15, 0.4, 0.85, 0.1, 0.55, 0.95][k], under: [0, 0.6, 0.2, -0.6, 0.4, -0.2][k], hair: HAIR[k], scalp: q.has('scalp') ? 1 : 0, stubble: k % 2 ? 0.8 : 0 });
+    const bm = figure(body, looks[name], sk.material);
+    if (wearing.length) bm.wear(wearing);
+    bm.colour({ hair: HAIR[k], iris: IRIS[k] });
     const ch = characterFrom('hero', bm.root, bm.hipsRest);
     bm.root.position.x = (k - (names.length - 1) / 2) * gap; scene.add(bm.root);
     ch.pose({ time: 3, dark: 0, rise: 0, open: 0, headUp: 1, wings: 0, reduce: true });

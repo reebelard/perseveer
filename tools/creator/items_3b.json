@@ -1,0 +1,6 @@
+[{"id": "eyes", "kind": "eyes", "asset": "low-poly", "tris": 0},
+ {"id": "brows", "kind": "eyebrows", "asset": "eyebrow010", "tris": 0},
+ {"id": "lashes", "kind": "eyelashes", "asset": "eyelashes02", "tris": 0},
+ {"id": "tunic", "kind": "clothes", "asset": "male_casualsuit02", "tris": 1900},
+ {"id": "boots", "kind": "clothes", "asset": "culturalibre_male_boots", "tris": 760},
+ {"id": "short02", "kind": "hair", "asset": "short02", "tris": 2200}]

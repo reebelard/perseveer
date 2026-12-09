@@ -117,6 +117,8 @@ export interface BodyMesh {
   reshape: (s: Shape) => void;
   /** the root bone's rest position (the app's posing resets the hips to it each frame) */
   hipsRest: THREE.Vector3;
+  /** the current shape: welded vertex positions and joints (pieces are fitted from these) */
+  welded: Float32Array; joints: Float32Array;
 }
 export function bodyMesh(b: Body, s: Shape, material: THREE.Material): BodyMesh {
   const n = b.meta.split, B = b.meta.bones.length;
@@ -173,5 +175,5 @@ export function bodyMesh(b: Body, s: Shape, material: THREE.Material): BodyMesh 
   }
   reshape(s);
   mesh.bind(skel, new THREE.Matrix4());
-  return { root, mesh, bones, reshape, hipsRest };
+  return { root, mesh, bones, reshape, hipsRest, welded, joints };
 }
