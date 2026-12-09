@@ -115,7 +115,7 @@ export function figure(b: Body, s: Shape, skin: THREE.Material = new THREE.MeshS
       if (p.bone) { si = new Uint16Array(n * 4); sw = new Uint8Array(n * 4); for (let k = 0; k < n; k++) { si[k * 4] = p.bone[k]; sw[k * 4] = 255; } }
       else { si = Uint16Array.from(p.skinIndex!); sw = p.skinWeight!; }
       geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(sw, 4, true));
-      const mesh = new THREE.SkinnedMesh(geo, pieceMaterial(p)); mesh.name = p.meta.kind === 'eyes' ? 'EyeL' : p.meta.id; mesh.frustumCulled = false;
+      const mesh = new THREE.SkinnedMesh(geo, pieceMaterial(p)); mesh.name = p.meta.kind === 'eyes' ? 'EyeL' : p.meta.kind === 'hair' ? 'Hair' : p.meta.id; mesh.frustumCulled = false;
       mesh.castShadow = p.meta.kind !== 'eyelashes' && p.meta.kind !== 'eyebrows';
       bm.root.add(mesh); mesh.bind(bm.mesh.skeleton, new THREE.Matrix4());
       worn.set(p.meta.id, mesh);

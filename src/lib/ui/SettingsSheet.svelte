@@ -20,7 +20,7 @@
   onMount(async () => { claudeKey = await getSetting('claudeKey', ''); learnedCount = Object.keys(await getSetting<Record<string, unknown>>('foodLearn', {})).length; });
   async function saveKey(v: string) { claudeKey = v.trim(); await setSetting('claudeKey', claudeKey); }
   async function forgetLearned() { await setSetting('foodLearn', {}); learnedCount = 0; }
-  let { onclose, onblur, onquality, oncharacter }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void; oncharacter?: () => void } = $props();
+  let { onclose, onblur, onquality, oncharacter, onlook }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void; oncharacter?: () => void; onlook?: () => void } = $props();
   const who = $derived(IDENTITIES.find((i) => i.k === app.identity));
   let name = $state(app.name);
   const auto = !isPhone();
@@ -65,10 +65,16 @@
       <label for="nm">Your name <small>for the greeting when Aura opens</small></label>
       <div class="row"><input id="nm" bind:value={name} maxlength="40" autocomplete="given-name" placeholder="Vedanth" /><button type="submit" class="go" disabled={name.trim() === app.name}>Save</button></div>
     </form>
+    {#if onlook}
+      <div class="field">
+        <span class="lbl">Your character <small>body, face, skin, hair, outfit</small></span>
+        <div class="row"><span class="who">{app.look?.name ?? 'Not made yet'}</span><button onclick={onlook}>{app.look ? 'Edit your look' : 'Make your character'}</button></div>
+      </div>
+    {/if}
     {#if oncharacter}
       <div class="field">
-        <span class="lbl">Character <small>who stands in your world</small></span>
-        <div class="row"><span class="who"><i style:background={who?.colour}></i>{who?.name}</span><button onclick={oncharacter}>Change character</button></div>
+        <span class="lbl">World and style <small>where you stand, how you move</small></span>
+        <div class="row"><span class="who"><i style:background={who?.colour}></i>{who?.name}</span><button onclick={oncharacter}>Change</button></div>
       </div>
     {/if}
   </section>

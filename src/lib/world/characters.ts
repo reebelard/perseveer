@@ -62,7 +62,8 @@ function build(id: CharacterId, root: THREE.Object3D, hipsRestLive?: THREE.Vecto
     mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
     const m = mesh.material as THREE.MeshStandardMaterial; if (!m) return;
     m.metalness = Math.min(m.metalness || 0, m.name === 'Bronze' || m.name === 'Plate' ? 0.85 : 0.05);
-    if (m.name === 'Skin') { m.roughness = 0.55; if (id === 'phoenix') { m.emissive = L(0xffffff); glowMats.push({ m, base: 0.35 }); } else m.emissiveIntensity = 0; }
+    // the phoenix's own model glows through its skin; your character keeps its skin, whatever world it stands in
+    if (m.name === 'Skin') { m.roughness = 0.55; if (id === 'phoenix' && !hipsRestLive) { m.emissive = L(0xffffff); glowMats.push({ m, base: 0.35 }); } else m.emissiveIntensity = 0; }
     if (m.name === 'Feather') { m.alphaTest = 0.5; m.transparent = false; m.side = THREE.DoubleSide; m.emissive = L(0xffffff); m.roughness = 0.75; wingMat = m; glowMats.push({ m, base: 0.5 }); }
     if (m.name === 'Plate') { m.emissive = L(0xffffff); glowMats.push({ m, base: 1.2 }); }
     // the rebuilt characters (MPFB2 base): a real eye texture, and alpha-cut brows, lashes and hair cards

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { fly, fade, slide } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
@@ -38,13 +38,15 @@
   import DaysView from './lib/ui/DaysView.svelte';
   import MusicSheet from './lib/ui/MusicSheet.svelte';
   import SettingsSheet from './lib/ui/SettingsSheet.svelte';
+  import Creator from './lib/creator/Creator.svelte';
+  import type { Look } from './lib/creator/look';
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
   let world: World | null = null, worldOf = '';
   const band = library.band;
   let tab = $state<'day' | 'food' | 'days'>('day'), foodDay = $state(app.today);
-  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false);
+  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false), creatorOpen = $state(false), creatorWorld = $state.raw<World | null>(null);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean; grade?: 'gold' | 'dawn' | null } | null>(null), sealNudge = $state(false);
@@ -320,7 +322,7 @@
     world?.dispose(); worldReady = false; worldOf = key;
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
-    const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
+    const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse(), look: untrack(() => $state.snapshot(app.look) as Look | null) });
     world = w;
     w.frame(1.1);
     w.onReady(() => {
@@ -330,6 +332,8 @@
     });
   });
   $effect(() => { if (reselect && world) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
+  // your look: shown as soon as it changes (the Mirror, a synced change), unless the creator is showing a draft
+  $effect(() => { const l = $state.snapshot(app.look) as Look | null; if (world && worldReady && !creatorOpen) void world.setLook(l); });
   $effect(() => { world?.pause(wallOpen); });
   /* interface sounds for the moments that aren't a single button */
   let lastSheet: string | null = null, lastTab = 'day', lastWall = false;
@@ -423,6 +427,7 @@
     // Android: dark system bars, and the back gesture closes what's open before it leaves the app
     void nativeSetup();
     const offBack = onBack(() => {
+      if (creatorOpen) { creatorOpen = false; return true; }
       if (sheet) { sheet = null; return true; }
       if (wallOpen) { wallOpen = false; return true; }
       if (cmdOpen) { cmdOpen = false; return true; }
@@ -452,7 +457,7 @@
 <div bind:this={host} class="world" class:on={worldReady && !showSelect} aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 
-<div class="root" class:cinema={!!cine} class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
+<div class="root" class:cinema={!!cine} class:creating={creatorOpen} class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if restoreOffer}
@@ -576,7 +581,8 @@
     </section>
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
-    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} oncharacter={() => { sheet = null; reselect = true; }} />{/if}
+    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} oncharacter={() => { sheet = null; reselect = true; }} onlook={() => { sheet = null; creatorWorld = world; creatorOpen = !!world; }} />{/if}
+    {#if creatorOpen && creatorWorld && worldReady}<Creator world={creatorWorld} onclose={() => { creatorOpen = false; creatorWorld = null; }} />{/if}
   {/if}
   <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{#if verdict && cine}<span class="who">{ident.name}</span>Day {cine.count || app.dayNumber}. Won.<small>{cine.grade === 'dawn' ? 'Back. The first win of the new run.' : cine.milestone && cine.count ? `${cine.count} days won` : cine.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll}${cine.grade === 'gold' ? ' · every target hit' : ''}`}</small>{:else}{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small>{/if}</p>
 </div>
@@ -612,6 +618,8 @@
   .root { position: fixed; inset: 0; pointer-events: none; zoom: var(--ui-zoom, 1); }
   .root > :global(.head), .root > :global(.day) { transition: opacity 520ms var(--ease-release); }
   .root.cinema > :global(.head), .root.cinema > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 380ms; }
+  /* the creator has the screen: the day steps back while you edit your look */
+  .root.creating > :global(.head), .root.creating > :global(.day), .root.creating > :global(.scrim) { opacity: 0; pointer-events: none; transition-duration: 300ms; }
   .root.focusing > :global(.head), .root.focusing > :global(.day) { opacity: 0; pointer-events: none; transition-duration: 1600ms; }
   .root.backing > :global(.head) { opacity: 0; pointer-events: none; transition-duration: 300ms; }
   .bars { position: fixed; inset: 0; pointer-events: none; z-index: 5; }

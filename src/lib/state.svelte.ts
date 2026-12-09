@@ -1,4 +1,5 @@
 import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry, type OwnFood, type Targets, type Meal, type SavedMeal } from './db';
+import type { Look } from './creator/look';
 import type { Food } from './food/search';
 import { DIET, DIET_TARGETS, type DietMeal } from './food/diet';
 import { dayKey, addDays } from './time';
@@ -43,6 +44,9 @@ class App {
   dayNumber = $state(1);
   wonToday = $state(false);
   name = $state('');
+  /** your character's current look, and every look you've saved (the Mirror switches between them); null: no look yet */
+  look = $state<Look | null>(null);
+  looks = $state<Look[]>([]);
   motionBlur = $state<boolean | null>(null); // null: the device default
   quality = $state<'auto' | 'ultra' | 'high' | 'balanced' | 'battery'>('auto');
   /** the 3D's pixel size: Fine draws 720 lines, Classic 480 */
@@ -88,6 +92,9 @@ class App {
     // a character that has since been removed (First Light, 8 Dec) falls back to the hero rather than an empty stage
     const id = await getSetting('identity', 'hero'); this.identity = IDENTITIES.some((i) => i.k === id) ? id : 'hero';
     this.chosen = (await getSetting('identityChosen', false)) || this.onboarded;
+    this.looks = await getSetting<Look[]>('looks', []);
+    const lid = await getSetting<string | null>('look', null);
+    this.look = this.looks.find((l) => l.id === lid) ?? null;
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
     this.muted = await getSetting('muted', false);
@@ -413,6 +420,20 @@ class App {
   async choose(identity: string) { this.identity = identity; this.chosen = true; await setSetting('identity', identity); await setSetting('identityChosen', true); }
   async setFeeling(f: string) { this.feeling = f; await setSetting('feeling', f); }
   async finishOnboarding() { this.onboarded = true; await setSetting('onboarded', true); }
+  /** Show a look now (creator edits, Mirror switches); `save` keeps it in your looks too. */
+  async setLook(l: Look, save = true) {
+    this.look = l;
+    if (save) {
+      const i = this.looks.findIndex((x) => x.id === l.id);
+      this.looks = i >= 0 ? this.looks.map((x, k) => (k === i ? l : x)) : [...this.looks, l];
+      await setSetting('looks', $state.snapshot(this.looks));
+    }
+    await setSetting('look', l.id);
+  }
+  async deleteLook(id: string) {
+    this.looks = this.looks.filter((l) => l.id !== id); await setSetting('looks', $state.snapshot(this.looks));
+    if (this.look?.id === id) { this.look = this.looks[0] ?? null; await setSetting('look', this.look?.id ?? null); }
+  }
   async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
   async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
   async setQuality(v: typeof this.quality) { this.quality = v; await setSetting('quality', v); }

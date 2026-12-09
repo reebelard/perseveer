@@ -11,7 +11,9 @@ import './compat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { loadCharacter, loadClip, type Character, type CharacterId } from './characters';
+import { loadCharacter, loadClip, characterFrom, type Character, type CharacterId } from './characters';
+import { makeMe, type Me } from '../creator/me';
+import type { Look } from '../creator/look';
 import { type Reaction, REACTIONS, ReactionPicker } from './reactions';
 import { Handheld } from './handheld';
 import { createPipeline, renderPrefs, PRESETS } from './render';
@@ -35,7 +37,7 @@ const SILENT: AudioFrame = { bass: 0, mid: 0, high: 0, beat: 0, level: 0 };
 /** deterministic 0..1 from a string, so a task's mark always lands in the same place */
 function hash(s: string, salt = 0) { let h = 2166136261 ^ salt; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 100000) / 100000; }
 
-export interface WorldOptions { character: CharacterId; colour: string; music?: () => AudioFrame; manual?: boolean }
+export interface WorldOptions { character: CharacterId; colour: string; music?: () => AudioFrame; manual?: boolean; /** your own character; none (or the phoenix preset) loads the identity's original model */ look?: Look | null }
 export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
@@ -248,15 +250,29 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     });
     scene.add(g.scene); done();
   });
-  loadCharacter(opts.character).then((c) => {
-    if (disposed) { c.dispose(); return; }
-    // the motion-captured clips its celebrations use, fetched while the day is still being lived
-    for (const sc of CELEBRATIONS[opts.character] ?? []) for (const a of sc.acts ?? []) if (a.r.clip) loadClip(a.r.clip.id);
+  // your character (built from your look), or an original model: the phoenix preset, or no look yet
+  let me: Me | null = null, heroIsMe = false;
+  const wantsMe = (l: Look | null | undefined) => !!l && l.preset !== 'phoenix';
+  async function loadHero(look: Look | null | undefined): Promise<Character> {
+    if (wantsMe(look)) { me = await makeMe(look!); heroIsMe = true; return characterFrom(opts.character, me.fig.root, me.fig.hipsRest); }
+    me = null; heroIsMe = false; return loadCharacter(look?.preset === 'phoenix' ? 'phoenix' : opts.character);
+  }
+  function place(c: Character) {
     hero = c; hero.root.scale.setScalar(1.3); hero.root.rotation.y = 0; hero.root.updateMatrixWorld(true);
     // where the body actually stands (models sit a little off their origin): the cinematic aims here
     const spine = hero.root.getObjectByName('spine01') ?? hero.root.getObjectByName('spine02'); if (spine) { spine.getWorldPosition(heroC); heroC.y = 0; }
-    hero.root.rotation.y = -0.32; scene.add(hero.root); done();
+    hero.root.rotation.y = -0.32; scene.add(hero.root);
+  }
+  loadHero(opts.look).then((c) => {
+    if (disposed) { c.dispose(); return; }
+    // the motion-captured clips its celebrations use, fetched while the day is still being lived
+    for (const sc of CELEBRATIONS[opts.character] ?? []) for (const a of sc.acts ?? []) if (a.r.clip) loadClip(a.r.clip.id);
+    place(c); done();
   });
+  /* the creator: the camera on what you're editing, the character turning slowly; a studio light on request */
+  let editOn = 0, editK = 0, editFocus: 'body' | 'face' = 'body', editSpin = 0, studioK = 0, studioOn = 0;
+  const studio = new THREE.DirectionalLight(0xfff4ea, 0); scene.add(studio); scene.add(studio.target);
+  const _ep = new THREE.Vector3(), _el = new THREE.Vector3(), _hd = new THREE.Vector3();
 
   /* ---------- state ---------- */
   const T = { key: 0, fill: 0, rim: 0, atmo: 0, grade: 0, wings: 0, head: 0, flare: 0, push: 0, dolly: 0, react: 0, most: 0, slow: 0 } as Record<K, number>;
@@ -433,6 +449,12 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       hero.glow(V.key * 0.4 + V.flare * 3 + B * 1.1);
       const pl = cine?.tl.script.place;
       hero.root.rotation.y = lerp(-0.32 + 0.32 * V.push, pl ? pl[2] : 0, cw);
+      if (editK > 0) {
+        // the creator: facing you, turning slowly either way, plus however far you've turned it
+        hero.pose({ time, dark: 0, rise: 0, open: 0, headUp: 1, wings: 0, reduce, look: 0, lookY: 0, most: 0, slow: 0, reacts: [], wind: 0.3, bass: 0, detail: 1 });
+        hero.root.rotation.y = lerp(hero.root.rotation.y, editSpin + (reduce ? 0 : Math.sin(time * 0.35) * 0.32), attack(editK));
+      }
+      if (me && me.step(rdt) && editK > 0) hero.root.updateMatrixWorld(true);
       if (pl) { heroAt.set(pl[0], 0, pl[1]); hero.root.position.lerpVectors(heroHome, heroAt, cw > 0.5 ? 1 : 0); } else hero.root.position.copy(heroHome);
     }
     const dly = 1 - V.dolly;
@@ -472,6 +494,28 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       } else { handInit = false; handRoll = 0; }
       const e = attack(cw); camA.lerp(cPos, e); lookA.lerp(cLook, e); fov = lerp(baseFov, Math.min(64, cv[4] * (portrait ? 1.18 : 1)), e);
     }
+    editK += ((editOn) - editK) * Math.min(1, rdt * 4); if (Math.abs(editK - editOn) < 1e-3) editK = editOn;
+    studioK += (studioOn - studioK) * Math.min(1, rdt * 4);
+    if (editK > 0 && hero) {
+      // body: the whole figure; face: the head close, a touch from above. The panel sits right on a laptop and
+      // below on a phone, so the character is framed left, or high.
+      const sc = hero.root.scale.x, head = hero.root.getObjectByName('head');
+      if (head) head.getWorldPosition(_hd); else _hd.set(heroHome.x, 2.1, heroHome.z);
+      const hx = hero.root.position.x, hz = hero.root.position.z;
+      if (editFocus === 'face') {
+        _el.set(_hd.x, _hd.y + 0.1 * sc, _hd.z); const d = (portrait ? 0.95 : 0.78) * sc;
+        _ep.set(_el.x, _el.y + 0.02, _el.z + d);
+        // on a phone the panel covers the lower half: the face sits in the upper half
+        if (portrait) { _el.y -= 0.2 * sc; _ep.y -= 0.2 * sc; } else { _el.x += 0.1 * sc; _ep.x += 0.1 * sc; }
+      } else {
+        // the whole figure with a little room: on a phone it sits in the top half, above the panel
+        const top = _hd.y + 0.22 * sc, d = top * (portrait ? 2.6 : 2.25);
+        _el.set(hx, top * 0.5, hz); _ep.set(hx, top * 0.55, hz + d);
+        if (portrait) { _el.y -= top * 0.42; _ep.y -= top * 0.3; } else { _el.x += top * 0.3; _ep.x += top * 0.3; }
+      }
+      const e = attack(editK); camA.lerp(_ep, e); lookA.lerp(_el, e); fov = lerp(fov, portrait ? 44 : 30, e);
+    }
+    studio.intensity = studioK * 1.6; if (studioK > 0.001) { studio.position.copy(cam.position).add(_hd.set(0.6, 1.2, 0)); studio.target.position.copy(lookA); }
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
     cam.position.copy(camA); cam.lookAt(lookA);
@@ -488,6 +532,18 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     onReady(cb: () => void) { onReady = cb; if (ready) cb(); },
     /** shift the character to the left third when UI sits on the right */
     frame(x: number) { frameX = x; },
+    /** Show a look (from the creator, live). Switching to or from the phoenix's original model reloads it. */
+    async setLook(look: Look | null) {
+      const orig = (l: Look | null) => (l?.preset === 'phoenix' ? 'phoenix' : opts.character);
+      if (wantsMe(look) === heroIsMe && (heroIsMe || orig(look) === hero?.id)) { if (look) me?.apply(look); return; }
+      const c = await loadHero(look); if (disposed) { c.dispose(); return; }
+      if (hero) { scene.remove(hero.root); hero.dispose(); }
+      place(c);
+    },
+    /** The creator's camera: on what's being edited ('body' or 'face'); spin turns the character (radians). */
+    creator(on: boolean, focus: 'body' | 'face' = 'body', spin = 0) { editOn = on ? 1 : 0; editFocus = focus; editSpin = spin; },
+    /** A plain studio light over the world's own, one tap away in the creator. */
+    studio(on: boolean) { studioOn = on ? 1 : 0; },
     setPhase(p: Phase) { phase = p; T.dolly = p === 'dark' ? 0 : 1; if (p === 'dark') (['key', 'fill', 'rim', 'atmo', 'grade', 'wings', 'head', 'flare', 'push', 'react', 'most', 'slow'] as K[]).forEach((k) => (T[k] = 0)); },
     setDay(d: DayLight) {
       if (phase !== 'day') return;
