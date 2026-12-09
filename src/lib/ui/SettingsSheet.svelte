@@ -5,11 +5,14 @@
   import { isPhone, autoPreset, PRESETS, type Preset } from '../world/render';
   import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup, counts } from '../backup';
   let held = $state<Awaited<ReturnType<typeof counts>> | null>(null);
-  void counts().then((c) => (held = c));
+  // counted on open, and again after each sync (what came in shows up here)
+  $effect(() => { void sync.lastAt; void counts().then((c) => (held = c)); });
   import { isTauri } from '../platform';
   import { sounds, THEMES, type ThemeId } from '../audio/sounds.svelte';
   import { renderPrefs } from '../world/render';
   import { canNotify } from '../reminders';
+  import SyncPanel from './SyncPanel.svelte';
+  import { sync } from '../sync/sync.svelte';
   import { attack, dur, reduced } from '../motion';
 
   import { getSetting, setSetting } from '../db';
@@ -212,6 +215,8 @@
     {/if}
     {#if note}<p class="note strong" aria-live="polite">{note}</p>{/if}
   </section>
+
+  <SyncPanel />
 
   <section>
     <h3>Credits</h3>

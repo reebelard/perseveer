@@ -23,3 +23,6 @@ __pycache__/
 # the Android project is generated in CI from capacitor.config.json (see .github/workflows/android.yml)
 /android/
 /assets/
+
+# sync server: local dev state
+sync/.wrangler/

@@ -7,7 +7,7 @@
  *   ever lost, Aura offers to rebuild it from these on the next open.
  * - Before any restore, the current state is saved first, so a restore can itself be undone.
  */
-import { db, getSetting, setSetting } from './db';
+import { db, SYNC_TABLES, getSetting, setSetting } from './db';
 import { isTauri, writeData, readData, readDataText, listData, removeData, saveAs } from './platform';
 import { dayKey } from './time';
 
@@ -22,6 +22,7 @@ const isBlob = (v: unknown): v is Blob => typeof Blob !== 'undefined' && v insta
 async function collect(withBlobs: boolean) {
   const tables: Record<string, Row[]> = {}; const blobs: Blob[] = [];
   for (const t of db.tables) {
+    if (SYNC_TABLES.has(t.name)) continue; // sync's keys and bookkeeping stay on this device
     const rows = (await t.toArray()) as Row[];
     tables[t.name] = rows.map((r) => {
       const out: Row = {};
@@ -88,7 +89,10 @@ async function writeAll(tables: Record<string, Row[]>, media: (ref: BlobRef, tab
     }
   }
   await db.transaction('rw', db.tables, async () => {
-    for (const [name, rows] of Object.entries(ready)) { const t = db.table(name); await t.clear(); await t.bulkPut(rows); }
+    for (const [name, rows] of Object.entries(ready)) { if (SYNC_TABLES.has(name)) continue; const t = db.table(name); await t.clear(); await t.bulkPut(rows); }
+    // a restore replaces everything here, so sync forgets what it last sent: the next sync merges, and nothing the
+    // restore left out is taken as a deletion to send to the other devices
+    await db.synced.clear(); await db.syncmeta.put({ k: 'since', v: 0 });
   });
 }
 
