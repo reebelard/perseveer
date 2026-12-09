@@ -73,6 +73,14 @@
       <p class="note">Auto picks {PRESETS[autoPreset()].label} on this device, and Battery when the battery runs low.</p>
     </div>
     <div class="field">
+      <span class="lbl" id="px">Pixels <small>The 3D's resolution; the text always stays sharp</small></span>
+      <div class="seg two" role="radiogroup" aria-labelledby="px">
+        <button role="radio" aria-checked={app.pixels === 'fine'} onclick={() => { app.setPixels('fine'); onquality(); }}>Fine</button>
+        <button role="radio" aria-checked={app.pixels === 'classic'} onclick={() => { app.setPixels('classic'); onquality(); }}>Classic</button>
+      </div>
+      <p class="note">Fine draws 720 lines. Classic draws 480, chunkier and lighter on the battery.</p>
+    </div>
+    <div class="field">
       <span class="lbl" id="mb">Motion blur <small>camera moves only, never on text</small></span>
       <div class="seg" role="radiogroup" aria-labelledby="mb">
         {#each [['auto', `Auto (${auto ? 'on' : 'off'} here)`], ['on', 'On'], ['off', 'Off']] as [v, l] (v)}
@@ -221,6 +229,7 @@
   .row button:disabled { opacity: .4; cursor: default; }
   .seg { display: grid; grid-template-columns: 1.4fr 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
   .seg.five { grid-template-columns: repeat(5, 1fr); }
+  .seg.two { grid-template-columns: 1fr 1fr; }
   .seg.three { grid-template-columns: repeat(3, 1fr); }
   .seg.two { grid-template-columns: 1fr 1fr; }
   .seg.four { grid-template-columns: repeat(4, 1fr); }

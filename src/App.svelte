@@ -324,7 +324,7 @@
   let lowBattery = $state(false), presetKey = $state('');
   $effect(() => {
     const p: Preset = app.quality === 'auto' ? (lowBattery ? 'battery' : autoPreset()) : app.quality;
-    renderPrefs.preset = p; presetKey = p;
+    renderPrefs.preset = p; renderPrefs.pixels = app.pixels; presetKey = p + '|' + app.pixels;
   });
 
   if (perfMode) (window as unknown as Record<string, unknown>).__auraApp = {

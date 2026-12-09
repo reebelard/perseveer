@@ -7,7 +7,7 @@
 </script>
 <div class="perf" aria-hidden="true">
   {#if s}
-    <b>{s.fps.toFixed(0)} fps</b> · {s.avg.toFixed(1)} ms avg · p95 {s.p95.toFixed(1)} · worst {s.worst.toFixed(0)} · {PRESETS[renderPrefs.preset].label}
+    <b>{s.fps.toFixed(0)} fps</b> · {s.avg.toFixed(1)} ms avg · p95 {s.p95.toFixed(1)} · worst {s.worst.toFixed(0)} · {PRESETS[renderPrefs.preset].label} · {frameStats.lines} lines
   {:else}measuring…{/if}
 </div>
 <style>

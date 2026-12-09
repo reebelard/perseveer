@@ -10,7 +10,7 @@ import { renderPrefs } from './render';
 import { SILENT_FRAME, type AudioFrame } from '../audio/band';
 export async function run() {
   const q = new URLSearchParams(location.search), id = (q.get('cinetest') || 'hero') as CharacterId, v = +(q.get('v') ?? 0);
-  renderPrefs.preset = (q.get('preset') as typeof renderPrefs.preset) ?? 'high'; renderPrefs.motionBlur = false;
+  renderPrefs.preset = (q.get('preset') as typeof renderPrefs.preset) ?? 'high'; renderPrefs.motionBlur = false; renderPrefs.pixels = q.get('pixels') === 'classic' ? 'classic' : 'fine';
   document.body.innerHTML = ''; const host = document.createElement('div'); host.style.cssText = 'position:fixed;inset:0;background:#000'; document.body.appendChild(host);
   let clock = 0, lastK = -1; const BPM = 120, P = 60 / BPM;
   const music = (): AudioFrame => {
