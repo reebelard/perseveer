@@ -633,5 +633,9 @@
   }
   .tools button:active, .foodband:active, .primary:active, .miss button:active { transform: scale(.97); transition-duration: 80ms; }
   @media (prefers-reduced-motion: reduce) { .eq i { animation: none; height: 70%; } }
-  @media (max-width: 760px) { .day { top: auto; bottom: 150px; transform: none; width: calc(100vw - 40px); max-height: 55vh; } .scrim { background: linear-gradient(0deg, rgba(7,7,6,.9) 0 55%, rgba(7,7,6,0)); } }
+  /* phone: the day's header sits at the top over the world, the panel at the bottom, so neither covers the other */
+  @media (max-width: 760px) { .head { top: calc(env(safe-area-inset-top, 0px) + 18px); bottom: auto; left: 20px; right: 20px; max-width: none; }
+    .day { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); transform: none; width: calc(100vw - 40px); max-height: 56vh; }
+    .nudge { top: calc(env(safe-area-inset-top, 0px) + 200px); bottom: auto; left: 20px; right: 20px; max-width: none; }
+    .scrim { background: linear-gradient(180deg, rgba(7,7,6,.78) 0, rgba(7,7,6,0) 30%), linear-gradient(0deg, rgba(7,7,6,.9) 0 50%, rgba(7,7,6,0) 64%); } }
 </style>
