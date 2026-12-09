@@ -41,5 +41,5 @@ jobs:
           npx wrangler deploy 2>&1 | tee deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
           test -n "$url"
-          curl -fsS --retry 5 --retry-delay 3 "$url/health"
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "$url/health"
           echo "Sync server: $url" >> "$GITHUB_STEP_SUMMARY"

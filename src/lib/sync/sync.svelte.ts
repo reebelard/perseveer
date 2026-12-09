@@ -7,8 +7,8 @@ import { db, onWrite } from '../db';
 import { master, keysFrom, b64, unb64, strongEnough, type Keys } from './crypto';
 import { runSync, probe, quiet, SyncError, type SyncCode, type Result } from './engine';
 
-/** The deployed server. Builds can point elsewhere with VITE_SYNC_URL; Settings can too, for testing. */
-export const DEFAULT_SERVER = ((import.meta as unknown as { env: Record<string, string | undefined> }).env.VITE_SYNC_URL ?? '').trim();
+/** The deployed server (sync/, deployed by .github/workflows/sync.yml). A build can point elsewhere with VITE_SYNC_URL. */
+export const DEFAULT_SERVER = ((import.meta as unknown as { env: Record<string, string | undefined> }).env.VITE_SYNC_URL ?? '').trim() || 'https://perseveer-sync.rhythmsync-worker.workers.dev';
 
 export const sync = $state({
   on: false, busy: false, lastAt: 0, total: 0, error: '', code: '' as SyncCode | '', progress: '', deletes: 0, server: DEFAULT_SERVER
