@@ -1,0 +1,44 @@
+name: android
+
+# The Android app (Capacitor around the same web build as the Windows app). Built on every push to a stage
+# branch and to main; the APK is a debug build, installed directly on the phone.
+on:
+  push:
+    branches: [main, 'stage*/**']
+    paths-ignore: ['proof/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      # No sound key or cloud link in an APK that leaves the laptop: sound themes are imported in Settings instead.
+      - run: npm run build
+        env: { VITE_SOUND_KEY: '', VITE_SOUND_CLOUD: '' }
+      - run: npx cap add android
+      - name: Icon and splash from the app's icon
+        run: |
+          mkdir -p assets && cp src-tauri/icons/icon.png assets/icon-only.png
+          npx --yes @capacitor/assets@4.0.0 generate --android \
+            --iconBackgroundColor '#08070a' --iconBackgroundColorDark '#08070a' \
+            --splashBackgroundColor '#08070a' --splashBackgroundColorDark '#08070a'
+      - run: npx cap sync android
+      - name: Build the APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perseveer-android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

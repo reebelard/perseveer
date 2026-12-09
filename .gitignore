@@ -19,3 +19,7 @@ public/sounds/
 
 __pycache__/
 *.pyc
+
+# the Android project is generated in CI from capacitor.config.json (see .github/workflows/android.yml)
+/android/
+/assets/

@@ -1,4 +1,5 @@
 /** Dev only (?posetest=id&dark=1&open=0...): one character, fixed camera, for checking poses. */
+import './compat';
 import * as THREE from 'three';
 import { loadCharacter, L, type CharacterId } from './characters';
 import { REACTIONS, shape } from './reactions';

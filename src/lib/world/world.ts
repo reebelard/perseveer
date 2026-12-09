@@ -7,6 +7,7 @@
  * Marks: every finished task leaves a small lasting mark in the field (a lit cairn for a must, a lantern
  * for an extra, warmth on the ground for food). The field starts bare each new day.
  */
+import './compat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -15,7 +16,7 @@ import { type Reaction, REACTIONS, ReactionPicker } from './reactions';
 import { Handheld } from './handheld';
 import { createPipeline, renderPrefs, PRESETS } from './render';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { layout, viewAt, speedAt, CELEBRATIONS, type Script, type Timeline, type View } from './cinema';
+import { layout, viewAt, speedAt, endOf, CELEBRATIONS, type Script, type Timeline, type View } from './cinema';
 import { attack, release } from '../motion';
 import { buildEnv, timeOfDay, type Env, type Palette } from './envs';
 import type { AudioFrame } from '../audio/band';
@@ -44,7 +45,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const idCol = L(opts.colour);
   const reduce = renderPrefs.reduce;
   const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(L(0x151110).getHex(), 0.034);
   const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
@@ -97,7 +98,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   let baseFov = 38, portrait = false;
   function resize() {
     const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
-    portrait = w < h; baseFov = portrait ? 56 : 38;
+    portrait = w < h; baseFov = portrait ? 50 : 38;
     pipe.resize(w, h); cam.aspect = w / h; cam.fov = baseFov; cam.updateProjectionMatrix();
   }
   addEventListener('resize', resize); resize();
@@ -313,13 +314,14 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     if (!opts.manual && !pipe.shouldRender(now)) { raf = requestAnimationFrame(frame); return; }
     // real time drives the cinematic's timeline (so it stays on the beat); the scene runs at the speed ramp's pace
     const rdt = Math.min(0.1, (now - last) / 1000); last = now;
-    const speed = cine && !reduce ? speedAt(cine.tl, cine.t) : 1, dt = rdt * speed; time += dt;
+    // a tap ends the slow motion too: the scene comes back to full speed as the camera goes home
+    const speed = cine && !reduce ? lerp(speedAt(cine.tl, cine.t), 1, cine.skip >= 0 ? Math.min(1, cine.skip) : 0) : 1, dt = rdt * speed; time += dt;
     for (const k of KEYS) V[k] += (T[k] - V[k]) * Math.min(1, dt * (reduce ? 20 : RATE[k]));
     let cw = 0;
     if (cine) {
       const c = cine, tl = c.tl; c.t += rdt;
       if (c.skip >= 0) { c.skip += rdt / 0.6; c.w = Math.max(0, 1 - attack(Math.min(1, c.skip))); }
-      else if (tl.script.freeze) c.w = c.t < tl.length ? 1 : 0; // a held final frame stays held, then cuts home
+      else if (tl.script.freeze) { const e = endOf(tl); c.w = c.t < e ? 1 : Math.max(0, 1 - attack(Math.min(1, (c.t - e) / 1.1))); } // the slow-motion tail, then home
       else c.w = c.t < tl.length - 1.1 ? Math.min(1, c.t / 0.05) : Math.max(0, 1 - attack(Math.min(1, (c.t - (tl.length - 1.1)) / 1.1)));
       const pre = c.t < tl.climax, k = Math.min(1, c.t / tl.climax);
       cineLit = attack(clamp((c.t - tl.climax + 0.12) / 0.55, 0, 1));
@@ -336,7 +338,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
         if (tl.script.hood != null && !hooded && c.t >= tl.climax + tl.script.hood) { hooded = true; hero?.hood(true); }
       }
       envW?.celebrate?.(tl.script.wipe != null && !reduce ? c.t - (tl.climax + tl.script.wipe) : null, cw);
-      if (c.w <= 0 && (c.skip >= 1 || c.t >= tl.length)) { cine = null; actsLive = []; actsNext = []; if (hooded) { hooded = false; hero?.hood(false); } envW?.celebrate?.(null, 0); c.onEnd?.(); }
+      if (c.w <= 0 && (c.skip >= 1 || c.t >= endOf(tl))) { cine = null; actsLive = []; actsNext = []; if (hooded) { hooded = false; hero?.hood(false); } envW?.celebrate?.(null, 0); c.onEnd?.(); }
     }
     const hush = cw ? lerp(1, cineLit ? lerp(1 - (cine?.tl.script.hush ?? 0) * 0.6, 1.12, cineLit) : 1 - (cine?.tl.script.hush ?? 0) * (1 - 0.4 * Math.min(1, (cine?.t ?? 0) / (cine?.tl.climax ?? 1))), cw) : 1;
     burst = Math.max(0, burst - dt / 1.8);
@@ -434,15 +436,22 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
       if (pl) { heroAt.set(pl[0], 0, pl[1]); hero.root.position.lerpVectors(heroHome, heroAt, cw > 0.5 ? 1 : 0); } else hero.root.position.copy(heroHome);
     }
     const dly = 1 - V.dolly;
-    camA.set(3.0, 2.0, 8.8); camB.set(1.1, 2.05, 5.6); camA.lerp(camB, clamp(V.push + breathe * 0.025, 0, 1));
+    // home framing: on a laptop the character stands left of the panel; on an upright phone, centred and close, in
+    // the band between the day's header and the panel below
+    if (portrait) { camA.set(0.6, 1.85, 6.2); camB.set(0.3, 1.62, 4.0); } else { camA.set(2.6, 1.95, 7.6); camB.set(1.0, 2.0, 4.8); }
+    camA.lerp(camB, clamp(V.push + breathe * 0.025, 0, 1));
     camA.z += dly * 9; camA.y += dly * 1.6;
     // held by a person, even when nothing is happening (steady with reduced motion or the slider at 0)
     camA.add(idleHand.step(dt, time, reduce ? 0 : 0.12 * renderPrefs.hand, idleOff, 0.55));
-    camA.x += frameX; lookA.set(frameX, 1.55 + V.push * 0.45, 0);
+    const fx = portrait ? 0 : frameX;
+    camA.x += fx; lookA.set(fx, portrait ? 1.05 + V.push * 0.2 : 1.55 + V.push * 0.45, 0);
     let fov = baseFov;
     if (cine && cw > 0) {
       viewAt(cine.tl, cine.t, cv);
-      const az = cv[0] * Math.PI / 180, d = cv[2] * (portrait ? 1.18 : 1), hand = reduce ? 0 : (cine.tl.script.hand ?? 0) * renderPrefs.hand * 2;
+      // the slow-motion tail: the camera keeps drifting, a slow orbit and a creep in, so the shot stays alive
+      const tail = cine.t - cine.tl.length; if (tail > 0) { cv[0] += tail * 1.6; cv[2] *= 1 - Math.min(0.1, tail * 0.016); }
+      // a phone held upright gets the same shots, not wider ones: the character stays as large as on the laptop
+      const az = cv[0] * Math.PI / 180, d = cv[2], hand = reduce ? 0 : (cine.tl.script.hand ?? 0) * renderPrefs.hand * 2;
       const pl = cine.tl.script.place, cx = pl ? pl[0] : heroC.x, cz = pl ? pl[1] : heroC.z, ry = pl ? pl[2] : 0;
       // views stay in world terms: azimuth 0 is the home camera's side (behind a character placed facing the city)
       const az2 = az + ry * 0;
@@ -461,7 +470,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
         handPos.lerp(cPos, Math.min(1, rdt * 9)); handLook.lerp(cLook, Math.min(1, rdt * 5)); cPos.copy(handPos); cLook.copy(handLook);
         handRoll = (Math.sin(time * 0.61) * 0.5 + Math.sin(time * 1.9 + 1) * 0.15) * hand * 12;
       } else { handInit = false; handRoll = 0; }
-      const e = attack(cw); camA.lerp(cPos, e); lookA.lerp(cLook, e); fov = lerp(baseFov, Math.min(72, cv[4] * (portrait ? 1.45 : 1)), e);
+      const e = attack(cw); camA.lerp(cPos, e); lookA.lerp(cLook, e); fov = lerp(baseFov, Math.min(64, cv[4] * (portrait ? 1.18 : 1)), e);
     }
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (shakeA > 0.001) { shakeV.set(Math.sin(time * 71) * 0.018, Math.sin(time * 53 + 1) * 0.012, 0).multiplyScalar(shakeA); camA.add(shakeV); }
@@ -524,7 +533,8 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
     skipCinematic() { if (cine && cine.skip < 0) cine.skip = 0; },
     get playing() { return cine != null; },
     /** Seconds until the final frame freezes (for the result text), or null. */
-    get freezeAt() { return cine?.tl.script.freeze ? cine.tl.length - cine.tl.script.freeze : null; },
+    /** when the slow-motion tail begins (the day's still is taken there), or null */
+    get lingerAt() { return cine?.tl.script.freeze ? cine.tl.length - cine.tl.script.freeze : null; },
     /** The next rendered frame as an image (for the share card). */
     snapshot(): Promise<Blob | null> { return new Promise((r) => { snapWant = r; if (paused) frame(performance.now()); }); },
     /** Recording only: advance one frame by hand. */

@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { Task } from '../db';
+  import { haptic } from '../platform';
   let { task, ontoggle, onremove, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; editable?: boolean } = $props();
   /* touch: a long press reveals remove (the phone's answer to hover) */
   let reveal = $state(false), timer = 0, long = false;
   function down(e: PointerEvent) {
     if (e.pointerType === 'mouse' || !onremove || !editable) return;
     long = false; clearTimeout(timer);
-    timer = window.setTimeout(() => { long = true; reveal = true; navigator.vibrate?.(8); setTimeout(() => (reveal = false), 3500); }, 450);
+    timer = window.setTimeout(() => { long = true; reveal = true; haptic(); setTimeout(() => (reveal = false), 3500); }, 450);
   }
   const up = () => clearTimeout(timer);
   function click() { if (long) { long = false; return; } ontoggle?.(); }
@@ -14,7 +15,7 @@
 <div class="row" class:done={task.done} class:reveal>
   <button class="band" class:extra={task.kind === 'extra'} aria-pressed={task.done} onclick={click} disabled={!ontoggle}
     onpointerdown={down} onpointerup={up} onpointerleave={up} onpointercancel={up} oncontextmenu={(e) => { if (long) e.preventDefault(); }}>
-    <span class="t">{task.title}</span><small>{task.kind}</small>
+    <span class="t">{task.title}</span>{#if task.kind === 'extra'}<small>extra</small>{/if}
   </button>
   {#if editable && onremove}
     <button class="x" aria-label={'Remove ' + task.title} onclick={onremove}>×</button>
@@ -22,7 +23,7 @@
 </div>
 <style>
   .row { display: flex; gap: 4px; align-items: stretch; }
-  .band { position: relative; overflow: hidden; flex: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 46px; padding: 0 var(--space-3);
+  .band { position: relative; overflow: hidden; flex: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); font-size: 15px;
     border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--text-secondary); text-align: left; cursor: pointer; -webkit-touch-callout: none; user-select: none;
     background: linear-gradient(100deg, var(--id) 0 48%, rgba(13,12,11,.62) 52% 100%) 100% 0 / 220% 100% no-repeat;
     transition: background-position 520ms var(--ease-attack), color 320ms var(--ease-attack), border-color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack), box-shadow var(--hover-t) var(--ease-attack); }
@@ -36,6 +37,8 @@
   .band small { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); transition: color 320ms; }
   .band[aria-pressed='true'] small { color: var(--on-light); }
   .t { overflow-wrap: anywhere; }
+  /* a finger needs a little more height than a pointer */
+  @media (pointer: coarse) { .band { min-height: 44px; } .x { display: none; } .reveal .x { display: block; } }
   .x { width: 34px; border: 1px solid transparent; background: none; color: var(--text-muted); border-radius: var(--radius-sm); cursor: pointer; opacity: 0; transition: opacity 180ms; font-size: 18px; }
   .x:focus-visible, .reveal .x { opacity: 1; }
   @media (hover: hover) {

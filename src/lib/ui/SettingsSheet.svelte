@@ -1,9 +1,11 @@
 <script lang="ts">
   import { fly } from 'svelte/transition';
   import { onMount } from 'svelte';
-  import { app } from '../state.svelte';
+  import { app, IDENTITIES } from '../state.svelte';
   import { isPhone, autoPreset, PRESETS, type Preset } from '../world/render';
-  import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup } from '../backup';
+  import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup, counts } from '../backup';
+  let held = $state<Awaited<ReturnType<typeof counts>> | null>(null);
+  void counts().then((c) => (held = c));
   import { isTauri } from '../platform';
   import { sounds, THEMES, type ThemeId } from '../audio/sounds.svelte';
   import { renderPrefs } from '../world/render';
@@ -15,7 +17,8 @@
   onMount(async () => { claudeKey = await getSetting('claudeKey', ''); learnedCount = Object.keys(await getSetting<Record<string, unknown>>('foodLearn', {})).length; });
   async function saveKey(v: string) { claudeKey = v.trim(); await setSetting('claudeKey', claudeKey); }
   async function forgetLearned() { await setSetting('foodLearn', {}); learnedCount = 0; }
-  let { onclose, onblur, onquality }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void } = $props();
+  let { onclose, onblur, onquality, oncharacter }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void; oncharacter?: () => void } = $props();
+  const who = $derived(IDENTITIES.find((i) => i.k === app.identity));
   let name = $state(app.name);
   const auto = !isPhone();
   const blurValue = $derived(app.motionBlur === null ? 'auto' : app.motionBlur ? 'on' : 'off');
@@ -59,6 +62,12 @@
       <label for="nm">Your name <small>for the greeting when Aura opens</small></label>
       <div class="row"><input id="nm" bind:value={name} maxlength="40" autocomplete="given-name" placeholder="Vedanth" /><button type="submit" class="go" disabled={name.trim() === app.name}>Save</button></div>
     </form>
+    {#if oncharacter}
+      <div class="field">
+        <span class="lbl">Character <small>who stands in your world</small></span>
+        <div class="row"><span class="who"><i style:background={who?.colour}></i>{who?.name}</span><button onclick={oncharacter}>Change character</button></div>
+      </div>
+    {/if}
   </section>
 
   <section>
@@ -71,6 +80,14 @@
         {/each}
       </div>
       <p class="note">Auto picks {PRESETS[autoPreset()].label} on this device, and Battery when the battery runs low.</p>
+    </div>
+    <div class="field">
+      <span class="lbl" id="px">Pixels <small>The 3D's resolution; the text always stays sharp</small></span>
+      <div class="seg two" role="radiogroup" aria-labelledby="px">
+        <button role="radio" aria-checked={app.pixels === 'fine'} onclick={() => { app.setPixels('fine'); onquality(); }}>Fine</button>
+        <button role="radio" aria-checked={app.pixels === 'classic'} onclick={() => { app.setPixels('classic'); onquality(); }}>Classic</button>
+      </div>
+      <p class="note">Fine draws 720 lines. Classic draws 480, chunkier and lighter on the battery.</p>
     </div>
     <div class="field">
       <span class="lbl" id="mb">Motion blur <small>camera moves only, never on text</small></span>
@@ -177,6 +194,7 @@
   <section>
     <h3>Your data</h3>
     <p class="note">Everything (tasks, meals, songs, pictures, settings) lives on this device.{isTauri() ? ' Aura also keeps a copy of your songs and pictures in its own folder and a backup of everything each day (the last 14).' : ''}</p>
+    {#if held}<p class="note">On this device: {held.days} days · {held.tasks} tasks · {held.entries} foods logged · {held.songs} songs · {held.pictures} Wall pictures.</p>{/if}
     <div class="row wrap">
       <button onclick={doExport} disabled={!!busy}>{busy === 'export' ? 'Saving…' : 'Export a backup'}</button>
       <label class="btn">Restore from a file<input type="file" accept=".aura,application/octet-stream" onchange={doRestoreFile} disabled={!!busy} /></label>
@@ -212,6 +230,8 @@
   label, .lbl { font-size: 13px; color: var(--text-secondary); }
   small { color: var(--text-muted); font-size: 12px; margin-left: 4px; }
   .row { display: flex; gap: 6px; }
+  .who { flex: 1; display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+  .who i { width: 8px; height: 8px; border-radius: 50%; }
   .row.wrap { flex-wrap: wrap; }
   input:not([type=checkbox]) { flex: 1; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text); font: inherit; }
   .row button, .btn, .close, .backs button { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; font-size: 13px; }
@@ -221,6 +241,7 @@
   .row button:disabled { opacity: .4; cursor: default; }
   .seg { display: grid; grid-template-columns: 1.4fr 1fr 1fr; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
   .seg.five { grid-template-columns: repeat(5, 1fr); }
+  .seg.two { grid-template-columns: 1fr 1fr; }
   .seg.three { grid-template-columns: repeat(3, 1fr); }
   .seg.two { grid-template-columns: 1fr 1fr; }
   .seg.four { grid-template-columns: repeat(4, 1fr); }

@@ -1,0 +1,10 @@
+{
+  "appId": "com.perseveer.app",
+  "appName": "Perseveer",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#08070a" },
+  "plugins": {
+    "StatusBar": { "style": "DARK", "backgroundColor": "#08070a", "overlaysWebView": false },
+    "LocalNotifications": { "iconColor": "#e0503a" }
+  }
+}

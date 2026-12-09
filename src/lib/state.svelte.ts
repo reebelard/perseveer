@@ -45,6 +45,8 @@ class App {
   name = $state('');
   motionBlur = $state<boolean | null>(null); // null: the device default
   quality = $state<'auto' | 'ultra' | 'high' | 'balanced' | 'battery'>('auto');
+  /** the 3D's pixel size: Fine draws 720 lines, Classic 480 */
+  pixels = $state<'fine' | 'classic'>('fine');
   perfOverlay = $state(false);
   shake = $state(0.35);
   handheld = $state(0.5);
@@ -97,6 +99,7 @@ class App {
     this.name = await getSetting('name', '');
     this.motionBlur = await getSetting<boolean | null>('motionBlur', null);
     this.quality = await getSetting('quality', 'auto');
+    this.pixels = await getSetting('pixels', 'fine');
     this.perfOverlay = await getSetting('perfOverlay', false);
     this.shake = await getSetting('shake', 0.35);
     this.handheld = await getSetting('handheld', 0.5);
@@ -413,6 +416,7 @@ class App {
   async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
   async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
   async setQuality(v: typeof this.quality) { this.quality = v; await setSetting('quality', v); }
+  async setPixels(v: 'fine' | 'classic') { this.pixels = v; await setSetting('pixels', v); }
   async setComfort(k: 'motion' | 'textSize' | 'contrast', v: unknown) { (this as unknown as Record<string, unknown>)[k] = v; await setSetting(k, v); }
   async setReminders(r: Partial<typeof this.reminders>) { this.reminders = { ...this.reminders, ...r }; await setSetting('reminders', $state.snapshot(this.reminders)); }
   async setShake(v: number) { this.shake = v; await setSetting('shake', v); }

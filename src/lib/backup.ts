@@ -35,6 +35,12 @@ async function collect(withBlobs: boolean) {
   return { tables, blobs };
 }
 
+/** What this device holds, so two devices can be compared after a restore. */
+export async function counts() {
+  const [days, tasks, entries, songs, pictures] = await Promise.all([db.days.count(), db.tasks.count(), db.entries.count(), db.songs.count(), db.pictures.count()]);
+  return { days, tasks, entries, songs, pictures };
+}
+
 export async function exportBlob(): Promise<Blob> {
   const { tables, blobs } = await collect(true);
   let offset = 0;

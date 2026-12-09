@@ -4,6 +4,7 @@
  * Dark pillars between stations wipe across the frame as the camera passes.
  * Hold to choose (3 s): camera pushes in, light and particles build, a riser climbs. Release early and it falls back.
  */
+import '../world/compat';
 import * as THREE from 'three';
 import { reduced } from '../motion';
 import { Handheld } from '../world/handheld';
@@ -18,7 +19,7 @@ const SP = 4.4;
 export function createSelect(canvas: HTMLCanvasElement, stations: Station[], start = 0) {
   const reduce = reduced();
   const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene(); scene.background = L(0x050504); scene.fog = new THREE.FogExp2(L(0x050504).getHex(), 0.07);
   const cam = new THREE.PerspectiveCamera(34, 1, 0.1, 120);
   const fade = new ShaderPass({ uniforms: { tDiffuse: { value: null }, k: { value: 0 }, flash: { value: new THREE.Vector3() } },

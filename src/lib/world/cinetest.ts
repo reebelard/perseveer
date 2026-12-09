@@ -10,7 +10,7 @@ import { renderPrefs } from './render';
 import { SILENT_FRAME, type AudioFrame } from '../audio/band';
 export async function run() {
   const q = new URLSearchParams(location.search), id = (q.get('cinetest') || 'hero') as CharacterId, v = +(q.get('v') ?? 0);
-  renderPrefs.preset = (q.get('preset') as typeof renderPrefs.preset) ?? 'high'; renderPrefs.motionBlur = false;
+  renderPrefs.preset = (q.get('preset') as typeof renderPrefs.preset) ?? 'high'; renderPrefs.motionBlur = false; renderPrefs.pixels = q.get('pixels') === 'classic' ? 'classic' : 'fine';
   document.body.innerHTML = ''; const host = document.createElement('div'); host.style.cssText = 'position:fixed;inset:0;background:#000'; document.body.appendChild(host);
   let clock = 0, lastK = -1; const BPM = 120, P = 60 / BPM;
   const music = (): AudioFrame => {
@@ -35,7 +35,7 @@ export async function run() {
       let at: number | null = null; for (let k = Math.ceil((clock + min) / P); k * P <= clock + max; k++) if (k % 4 === 0) { at = k * P - clock; break; }
       if (at == null) at = Math.ceil((clock + min) / P) * P - clock;
       ct = 0; (window as unknown as { __cineT: number }).__cineT = 0; let ended = false; world.cinematic(s, at, P, () => (ended = true));
-      if (cel != null) overlay(s.freeze ? () => world.freezeAt : null, at, (IDENTITIES.find((i) => i.k === id) as { name?: string } | undefined)?.name ?? id);
+      if (cel != null) overlay(s.freeze ? () => world.lingerAt : null, at, (IDENTITIES.find((i) => i.k === id) as { name?: string } | undefined)?.name ?? id);
       return { name: s.name, landing: at, ended: () => ended };
     },
     /** a task completed, `p` of the day done: for recording the task reactions in their world */
