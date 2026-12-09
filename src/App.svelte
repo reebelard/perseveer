@@ -23,6 +23,7 @@
   import { library } from './lib/audio/library.svelte';
   import { sounds, VICTORY } from './lib/audio/sounds.svelte';
   import { wall } from './lib/wall/wall.svelte';
+  import { initSync } from './lib/sync/sync.svelte';
   import { getSetting, setSetting } from './lib/db';
   import { prettyDay, isEvening } from './lib/time';
   import { attack, release, dur } from './lib/motion';
@@ -384,6 +385,15 @@
       if (el && !(el as HTMLButtonElement).disabled) sounds.play('hover');
     };
     addEventListener('pointerdown', press, true); addEventListener('pointerover', over, true);
+    // changes from another device: reload what they touched, quietly (a win there doesn't replay its cinematic here)
+    const synced = async (e: Event) => {
+      if (cine) { setTimeout(() => void synced(e), 2000); return; }
+      const kinds = (e as CustomEvent<{ kinds: string[] }>).detail?.kinds ?? [];
+      await app.load(); pushDay();
+      if (kinds.includes('song') || kinds.includes('set')) await library.refresh();
+      if (kinds.includes('pic')) void wall.load();
+    };
+    addEventListener('perseveer:synced', synced);
     type Battery = EventTarget & { level: number; charging: boolean };
     (navigator as Navigator & { getBattery?: () => Promise<Battery> }).getBattery?.().then((b) => { const f = () => (lowBattery = b.level < 0.2 && !b.charging); f(); b.addEventListener('levelchange', f); b.addEventListener('chargingchange', f); }).catch(() => {});
     app.load().then(async () => {
@@ -392,6 +402,7 @@
       band.setSpeed(app.speed); band.setMuted(app.muted);
       const id = library.openingTrack(); if (id != null) await library.cue(id);
       void wall.load();
+      if (!perfMode) void initSync();
       await startIntro();
       if (intro === 'done' && id != null && !perfMode) void library.start();
       if (!perfMode) void maybeReview();
@@ -434,7 +445,7 @@
         });
       }).catch(() => {});
     }
-    return () => { void offBack.then((off) => off()); clearInterval(remindT); document.removeEventListener('visibilitychange', remind); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
+    return () => { removeEventListener('perseveer:synced', synced); void offBack.then((off) => off()); clearInterval(remindT); document.removeEventListener('visibilitychange', remind); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
   });
 </script>
 

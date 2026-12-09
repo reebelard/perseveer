@@ -6,6 +6,7 @@
 - Motion: envelope tokens in `src/app.css` (attack, decay, release; named easings). No stock ease-in-out. Every cinematic is skippable; respect `prefers-reduced-motion`.
 - Copy: short, plain, honest. Verdict words are only "Won.", "Back.", "Logged."
 - Data is local-first. Song files and vault media never leave the device unencrypted.
+- Sync (opt-in): server in `sync/` (Cloudflare Worker, SQLite Durable Objects), client in `src/lib/sync/`. The server never sees the passphrase or plain data. Keep its safety checks: the first sync merges, pushes only land on the version last seen, a mass deletion stops and asks, a new empty vault is confirmed (typo check), and a restore resets sync's bookkeeping.
 - Laptop (Windows, Tauri) first; keep everything Android-ready (no desktop-only APIs in `src/` without a fallback).
 - three.js is pinned to 0.187.0 (upgraded from r128 on 9 Dec). `src/lib/world/compat.ts` keeps the r128-tuned look (colours as written, the old light units and falloff); a later upgrade must keep its patches matching.
 - Before pushing: `npm run check`, `npm test` and `npm run build` must pass.

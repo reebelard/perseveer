@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import { perfMode } from './perf';
 
-/** Everything lives on this device first. Sync comes later (milestone 3) and is opt-in. */
+/** Everything lives on this device first. Sync (lib/sync) is opt-in and end-to-end encrypted. */
 export type Kind = 'must' | 'extra';
 export interface Task { id?: number; date: string; title: string; kind: Kind; done: boolean; doneAt?: number; order: number; goalId?: number; uid?: string; }
 export interface Day {
@@ -26,12 +26,25 @@ export interface Setting { key: string; value: unknown; }
 /** A won day's final frame: a small copy for the reel in Days and the full-size one for saving. */
 export interface Frame { date: string; thumb: Blob; full: Blob; grade?: 'gold' | 'dawn'; at: number }
 /** A food the user added themselves; values per 100 g, plus one serving's unit and weight. */
-export interface OwnFood { id?: number; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
+export interface OwnFood { id?: number; uid?: string; n: string; u: string; g: number; k: number; p: number; c: number; f: number; }
 /** One logged portion. Macros are stored as eaten so history never changes if a food is edited later. */
 export type Meal = 'breakfast' | 'pre' | 'post' | 'lunch' | 'snacks' | 'dinner';
 export interface Entry { id?: number; uid?: string; date: string; foodId: string; name: string; grams: number; kcal: number; p: number; c: number; f: number; at: number; meal?: Meal }
 export interface SavedMeal { id: string; name: string; items: Pick<Entry, 'foodId' | 'name' | 'grams' | 'kcal' | 'p' | 'c' | 'f'>[] }
 export interface Targets { kcal: number; p: number; c?: number; f?: number; }
+/** Sync's own bookkeeping, on this device only (never in a backup, never synced): what the server last had for
+ * each record (k = the record's plain key, h = hash of its content, s = server version, x = server key). */
+export interface Synced { k: string; h: string | null; s: number; x: string }
+export interface SyncMeta { k: string; v: unknown }
+export interface BlobHash { k: string; h: string }
+/** Tables that are sync's own state: left out of backups and never synced. */
+export const SYNC_TABLES = new Set(['synced', 'syncmeta', 'blobhash']);
+/** Tables whose writes sync watches. */
+export const SYNCED_TABLES = new Set(['tasks', 'days', 'entries', 'foods', 'settings', 'songs', 'pictures', 'frames']);
+type WriteListener = (table: string) => void;
+const writeListeners = new Set<WriteListener>();
+/** Hear about every write to a synced table (sync uses it to send changes soon after they happen). */
+export const onWrite = (f: WriteListener) => { writeListeners.add(f); return () => writeListeners.delete(f); };
 
 class PerseveerDB extends Dexie {
   tasks!: Table<Task, number>;
@@ -44,6 +57,9 @@ class PerseveerDB extends Dexie {
   pictures!: Table<Picture, number>;
   soundpacks!: Table<SoundPack, string>;
   frames!: Table<Frame, string>;
+  synced!: Table<Synced, string>;
+  syncmeta!: Table<SyncMeta, string>;
+  blobhash!: Table<BlobHash, string>;
   constructor() {
     super(perfMode ? 'perseveer-perf' : 'perseveer'); // ?perf runs never touch real data
     this.version(1).stores({
@@ -62,6 +78,14 @@ class PerseveerDB extends Dexie {
     this.version(4).stores({ soundpacks: '&id' });
     // v5: final frames of won days
     this.version(5).stores({ frames: '&date' });
+    // v6: sync's bookkeeping (device-only)
+    this.version(6).stores({ synced: '&k', syncmeta: '&k', blobhash: '&k' });
+    // every successful write to a synced table is announced, after it lands
+    this.use({ stack: 'dbcore', name: 'sync-notify', create: (down) => ({ ...down, table: (name) => {
+      const t = down.table(name);
+      if (!SYNCED_TABLES.has(name)) return t;
+      return { ...t, mutate: (req) => t.mutate(req).then((r) => { for (const f of writeListeners) f(name); return r; }) };
+    } }) });
   }
 }
 export const db = new PerseveerDB();
