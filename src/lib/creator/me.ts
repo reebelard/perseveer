@@ -12,10 +12,11 @@ export const OUTFITS: Record<string, { name: string; pieces: string[] }> = {
   traveller: { name: 'Traveller', pieces: ['tunic', 'boots'] }
 };
 export const HAIR_STYLES: Record<string, string> = { none: 'Shaved', short02: 'Short' };
+/** a face painted from photos carries your own brows, so the modelled ones step aside */
 export function piecesOf(look: Look): string[] {
-  return ['eyes', 'brows', ...(look.hair.style !== 'none' ? [look.hair.style] : []), ...(OUTFITS[look.outfit]?.pieces ?? OUTFITS.traveller.pieces)];
+  return ['eyes', ...(look.face ? [] : ['brows']), ...(look.hair.style !== 'none' ? [look.hair.style] : []), ...(OUTFITS[look.outfit]?.pieces ?? OUTFITS.traveller.pieces)];
 }
-const skinOf = (look: Look) => ({ ...look.skin, hair: look.hair.colour, scalp: look.hair.style === 'none' ? 0.18 : 1, stubble: look.stubble });
+const skinOf = (look: Look) => ({ ...look.skin, hair: look.hair.colour, scalp: look.hair.style === 'none' ? 0.18 : 1, stubble: look.stubble, face: look.face ?? null });
 
 export interface Me { fig: Figure; body: Body; apply: (look: Look) => void; step: (dt: number) => boolean; look: () => Look }
 export async function makeMe(look: Look): Promise<Me> {
@@ -24,7 +25,7 @@ export async function makeMe(look: Look): Promise<Me> {
   const fig = figure(body, look.shape, sk.material);
   fig.wear(await Promise.all(piecesOf(look).map((id) => loadPiece(id))));
   fig.colour({ hair: look.hair.colour, iris: look.iris });
-  let cur: Look = structuredClone(look), target: Look = cur, wearing = piecesOf(look).join(','), base = look.skin.base;
+  let cur: Look = structuredClone(look), target: Look = cur, wearing = piecesOf(look).join(',');
   const shape: Shape = structuredClone(look.shape);
   /** ease the shape toward the target; true while still moving */
   function step(dt: number) {
@@ -42,7 +43,6 @@ export async function makeMe(look: Look): Promise<Me> {
   function apply(next: Look) {
     target = structuredClone(next);
     sk.apply(skinOf(next));
-    if (next.skin.base !== base) { base = next.skin.base; void sk.setBase(base); }
     const w = piecesOf(next).join(',');
     if (w !== wearing) { wearing = w; void Promise.all(piecesOf(next).map((id) => loadPiece(id))).then((ps) => { if (piecesOf(target).join(',') === w) { fig.wear(ps); fig.colour({ hair: target.hair.colour, iris: target.iris }); } }); }
     fig.colour({ hair: next.hair.colour, iris: next.iris });

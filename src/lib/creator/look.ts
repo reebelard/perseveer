@@ -17,7 +17,11 @@ export interface Look {
   /** 0..1 */
   stubble: number;
   outfit: string;
+  /** your face painted from your photos (photo/bake.ts); stays on this device unless you sync, then it's encrypted */
+  face?: FacePatch;
 }
+/** a patch drawn over the skin texture: a webp with alpha, and where it goes in a size x size texture (top left origin) */
+export interface FacePatch { tex: string; rect: [number, number, number, number]; size: number }
 
 /* ------------------------------------------------------------------ the creator's sliders */
 export interface SliderDef { id: string; label: string; min: number; max: number; macro?: keyof Omit<Shape['macro'], 'race'> }

@@ -12,6 +12,7 @@
   import { SKIN_BASES, toneColor } from './skin';
   import { HAIR_STYLES, OUTFITS } from './me';
   import type { World } from '../world/world';
+  import PhotoFace from './photo/PhotoFace.svelte';
 
   let { world, onclose }: { world: World; onclose: () => void } = $props();
 
@@ -24,8 +25,8 @@
   const original = $state.snapshot(app.look);
   type Tab = 'start' | 'body' | 'face' | 'skin' | 'hair' | 'eyes' | 'outfit' | 'looks';
   const TABS: [Tab, string][] = [['start', 'Start'], ['body', 'Body'], ['face', 'Face'], ['skin', 'Skin'], ['hair', 'Hair'], ['eyes', 'Eyes'], ['outfit', 'Outfit'], ['looks', 'Looks']];
-  let tab = $state<Tab>('start'), open = $state('head'), studio = $state(false), spin = $state(0), saved = $state(false);
-  const focus = $derived<'body' | 'face'>(tab === 'face' || tab === 'skin' || tab === 'hair' || tab === 'eyes' ? 'face' : 'body');
+  let tab = $state<Tab>('start'), open = $state('head'), studio = $state(false), spin = $state(0), saved = $state(false), photos = $state(false);
+  const focus = $derived<'body' | 'face'>(photos || tab === 'face' || tab === 'skin' || tab === 'hair' || tab === 'eyes' ? 'face' : 'body');
   $effect(() => { world.creator(true, focus, spin); });
   $effect(() => { world.studio(studio); });
   $effect(() => { void world.setLook($state.snapshot(look) as Look); });
@@ -38,6 +39,8 @@
     if (d.macro) look.shape.macro[d.macro] = v; else if (Math.abs(v) < 0.005) delete look.shape.s[d.id]; else look.shape.s[d.id] = v;
   }
   function usePreset(p: Look) { saved = false; look = { ...structuredClone($state.snapshot(p) as Look), id: look.id, name: look.name }; }
+  function fromPhotos(l: Look | null) { if (l) { look = { ...structuredClone(l), id: look.id, name: look.name }; saved = false; } }
+  function noPhotoFace() { delete look.face; saved = false; }
   function random() { saved = false; look = randomFace($state.snapshot(look) as Look); }
   async function save() { await app.setLook($state.snapshot(look) as Look); saved = true; }
   async function saveNew() { look = { ...($state.snapshot(look) as Look), id: newId(), name: nextName() }; await save(); }
@@ -73,10 +76,12 @@
 
   <section class="panel" aria-label="Edit your look" in:fly={{ x: 24, duration: dur(420), easing: attack }}>
     <nav class="tabs" aria-label="What to edit">
-      {#each TABS as [t, label]}<button class:on={tab === t} aria-pressed={tab === t} onclick={() => (tab = t)}>{label}</button>{/each}
+      {#each TABS as [t, label]}<button class:on={!photos && tab === t} aria-pressed={!photos && tab === t} onclick={() => { photos = false; tab = t; }}>{label}</button>{/each}
     </nav>
     <div class="body">
-      {#if tab === 'start'}
+      {#if photos}
+        <PhotoFace look={$state.snapshot(look) as Look} onresult={fromPhotos} onclose={() => (photos = false)} />
+      {:else if tab === 'start'}
         <p class="hint">Start from one of these, then change anything.</p>
         <div class="grid">
           {#each PRESETS as p (p.id)}
@@ -84,7 +89,7 @@
           {/each}
         </div>
         <button class="wide" onclick={random}>A random face</button>
-        <p class="hint">From your photos: next.</p>
+        <button class="wide" onclick={() => (photos = true)}>Your face from photos</button>
       {:else if tab === 'body'}
         {#each GROUPS.filter((g) => g.id === 'body') as g}
           {#each g.sliders as d (d.id)}
@@ -92,7 +97,7 @@
           {/each}
         {/each}
       {:else if tab === 'face'}
-        <button class="wide" onclick={random}>A random face</button>
+        <div class="two"><button onclick={random}>A random face</button><button onclick={() => (photos = true)}>From your photos</button></div>
         {#each GROUPS.filter((g) => g.focus === 'face') as g (g.id)}
           <div class="grp">
             <button class="gh" aria-expanded={open === g.id} onclick={() => (open = open === g.id ? '' : g.id)}>{g.label}</button>
@@ -110,6 +115,7 @@
         <div class="chips">{#each SKIN_BASES as b}<button class:on={look.skin.base === b} onclick={() => { look.skin.base = b; saved = false; }}>{NAMES[b]}</button>{/each}</div>
         <label class="sl"><span>Tone</span><input type="range" min="0" max="1" step="0.005" bind:value={look.skin.tone} oninput={() => (saved = false)} style:--track={toneTrack} class="tone" /></label>
         <label class="sl"><span>Cool to warm</span><input type="range" min="-1" max="1" step="0.01" bind:value={look.skin.under} oninput={() => (saved = false)} /></label>
+        {#if look.face}<div class="painted"><span>Painted from your photos</span><button onclick={noPhotoFace}>Remove</button></div>{/if}
         <label class="sl"><span>Stubble</span><input type="range" min="0" max="1" step="0.01" bind:value={look.stubble} oninput={() => (saved = false)} /></label>
       {:else if tab === 'hair'}
         <p class="lbl">Style</p>
@@ -166,6 +172,9 @@
   .card { min-height: 52px; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 2px; color: var(--text); }
   .card small { font-size: 11px; color: var(--text-muted); }
   .wide { width: 100%; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .painted { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+  .painted span { flex: 1; }
   .sl { display: grid; grid-template-columns: 116px 1fr; align-items: center; gap: 10px; font-size: 13px; color: var(--text-secondary); min-height: 34px; }
   input[type='range'] { width: 100%; accent-color: var(--id); }
   input.tone { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 5px; background: var(--track); }

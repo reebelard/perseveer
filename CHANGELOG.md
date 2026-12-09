@@ -2,6 +2,17 @@
 
 ## Unreleased · The Next Level
 
+### Your character (in progress, Dec 2026)
+- **One body, any shape:** a low-poly MakeHuman body (CC0) whose shape is linear in the creator's sliders, with a
+  skeleton that re-fits to every shape, so every motion clip plays on any body.
+- **Pieces that fit:** eyes, brows, hair and clothes follow the body's surface; six skin bases with a tone and
+  undertone slider; stubble and a short scalp painted in the hair colour.
+- **The creator:** presets, body and face sliders, skin, hair, eyes, outfit, and Looks (the Mirror: switch any time).
+- **Your face from photos:** up to three photos (straight on, turned each way) are read on the device by MediaPipe's
+  Face Landmarker; the face sliders are fitted to its 478 points (per head angle, with the phone's perspective taken
+  out), and the face is painted from the photos with the room's shading evened out. Tone and iris are picked from the
+  photo. The photos are thrown away when it's done; only the painted face is kept with the look.
+
 ### 8 Dec 2026 · First Light removed
 - First Light is gone from the app: his character, his terrace and backdrop, his reactions, celebrations and motion
   clips, his select station, and his build scripts. Anyone who had picked him lands on the hero. The other six keep

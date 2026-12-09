@@ -26,3 +26,6 @@ __pycache__/
 
 # sync server: local dev state
 sync/.wrangler/
+
+# MediaPipe's WebAssembly is copied from node_modules at dev and build time (vite.config.ts)
+public/mediapipe/vision_wasm_*

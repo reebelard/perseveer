@@ -9,7 +9,7 @@ import { L, loadClip, characterFrom } from '../world/characters';
 import { createPipeline } from '../world/render';
 import { loadBody, DEFAULT_MACRO, type Shape } from './body';
 import { figure, loadPiece } from './figure';
-import { skinMaterial, SKIN_BASES } from './skin';
+import { skinMaterial, SKIN_BASES, type SkinBase } from './skin';
 
 export const EXTREMES: Record<string, Shape> = {
   default: { macro: DEFAULT_MACRO, s: {} },
@@ -20,7 +20,49 @@ export const EXTREMES: Record<string, Shape> = {
   female: { macro: { ...DEFAULT_MACRO, gender: 0, height: 0.45, weight: 0.4 }, s: {} }
 };
 
+/**
+ * ?facemap: the default face, front on and orthographic, for building the photo landmarks' places on the body
+ * (tools/creator/facemap.py runs MediaPipe on this render and asks raycast() where each landmark lands).
+ */
+async function facemap(q: URLSearchParams) {
+  document.body.innerHTML = ''; const c = document.createElement('canvas'); c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; document.body.appendChild(c);
+  const R = new THREE.WebGLRenderer({ canvas: c, antialias: true }); R.setPixelRatio(1); R.setSize(innerWidth, innerHeight, false);
+  const scene = new THREE.Scene(); scene.background = L(0x8a8a8a);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 0.8); d.position.set(0.3, 0.6, 2); scene.add(d);
+  // &light=side: a warm key light from one side, like a window (for testing that the photo's shading is evened out)
+  if (q.get('light') === 'side') { d.position.set(-2, 0.8, 1); d.intensity = 2.2; d.color.set(0xffe2c0); }
+  const body = await loadBody();
+  const yaw = +(q.get('yaw') ?? 0);
+  // &s=<json sliders> &g=<gender> renders a known face (for testing the photo fit against it)
+  const look = { macro: { ...DEFAULT_MACRO, gender: +(q.get('g') ?? 0.5) }, s: JSON.parse(q.get('s') ?? '{}') as Record<string, number> };
+  // &skin=<base>&tone=&under=&stubble=: another skin (test photos with a skin the fit has to find)
+  const sk = await skinMaterial({ base: (q.get('skin') ?? 'even') as SkinBase, tone: +(q.get('tone') ?? 0.35), under: +(q.get('under') ?? 0.2), hair: '#2a1d16', scalp: 0, stubble: +(q.get('stubble') ?? 0) });
+  const f = figure(body, look, sk.material); f.wear(await Promise.all(['eyes', 'brows'].map((id) => loadPiece(id)))); f.colour({ hair: '#2a1d16', iris: 'brown' });
+  scene.add(f.root); f.root.rotation.y = yaw; f.root.updateMatrixWorld(true);
+  const head = f.root.getObjectByName('head')!; const hp = new THREE.Vector3(); head.getWorldPosition(hp);
+  const half = 0.17, aspect = innerWidth / innerHeight;
+  // &persp=<metres>: a phone's camera at that distance instead of the orthographic one (photos are perspective)
+  const dist = +(q.get('persp') ?? 0);
+  const cam = dist ? new THREE.PerspectiveCamera((2 * Math.atan(half / (dist - 0.1)) * 180) / Math.PI, aspect, 0.01, 10) : new THREE.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.01, 10);
+  if (dist) { cam.position.set(hp.x, hp.y + 0.07, hp.z + dist); cam.lookAt(hp.x, hp.y + 0.07, hp.z); }
+  else { cam.position.set(hp.x, hp.y + 0.09, 2); cam.lookAt(hp.x, hp.y + 0.09, 0); }
+  cam.updateProjectionMatrix();
+  R.render(scene, cam);
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  (window as unknown as Record<string, unknown>).__facemap = {
+    /** pixels (x, y from the top left) -> [welded a, b, c, bary u, v, w] on the body, or null where nothing is hit */
+    raycast(pts: [number, number][]) {
+      return pts.map(([x, y]) => {
+        ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, cam);
+        const hit = ray.intersectObject(f.mesh, false)[0]; if (!hit || !hit.face || !hit.barycoord) return null;
+        const w = body.weld; return [w[hit.face.a], w[hit.face.b], w[hit.face.c], hit.barycoord.x, hit.barycoord.y, hit.barycoord.z];
+      });
+    }
+  };
+}
+
 export async function run() {
+  const q0 = new URLSearchParams(location.search); if (q0.has('facemap')) return facemap(q0);
   const q = new URLSearchParams(location.search), clipId = q.get('clip') ?? 'fightidle', at = +(q.get('t') ?? 1.2), face = q.has('face');
   document.body.innerHTML = ''; const c = document.createElement('canvas'); c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; document.body.appendChild(c);
   const R = new THREE.WebGLRenderer({ canvas: c }); const scene = new THREE.Scene(); scene.background = L(0x1a1816);
