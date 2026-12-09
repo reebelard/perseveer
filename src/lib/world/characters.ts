@@ -2,6 +2,7 @@
  * The six characters: loading, materials, procedural posing (all share the same CC0 MakeHuman skeleton)
  * and the phoenix's live wings. Used by the character select and by the home world.
  */
+import './compat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { REACTIONS, shape, type ClipRef, type Reaction } from './reactions';

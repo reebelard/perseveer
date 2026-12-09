@@ -7,6 +7,7 @@
  * Marks: every finished task leaves a small lasting mark in the field (a lit cairn for a must, a lantern
  * for an extra, warmth on the ground for food). The field starts bare each new day.
  */
+import './compat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -44,7 +45,7 @@ export function createWorld(host: HTMLElement, opts: WorldOptions) {
   const idCol = L(opts.colour);
   const reduce = renderPrefs.reduce;
   const R = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(L(0x151110).getHex(), 0.034);
   const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 300);

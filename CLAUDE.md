@@ -7,5 +7,5 @@
 - Copy: short, plain, honest. Verdict words are only "Won.", "Back.", "Logged."
 - Data is local-first. Song files and vault media never leave the device unencrypted.
 - Laptop (Windows, Tauri) first; keep everything Android-ready (no desktop-only APIs in `src/` without a fallback).
-- three.js is pinned to 0.128.0 so the world matches the prototypes; upgrading means re-tuning lights (r155+ uses physical light units).
+- three.js is pinned to 0.187.0 (upgraded from r128 on 9 Dec). `src/lib/world/compat.ts` keeps the r128-tuned look (colours as written, the old light units and falloff); a later upgrade must keep its patches matching.
 - Before pushing: `npm run check`, `npm test` and `npm run build` must pass.

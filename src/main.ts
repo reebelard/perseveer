@@ -1,3 +1,4 @@
+import './lib/world/compat';
 import './app.css';
 import { mount } from 'svelte';
 import App from './Root.svelte';

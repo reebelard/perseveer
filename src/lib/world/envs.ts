@@ -12,6 +12,7 @@
  * Every world answers the same inputs (the day's light, the music, the time of day) through `update`.
  * `lite` builds a smaller set for the character select, where six worlds share one stage.
  */
+import './compat';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CharacterId } from './characters';
@@ -67,7 +68,7 @@ function backdrop(dir: string, lon: [number, number], lat: [number, number]) {
 const TL = new THREE.TextureLoader();
 /** A CC0 surface (ambientCG, shrunk to 512 px) on a material: colour and normal, tiled `rep` times. */
 function surface<M extends THREE.MeshStandardMaterial>(m: M, name: string, rep: number, normal = 0.8): M {
-  const load = (f: string, srgb: boolean) => { const t = TL.load('world/tex/' + f + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); if (srgb) t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+  const load = (f: string, srgb: boolean) => { const t = TL.load('world/tex/' + f + '.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
   m.map = load(name + '_col', true); m.normalMap = load(name + '_nrm', false); m.normalScale.set(normal, normal); m.needsUpdate = true; return m;
 }
 /** The character select's cheap view of a rebuilt world: the middle of its pre-rendered backdrop on a card behind the set. */

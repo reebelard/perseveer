@@ -10,6 +10,7 @@
  *   scene is shown, so nothing compiles mid-animation.
  * - Optional motion blur on camera moves only (the UI is HTML on top, so text is never blurred).
  */
+import './compat';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import * as PassMod from 'three/examples/jsm/postprocessing/Pass.js';
@@ -45,8 +46,8 @@ class MSAARenderPass extends Pass {
   rt: THREE.WebGLRenderTarget; quad = new FullScreenQuad(new THREE.ShaderMaterial(CopyShader));
   constructor(public scene: THREE.Scene, public cam: THREE.Camera, samples: number) {
     super();
-    const rt = new THREE.WebGLMultisampleRenderTarget(1, 1, { format: THREE.RGBAFormat });
-    rt.samples = samples; this.rt = rt; this.needsSwap = false;
+    // 8-bit, as on r128: the scenes and their bloom were tuned on it
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, samples }); this.needsSwap = false;
   }
   setSize(w: number, h: number) { this.rt.setSize(w, h); }
   render(r: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
@@ -81,7 +82,8 @@ export function createPipeline(R: THREE.WebGLRenderer, scene: THREE.Scene, cam: 
   const P = PRESETS[renderPrefs.preset];
   const aniso = Math.min(8, R.capabilities.getMaxAnisotropy());
   const prepped = new WeakSet<THREE.Texture>();
-  const composer = new EffectComposer(R);
+  R.outputColorSpace = THREE.LinearSRGBColorSpace; // the chain ends in its own gamma pass, as on r128
+  const composer = new EffectComposer(R, new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedByteType }));
   const base = new MSAARenderPass(scene, cam, gl2 ? P.msaa : 0);
   composer.addPass(base);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), ...opts.bloom); composer.addPass(bloom);
