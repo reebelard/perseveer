@@ -34,7 +34,9 @@ export interface Script {
   big?: boolean;
   /** speed ramp: full speed until `into` s before the climax, then `slow` (0.3 = 30%) until `out` s after it, then back */
   ramp?: { into: number; slow: number; out: number };
-  /** freeze the final frame for this many seconds at the end (the result is shown over it) */
+  /** the last this-many seconds settle into the slow-motion linger: after the timeline the scene keeps moving at
+   * LINGER_SPEED (character, embers, fog, the light answering the song) for LINGER seconds or until a tap,
+   * then eases back to full speed as the camera goes home. Nothing ever freezes. */
   freeze?: number;
   /** the character looks into the lens from this many seconds after the climax */
   gaze?: number;
@@ -49,17 +51,29 @@ export interface Script {
   wipe?: number;
 }
 
-/** Scene speed at time t (real seconds) of a laid-out celebration: the speed ramp and the final freeze. */
+/** How long a celebration lingers in slow motion after its timeline, and how slow. */
+export const LINGER = 6, LINGER_SPEED = 0.24;
+/** When the linger ends (the camera starts home), for a script that lingers; else the timeline's end. */
+export const endOf = (tl: Timeline) => tl.length + (tl.script.freeze ? LINGER : 0);
+const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+/** Scene speed at time t (real seconds) of a laid-out celebration: the speed ramp around the climax, then, for a
+ * script that lingers, a slow-motion tail that never stops, and the ease back to full speed. */
 export function speedAt(tl: Timeline, t: number): number {
   const s = tl.script, c = tl.climax;
-  if (s.freeze && t >= tl.length - s.freeze) return Math.max(0, 1 - (t - (tl.length - s.freeze)) / 0.18);
-  if (!s.ramp) return 1;
-  const { into, slow, out } = s.ramp, a = c - into, b = c + out;
-  if (t < a - 0.25) return 1;
-  if (t < a) return 1 - (1 - slow) * ((t - (a - 0.25)) / 0.25); // ramp down over a quarter second
-  if (t < b) return slow;
-  if (t < b + 0.35) return slow + (1 - slow) * ((t - b) / 0.35);
-  return 1;
+  let v = 1;
+  if (s.ramp) {
+    const { into, slow, out } = s.ramp, a = c - into, b = c + out;
+    if (t < a - 0.25) v = 1;
+    else if (t < a) v = 1 - (1 - slow) * ((t - (a - 0.25)) / 0.25); // ramp down over a quarter second
+    else if (t < b) v = slow;
+    else v = s.freeze ? slow + (LINGER_SPEED - slow) * smooth((t - b) / 0.6) : t < b + 0.35 ? slow + (1 - slow) * ((t - b) / 0.35) : 1;
+  }
+  if (s.freeze) {
+    const a = tl.length - s.freeze, e = endOf(tl);
+    if (t >= a && t < e) v = Math.min(v, 1 - (1 - LINGER_SPEED) * smooth((t - a) / 0.5));
+    if (t >= e) v = LINGER_SPEED + (1 - LINGER_SPEED) * smooth((t - e) / 1.1);
+  }
+  return v;
 }
 
 const C: Partial<Record<CharacterId, { daily: Script[]; milestone: Script }>> = {

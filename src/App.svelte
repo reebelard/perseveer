@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { fly, fade } from 'svelte/transition';
+  import { fly, fade, slide } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
   import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
@@ -66,6 +66,27 @@
   }
   const ident = $derived(IDENTITIES.find((i) => i.k === app.identity)!);
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
+  /* ---------- the phone: a compact line on top, the day in a sheet below, the character between ---------- */
+  const narrow = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
+  let phone = $state(!!narrow?.matches), up = $state(false), showDone = $state(false);
+  narrow?.addEventListener('change', (e) => (phone = e.matches));
+  /** the one line a phone shows on top: the real number, always */
+  const line = $derived(app.wonToday ? `Won. ${app.mustsDoneAll} / ${app.mustsTotalAll} musts` : app.mustsTotalAll ? `Day ${app.dayNumber} · ${app.mustsDoneAll} / ${app.mustsTotalAll} musts` : `Day ${app.dayNumber} · not planned yet`);
+  /** a ticked task stays in place for a moment, then folds away on a phone; untick it from the fold */
+  let fresh = $state<Record<string, true>>({});
+  const shown = (t: { uid?: string; done?: boolean }) => !phone || !t.done || showDone || !!fresh[t.uid!];
+  const folded = $derived(phone && !showDone ? app.tasks.filter((t) => t.done && !fresh[t.uid!]).length : 0);
+  // Food and Days need the room: the sheet opens up for them
+  $effect(() => { if (tab !== 'day') up = true; });
+  let drag: { y: number; t: number } | null = null, dragged = 0;
+  function grabDown(e: PointerEvent) { drag = { y: e.clientY, t: performance.now() }; dragged = 0; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); }
+  function grabMove(e: PointerEvent) { if (drag) dragged = e.clientY - drag.y; }
+  function grabUp() {
+    if (!drag) return;
+    const fast = Math.abs(dragged) / Math.max(1, performance.now() - drag.t) > 0.35; drag = null;
+    if (Math.abs(dragged) < 8) up = !up; else if (dragged < 0 && (fast || dragged < -40)) up = true; else if (dragged > 0 && (fast || dragged > 40)) up = false;
+    if (!up && tab !== 'day') tab = 'day';
+  }
   const statement = $derived(
     !app.mustsTotalAll ? 'Your day starts quiet. Add what has to happen.'
     : app.wonToday ? 'Won. Everything after this is extra.'
@@ -105,6 +126,7 @@
     band.setProgress(m, e, app.wonToday, instant);
     world?.setDay({ musts: app.mustsDoneAll, mustsTotal: app.mustsTotalAll, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday, fuel });
     if (!cine) world?.grade(app.golden ? 'gold' : null); // a golden day keeps its warmer light
+    if (!app.wonToday) sealNudge = false; // unticked: the day isn't won, so nothing to seal yet
     const marks: Mark[] = app.tasks.filter((x) => x.done).map((x) => ({ key: x.uid!, kind: x.kind }));
     if (app.foodCounts && app.foodDone) marks.push({ key: 'food-' + app.today, kind: 'food' });
     world?.setMarks(marks);
@@ -114,21 +136,26 @@
     if (!wonNow) return;
     if (library.playing && songName) void app.saveDaySong(app.today, songName);
     void (async () => {
-      // the cinematic plays once a day, on the tick that wins it; a re-win the same day gets the quiet version
-      if (world && !(await app.cineOf(app.today))) { await playCine(app.today, false); return; }
+      // the tick that wins the day plays its cinematic; win it again after an untick and the same one plays again
+      if (world) { await playCine(app.today, (await app.cineOf(app.today)) ? 'again' : 'live'); return; }
       onBeat(() => sounds.play('allDone'));
       verdict = true; setTimeout(() => (verdict = false), 2600);
     })();
   }
   /**
    * Play a day's cinematic. Live: the variation comes from the date (milestones on 7, 30, 100, 365 won) and is
-   * saved so Days replays the same one. The climax lands on a downbeat of the song when one is playing.
+   * saved so Days replays the same one. Again: the day was won, unticked and won again, so its own cinematic plays
+   * again with the music and the verdict (the day's still stays the first one). Replay: from Days, quietly.
+   * The climax lands on a downbeat of the song when one is playing.
    */
-  async function playCine(date: string, replay: boolean) {
+  async function playCine(date: string, mode: 'live' | 'again' | 'replay') {
     if (!world || cine) return;
-    const c = app.identity as CharacterId, reduce = renderPrefs.reduce;
+    const c = app.identity as CharacterId, reduce = renderPrefs.reduce, replay = mode === 'replay';
     let script, m: boolean, count = 0;
-    if (replay) {
+    if (mode === 'again') {
+      const r = await app.cineOf(date), p = pickCine(c, date, 0); count = await app.wonRun();
+      m = !!r?.m; script = reduce ? STILL : r?.c === c && r.v >= 0 ? scriptOf(c, m ? 99 : r.v) : p.script;
+    } else if (replay) {
       const r = await app.cineOf(date), p = pickCine(c, date, 0);
       m = !!r?.m; script = reduce ? STILL : scriptOf(c, m ? 99 : (r?.v ?? p.variant));
     } else {
@@ -138,7 +165,7 @@
     sheet = null; sealNudge = false; verdict = false;
     const land = library.playing ? band.landing(script.climax * 0.8, script.climax * 1.35) : null;
     // the day's own grade: gold when every task and food target was hit, dawn for the first win after a Day One
-    const grade: 'gold' | 'dawn' | null = replay ? ((await app.frames()).find((f) => f.date === date)?.grade ?? null) : app.golden ? 'gold' : (await app.comeback(count)) ? 'dawn' : null;
+    const grade: 'gold' | 'dawn' | null = mode !== 'live' ? ((await app.frames()).find((f) => f.date === date)?.grade ?? (app.golden && !replay ? 'gold' : null)) : app.golden ? 'gold' : (await app.comeback(count)) ? 'dawn' : null;
     world.grade(grade);
     cine = { milestone: m, count, replay, grade };
     const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
@@ -152,8 +179,8 @@
     if (!land && !reduce) sounds.bed(at, VICTORY[c]);
     // the sound and the verdict arrive with the climax: one low hit, tuned to this world, under the song
     cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
-    // the held final frame is kept: for the reel in Days, and to save
-    if (!replay) { const fa = world.freezeAt; setTimeout(async () => { const b = await world?.snapshot(); if (b) void app.saveFrame(date, b, grade ?? undefined); }, ((fa ?? at + 1.4) + 0.35) * 1000); }
+    // the frame where the slow motion settles is kept: for the reel in Days, and to save (taken without stopping)
+    if (mode === 'live') { const fa = world.lingerAt; setTimeout(async () => { const b = await world?.snapshot(); if (b) void app.saveFrame(date, b, grade ?? undefined); }, ((fa ?? at + 1.4) + 0.35) * 1000); }
   }
   /* ---------- deep work ---------- */
   $effect(() => { world?.focus(!!app.focus); });
@@ -219,7 +246,7 @@
         else if (i.what === 'review') openReview();
         else sheet = i.what;
         return '';
-      case 'replay': if (app.wonToday) void playCine(app.today, true); return app.wonToday ? '' : describe(i);
+      case 'replay': if (app.wonToday) void playCine(app.today, 'replay'); return app.wonToday ? '' : describe(i);
       default: return '';
     }
   }
@@ -265,6 +292,7 @@
   }
   function toggle(t: (typeof app.tasks)[number]) {
     const won = app.toggle(t);
+    if (t.done && t.uid) { const k = t.uid; fresh[k] = true; setTimeout(() => delete fresh[k], 1500); }
     const all = app.tasks.length, done = app.tasks.filter((x) => x.done).length;
     if (t.done) onBeat(() => { world?.react(all ? done / all : 0.5); if (!won) sounds.play('taskDone'); }); else sounds.play('taskUndo');
     after(won);
@@ -450,13 +478,32 @@
     </section>
   {:else if intro !== 'on'}
     <header class="head" in:fly={{ y: 14, duration: dur(1000), delay: dur(200), easing: attack }}>
+      {#if phone}
+        <div class="pline"><span class="label" class:won={app.wonToday}>{line}</span><button class="set" aria-label="Settings" title="Settings" onclick={() => (sheet = 'settings')}><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M10.3 3h3.4l.5 2.4 1.8.8 2.1-1.3 2.4 2.4-1.3 2.1.8 1.8 2.4.5v3.4l-2.4.5-.8 1.8 1.3 2.1-2.4 2.4-2.1-1.3-1.8.8-.5 2.4h-3.4l-.5-2.4-1.8-.8-2.1 1.3-2.4-2.4 1.3-2.1-.8-1.8L3 13.7v-3.4l2.4-.5.8-1.8-1.3-2.1 2.4-2.4 2.1 1.3 1.8-.8.5-2.4Z"/></svg></button></div>
+      {:else}
+      {#if sealNudge && !cine && sheet !== 'seal'}
+        <!-- the won moment's next step sits above the day's words, in the same column, so nothing overlaps -->
+        <div class="nudge" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:fade={{ duration: dur(200) }}>
+          <p>The day is won. Seal it and set tomorrow.</p>
+          <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
+        </div>
+      {/if}
       <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.mustsTotalAll ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
       <h1 class="title">{statement}</h1>
       <p class="ident"><i style:background={ident.colour}></i>{ident.name}<button class="change" onclick={() => (reselect = true)}>Change</button></p>
       <DayOne onstart={startDayOne} />
+      {/if}
     </header>
 
-    <section class="day" aria-label="Today" in:fly={{ x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
+    <section class="day" class:up aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
+      {#if phone}<button class="grab" aria-label={up ? 'Show less' : 'Show more'} aria-expanded={up} onpointerdown={grabDown} onpointermove={grabMove} onpointerup={grabUp} onpointercancel={() => (drag = null)}><i></i></button>{/if}
+      {#if phone && sealNudge && !cine && sheet !== 'seal'}
+        <!-- on a phone the won moment's next step sits in the sheet, so the character stays clear -->
+        <div class="nudge inline" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:slide={{ duration: dur(300), easing: attack }}>
+          <p>The day is won. Seal it and set tomorrow.</p>
+          <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
+        </div>
+      {/if}
       {#if app.pendingMiss}
         <div class="miss" role="alert" in:fly={{ y: -8, duration: dur(500), easing: attack }}>
           <p><strong>Yesterday slipped.</strong> Your streak, your call.</p>
@@ -472,19 +519,22 @@
         <div class="pane" in:fly={{ x: tab === 'day' ? -16 : 16, duration: dur(520), easing: attack }}>
           {#if tab === 'day'}
             <div class="list">
-              {#each app.musts as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
+              {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
               {#if app.foodCounts && app.targets}
                 <button class="foodband" aria-pressed={app.foodDone} onclick={() => { foodDay = app.today; tab = 'food'; }}>
                   <span>Eat to target</span><small>{Math.round(app.totals.p)} / {app.targets.p} g protein · {Math.round(app.totals.kcal)} / {app.targets.kcal} kcal</small>
                 </button>
               {/if}
-              {#each app.extras as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
+              {#each app.extras.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
+              {#if folded || (phone && showDone)}
+                <button class="fold" aria-expanded={showDone} onclick={() => (showDone = !showDone)}>{showDone ? 'Fold the done ones' : `${folded} done`}<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d={showDone ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
+              {/if}
               <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} />
             </div>
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else}
-            <DaysView ondayone={startDayOne} onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, true)} />
+            <DaysView ondayone={startDayOne} onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, 'replay')} />
           {/if}
         </div>
       {/key}
@@ -494,6 +544,16 @@
           <div class="row"><input id="askn" name="n" maxlength="40" autocomplete="given-name" placeholder="Your first name" /><button type="submit">Save</button></div>
         </form>
       {/if}
+      {#if library.blocked}<p class="hint">Tap anywhere to start your song.</p>{/if}
+      {#if phone}
+        <!-- one row of icons on a phone; each says what it is to a screen reader and on a long look -->
+        <div class="tools icons">
+          <button class:glow={isEvening() && !app.tomorrowSealed} aria-label={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} title={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} onclick={() => (sheet = 'seal')}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/>{#if app.tomorrowSealed}<path fill="none" stroke="currentColor" stroke-width="1.6" d="m14 8 2 2 4-4"/>{/if}</svg></button>
+          <button class="song" aria-label={songName ? 'Music: ' + songName : 'Add songs'} title={songName ?? 'Add songs'} onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>{/if}</button>
+          <button aria-label="Focus" title="Focus" onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <button aria-label="Wall" title="Wall" onclick={() => (wallOpen = true)}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button>
+        </div>
+      {:else}
       <div class="tools">
         <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sheet = 'seal')}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
         <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add songs'}</span></button>
@@ -501,17 +561,11 @@
         <button onclick={() => (wallOpen = true)}>Wall</button>
         <button class="icon" aria-label="Settings" title="Settings" onclick={() => (sheet = 'settings')}><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M10.3 3h3.4l.5 2.4 1.8.8 2.1-1.3 2.4 2.4-1.3 2.1.8 1.8 2.4.5v3.4l-2.4.5-.8 1.8 1.3 2.1-2.4 2.4-2.1-1.3-1.8.8-.5 2.4h-3.4l-.5-2.4-1.8-.8-2.1 1.3-2.4-2.4 1.3-2.1-.8-1.8L3 13.7v-3.4l2.4-.5.8-1.8-1.3-2.1 2.4-2.4 2.1 1.3 1.8-.8.5-2.4Z"/></svg></button>
       </div>
-      {#if library.blocked}<p class="hint">Tap anywhere to start your song.</p>{/if}
+      {/if}
     </section>
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
-    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} />{/if}
-  {/if}
-  {#if sealNudge && !cine && sheet !== 'seal'}
-    <div class="nudge" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:fade={{ duration: dur(200) }}>
-      <p>The day is won. Seal it and set tomorrow.</p>
-      <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
-    </div>
+    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} oncharacter={() => { sheet = null; reselect = true; }} />{/if}
   {/if}
   <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{#if verdict && cine}<span class="who">{ident.name}</span>Day {cine.count || app.dayNumber}. Won.<small>{cine.grade === 'dawn' ? 'Back. The first win of the new run.' : cine.milestone && cine.count ? `${cine.count} days won` : cine.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll}${cine.grade === 'gold' ? ' · every target hit' : ''}`}</small>{:else}{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small>{/if}</p>
 </div>
@@ -560,7 +614,7 @@
   .bw { margin: 0; font: 600 clamp(64px, 8vw, 110px)/0.9 var(--display); color: var(--text-bright); text-shadow: 0 0 40px rgba(0,0,0,.6); }
   .bs { margin: 0; font-size: 15px; color: var(--text-secondary); }
   .back button { align-self: flex-start; margin-top: 8px; min-height: 36px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text-secondary); cursor: pointer; }
-  .nudge { position: fixed; left: max(4vw, 24px); bottom: calc(max(5vh, 24px) + 132px); max-width: 360px; padding: var(--space-4); border-radius: var(--radius-md); background: rgba(26,23,20,.92); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); backdrop-filter: blur(6px); }
+  .nudge { margin-bottom: var(--space-3); max-width: 380px; padding: var(--space-4); border-radius: var(--radius-md); background: rgba(26,23,20,.92); border: 1px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); backdrop-filter: blur(6px); }
   .nudge p { margin: 0; color: var(--text); }
   .nudge .row { display: flex; gap: var(--space-2); }
   .nudge button { min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
@@ -634,8 +688,24 @@
   .tools button:active, .foodband:active, .primary:active, .miss button:active { transform: scale(.97); transition-duration: 80ms; }
   @media (prefers-reduced-motion: reduce) { .eq i { animation: none; height: 70%; } }
   /* phone: the day's header sits at the top over the world, the panel at the bottom, so neither covers the other */
-  @media (max-width: 760px) { .head { top: calc(env(safe-area-inset-top, 0px) + 18px); bottom: auto; left: 20px; right: 20px; max-width: none; }
-    .day { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); transform: none; width: calc(100vw - 40px); max-height: 56vh; }
-    .nudge { top: calc(env(safe-area-inset-top, 0px) + 200px); bottom: auto; left: 20px; right: 20px; max-width: none; }
-    .scrim { background: linear-gradient(180deg, rgba(7,7,6,.78) 0, rgba(7,7,6,0) 30%), linear-gradient(0deg, rgba(7,7,6,.9) 0 50%, rgba(7,7,6,0) 64%); } }
+  .fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: 13px; cursor: pointer; }
+  .pline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .pline .label { font-size: 14px; line-height: 18px; letter-spacing: .02em; text-transform: none; color: var(--text); font-variant-numeric: tabular-nums; }
+  .pline .label.won { color: var(--won-text); }
+  .set { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(13,12,11,.55); color: var(--text-secondary); cursor: pointer; }
+  .grab { position: sticky; top: 0; z-index: 1; flex: none; height: 24px; margin: 0 -16px; display: grid; place-items: center; border: 0; background: rgba(13,12,11,.94); cursor: grab; touch-action: none; }
+  .grab i { width: 40px; height: 4px; border-radius: 2px; background: var(--line-strong); }
+  .tools.icons { position: sticky; bottom: 0; margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 0 calc(env(safe-area-inset-bottom, 0px) + 8px); background: rgba(13,12,11,.94); }
+  .tools.icons button { justify-content: center; min-height: 44px; padding: 0; }
+  /* the phone: one line on top, the character in the middle, the day in a sheet that covers a third */
+  @media (max-width: 760px) { .head { top: calc(env(safe-area-inset-top, 0px) + 12px); bottom: auto; left: 16px; right: 16px; max-width: none; }
+    .day { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; height: 36dvh; max-height: none; gap: var(--space-3); padding: 0 16px; overflow-y: auto;
+      border-radius: 16px 16px 0 0; border-top: 1px solid var(--line); background: rgba(13,12,11,.9); backdrop-filter: blur(6px);
+      transition: height 520ms var(--ease-attack); }
+    .day.up { height: 86dvh; }
+    .day .tabs button { min-height: 36px; font-size: 16px; }
+    .nudge.inline { position: static; max-width: none; padding: var(--space-3); gap: var(--space-2); backdrop-filter: none; }
+    .nudge.inline .row button { flex: 1; padding: 0 8px; white-space: nowrap; }
+    .scrim { background: linear-gradient(180deg, rgba(7,7,6,.7) 0, rgba(7,7,6,0) 14%); }
+    .verdict.film { left: 16px; bottom: calc(10vh + 22px); font-size: 44px; } }
 </style>

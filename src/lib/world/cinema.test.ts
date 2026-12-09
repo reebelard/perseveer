@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layout, pick, variantsOf, viewAt, CELEBRATIONS, type View } from './cinema';
+import { layout, pick, variantsOf, viewAt, speedAt, endOf, LINGER, LINGER_SPEED, CELEBRATIONS, type View } from './cinema';
 import type { CharacterId } from './characters';
 const ALL: CharacterId[] = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'];
 describe('cinematics', () => {
@@ -53,5 +53,15 @@ describe('cinematics', () => {
   it('the view is continuous within a shot', () => {
     const tl = layout(variantsOf('hero')[1], null, null), a: View = [0, 0, 0, 0, 0], b: View = [0, 0, 0, 0, 0];
     viewAt(tl, 2, a); viewAt(tl, 2.01, b); expect(Math.abs(a[0] - b[0])).toBeLessThan(1);
+  });
+  it('celebrations end in slow motion, never a freeze', () => {
+    for (const c of Object.keys(CELEBRATIONS) as (keyof typeof CELEBRATIONS)[]) for (const sc of CELEBRATIONS[c] ?? []) {
+      if (!sc.freeze) continue;
+      const tl = layout(sc, null, null), e = endOf(tl);
+      let min = 1; for (let t = 0; t < e + 2; t += 0.02) min = Math.min(min, speedAt(tl, t));
+      expect(min, `${c} ${sc.name}`).toBeGreaterThanOrEqual(LINGER_SPEED - 1e-6);
+      expect(speedAt(tl, tl.length + LINGER / 2)).toBeCloseTo(LINGER_SPEED, 5);
+      expect(speedAt(tl, e + 1.2)).toBeCloseTo(1, 5);
+    }
   });
 });

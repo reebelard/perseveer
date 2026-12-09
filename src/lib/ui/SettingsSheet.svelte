@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fly } from 'svelte/transition';
   import { onMount } from 'svelte';
-  import { app } from '../state.svelte';
+  import { app, IDENTITIES } from '../state.svelte';
   import { isPhone, autoPreset, PRESETS, type Preset } from '../world/render';
   import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup, counts } from '../backup';
   let held = $state<Awaited<ReturnType<typeof counts>> | null>(null);
@@ -17,7 +17,8 @@
   onMount(async () => { claudeKey = await getSetting('claudeKey', ''); learnedCount = Object.keys(await getSetting<Record<string, unknown>>('foodLearn', {})).length; });
   async function saveKey(v: string) { claudeKey = v.trim(); await setSetting('claudeKey', claudeKey); }
   async function forgetLearned() { await setSetting('foodLearn', {}); learnedCount = 0; }
-  let { onclose, onblur, onquality }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void } = $props();
+  let { onclose, onblur, onquality, oncharacter }: { onclose: () => void; onblur: (on: boolean) => void; onquality: () => void; oncharacter?: () => void } = $props();
+  const who = $derived(IDENTITIES.find((i) => i.k === app.identity));
   let name = $state(app.name);
   const auto = !isPhone();
   const blurValue = $derived(app.motionBlur === null ? 'auto' : app.motionBlur ? 'on' : 'off');
@@ -61,6 +62,12 @@
       <label for="nm">Your name <small>for the greeting when Aura opens</small></label>
       <div class="row"><input id="nm" bind:value={name} maxlength="40" autocomplete="given-name" placeholder="Vedanth" /><button type="submit" class="go" disabled={name.trim() === app.name}>Save</button></div>
     </form>
+    {#if oncharacter}
+      <div class="field">
+        <span class="lbl">Character <small>who stands in your world</small></span>
+        <div class="row"><span class="who"><i style:background={who?.colour}></i>{who?.name}</span><button onclick={oncharacter}>Change character</button></div>
+      </div>
+    {/if}
   </section>
 
   <section>
@@ -223,6 +230,8 @@
   label, .lbl { font-size: 13px; color: var(--text-secondary); }
   small { color: var(--text-muted); font-size: 12px; margin-left: 4px; }
   .row { display: flex; gap: 6px; }
+  .who { flex: 1; display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+  .who i { width: 8px; height: 8px; border-radius: 50%; }
   .row.wrap { flex-wrap: wrap; }
   input:not([type=checkbox]) { flex: 1; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text); font: inherit; }
   .row button, .btn, .close, .backs button { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; font-size: 13px; }
