@@ -48,7 +48,11 @@ export function loadCharacter(id: CharacterId, base = 'characters/'): Promise<Ch
   });
 }
 
-function build(id: CharacterId, root: THREE.Object3D): Character {
+/** Your own character (the creator's body) moving like a chosen identity: its persona, poses and reactions.
+ * `hipsRest` is the body's live rest position for the hips, which moves when the body is reshaped. */
+export function characterFrom(id: CharacterId, root: THREE.Object3D, hipsRest: THREE.Vector3): Character { return build(id, root, hipsRest); }
+
+function build(id: CharacterId, root: THREE.Object3D, hipsRestLive?: THREE.Vector3): Character {
   const bones: Record<string, THREE.Bone> = {}, rest: Record<string, THREE.Quaternion> = {};
   const glowMats: { m: THREE.MeshStandardMaterial; base: number }[] = [];
   let wingMat: THREE.MeshStandardMaterial | null = null;
@@ -78,7 +82,7 @@ function build(id: CharacterId, root: THREE.Object3D): Character {
     if (/Towel/.test(m.name)) m.color.multiplyScalar(0.7); // near-white cloth bloomed into a glowing bar under the rim light
   });
   root.updateMatrixWorld(true);
-  const hips = bones['root'], hipsRest = hips ? hips.position.clone() : new THREE.Vector3();
+  const hips = bones['root'], hipsRest = hipsRestLive ?? (hips ? hips.position.clone() : new THREE.Vector3());
 
   const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _bq = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _ax = new THREE.Vector3();
   const _tw = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);

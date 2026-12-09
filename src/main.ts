@@ -24,4 +24,5 @@ if (perfMode) void (async () => {
 
 if (location.search.includes('posetest')) import('./lib/world/posetest').then((m) => m.run());
 else if (location.search.includes('cinetest')) import('./lib/world/cinetest').then((m) => m.run());
+else if (location.search.includes('bodytest')) import('./lib/creator/bodytest').then((m) => m.run());
 else mount(App, { target: document.getElementById('app')! });
