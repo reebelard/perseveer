@@ -9,7 +9,7 @@
   import { check as checkReminders, notify } from './lib/reminders';
   import WeeklyReview from './lib/ui/WeeklyReview.svelte';
   import { makeCard } from './lib/share';
-  import { saveAs } from './lib/platform';
+  import { saveAs, nativeSetup, onBack } from './lib/platform';
   import { addDays as plusDays } from './lib/time';
   import FocusCard from './lib/ui/FocusCard.svelte';
   import DayOne from './lib/ui/DayOne.svelte';
@@ -381,6 +381,16 @@
       else if (resume) { resume = false; void library.start(); }
     };
     document.addEventListener('visibilitychange', vis);
+    // Android: dark system bars, and the back gesture closes what's open before it leaves the app
+    void nativeSetup();
+    const offBack = onBack(() => {
+      if (sheet) { sheet = null; return true; }
+      if (wallOpen) { wallOpen = false; return true; }
+      if (cmdOpen) { cmdOpen = false; return true; }
+      if (reviewOpen) { reviewOpen = false; return true; }
+      if (tab !== 'day') { tab = 'day'; return true; }
+      return false;
+    });
     // reminders: checked each minute and when Aura goes to the background
     const remind = () => { if (!app.ready || !app.onboarded) return; void checkReminders({ today: app.today, open: Math.max(0, app.mustsTotalAll - app.mustsDoneAll), won: app.wonToday, tomorrowSealed: app.tomorrowSealed, hidden: document.hidden, r: $state.snapshot(app.reminders) }); };
     const remindT = setInterval(remind, 60000); document.addEventListener('visibilitychange', remind);
@@ -396,7 +406,7 @@
         });
       }).catch(() => {});
     }
-    return () => { clearInterval(remindT); document.removeEventListener('visibilitychange', remind); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
+    return () => { void offBack.then((off) => off()); clearInterval(remindT); document.removeEventListener('visibilitychange', remind); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
   });
 </script>
 

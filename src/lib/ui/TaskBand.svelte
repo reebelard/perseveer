@@ -1,12 +1,13 @@
 <script lang="ts">
   import type { Task } from '../db';
+  import { haptic } from '../platform';
   let { task, ontoggle, onremove, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; editable?: boolean } = $props();
   /* touch: a long press reveals remove (the phone's answer to hover) */
   let reveal = $state(false), timer = 0, long = false;
   function down(e: PointerEvent) {
     if (e.pointerType === 'mouse' || !onremove || !editable) return;
     long = false; clearTimeout(timer);
-    timer = window.setTimeout(() => { long = true; reveal = true; navigator.vibrate?.(8); setTimeout(() => (reveal = false), 3500); }, 450);
+    timer = window.setTimeout(() => { long = true; reveal = true; haptic(); setTimeout(() => (reveal = false), 3500); }, 450);
   }
   const up = () => clearTimeout(timer);
   function click() { if (long) { long = false; return; } ontoggle?.(); }

@@ -3,7 +3,9 @@
   import { onMount } from 'svelte';
   import { app } from '../state.svelte';
   import { isPhone, autoPreset, PRESETS, type Preset } from '../world/render';
-  import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup } from '../backup';
+  import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup, counts } from '../backup';
+  let held = $state<Awaited<ReturnType<typeof counts>> | null>(null);
+  void counts().then((c) => (held = c));
   import { isTauri } from '../platform';
   import { sounds, THEMES, type ThemeId } from '../audio/sounds.svelte';
   import { renderPrefs } from '../world/render';
@@ -185,6 +187,7 @@
   <section>
     <h3>Your data</h3>
     <p class="note">Everything (tasks, meals, songs, pictures, settings) lives on this device.{isTauri() ? ' Aura also keeps a copy of your songs and pictures in its own folder and a backup of everything each day (the last 14).' : ''}</p>
+    {#if held}<p class="note">On this device: {held.days} days · {held.tasks} tasks · {held.entries} foods logged · {held.songs} songs · {held.pictures} Wall pictures.</p>{/if}
     <div class="row wrap">
       <button onclick={doExport} disabled={!!busy}>{busy === 'export' ? 'Saving…' : 'Export a backup'}</button>
       <label class="btn">Restore from a file<input type="file" accept=".aura,application/octet-stream" onchange={doRestoreFile} disabled={!!busy} /></label>
