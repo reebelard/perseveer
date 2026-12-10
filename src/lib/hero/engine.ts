@@ -198,13 +198,13 @@ export function motes(cx: number, base: number, t: number, lvl: number, col: str
 export interface Chain { p: { x: number; y: number; px: number; py: number }[]; seg: number; t: number }
 export const chain = (n: number, seg: number): Chain => ({ p: Array.from({ length: n }, (_, i) => ({ x: -i * seg, y: i * 0.5, px: -i * seg, py: i * 0.5 })), seg, t: 0 });
 export function stepChain(ch: Chain, pin: V, dt: number, wind: V, grav = 760, iters = 5) {
-  const p = ch.p; ch.t += dt; const fm = Math.hypot(wind[0], wind[1]) * 0.45; p[0].x = p[0].px = pin[0]; p[0].y = p[0].py = pin[1];
+  const p = ch.p; ch.t += dt; const fm = Math.hypot(wind[0], wind[1]) * 0.7; p[0].x = p[0].px = pin[0]; p[0].y = p[0].py = pin[1];
   for (let i = 1; i < p.length; i++) { const q = p[i], vx = (q.x - q.px) * 0.985, vy = (q.y - q.py) * 0.985; q.px = q.x; q.py = q.y; q.x += vx + wind[0] * dt * dt * (1 + i * 0.12); q.y += vy + (grav + wind[1] + fm * Math.sin(ch.t * 11 - i * 0.85)) * dt * dt; }
   for (let k = 0; k < iters; k++) for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-4, f = (d - ch.seg) / d; if (i === 1) { b.x -= dx * f; b.y -= dy * f; } else { a.x += dx * f * 0.5; a.y += dy * f * 0.5; b.x -= dx * f * 0.5; b.y -= dy * f * 0.5; } }
 }
 export function scarf(ch: Chain, col: string) {
   const p = ch.p, n = p.length, Lft: V[] = [], R: V[] = [];
-  for (let i = 0; i < n; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, w = lerp(7.5, 1.6, i / (n - 1)) / 2; Lft.push([p[i].x - (dy / d) * w, p[i].y + (dx / d) * w]); R.push([p[i].x + (dy / d) * w, p[i].y - (dx / d) * w]); }
+  for (let i = 0; i < n; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, w = lerp(5.2, 1.1, i / (n - 1)) / 2; Lft.push([p[i].x - (dy / d) * w, p[i].y + (dx / d) * w]); R.push([p[i].x + (dy / d) * w, p[i].y - (dx / d) * w]); }
   ctx.fillStyle = col; ctx.beginPath(); Lft.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); for (let i = n - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]); ctx.closePath(); ctx.fill();
   const h = Math.floor(n / 2); ctx.beginPath(); for (let i = h; i < n; i++) { const k = (i - n / 2) / (n / 2); if (i === h) ctx.moveTo(p[i].x, p[i].y); else ctx.lineTo(p[i].x + k * 2.5, p[i].y + k * 4.5); } for (let i = n - 1; i >= h; i--) { const k = (i - n / 2) / (n / 2); ctx.lineTo(p[i].x + k * 2.5 + 1.6 * (1 - k), p[i].y + k * 4.5 + 1.4 * (1 - k)); } ctx.fill();
 }

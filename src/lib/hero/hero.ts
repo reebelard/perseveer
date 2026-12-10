@@ -167,7 +167,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     if (kick > 0.55 && t - lastKick > 0.18) { lastKick = t; pulse = Math.max(pulse, 0.25 * str); }
     pulse *= Math.exp(-dt * 3.2);
     spring(light, 6, phase === 'dark' ? 0 : lightT * (focusOn ? 0.82 : 1), dt);
-    spring(wind, 4, -260 - (f.bass ?? 0) * 900 * str - (cine ? 300 : 0), dt);
+    spring(wind, 4, -260 - (f.bass ?? 0) * 900 * str, dt);
     const lvl = phase === 'dark' ? 0 : (auraT + pulse) * (focusOn ? 0.35 : 1) * (fuel < 1 ? 0.8 + 0.2 * Math.sin(t * 9) * (1 - fuel) + 0.2 * fuel : 1);
     spring(bodyAura, 10, lvl, dt);
     const P = pal(realm, light.x, gradeK), cn = cine, cs = cineState(dt);
@@ -203,7 +203,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     }
     const c: Cam = { x: cam.x.x + (reduce ? 0 : n1(t * 0.5) * 0.8) + n1(t * 38) * shake * cam.h.x / 200, y: cam.y.x + (reduce ? 0 : n1(t * 0.6 + 4) * 0.8) + n1(t * 41 + 3) * shake * cam.h.x / 200, h: cam.h.x, r: cam.r.x };
     /* the scarf follows the neck in the wind */
-    const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [wind.x - dashW * 600, -40]);
+    const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [wind.x - (cs ? cs.fr.vx : 0) * 0.8 - dashW * 300, -40]);
     /* lights in the windows: one per finished task */
     const wins: number[] = []; for (const v of lights.values()) wins.push(v.a * ez(EZ.out, v.born, v.born + 1.6, t) * light.x);
     if (impact) { drawImpact(c, sk, P, impact === 1); return; }
