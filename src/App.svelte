@@ -378,6 +378,8 @@
   /* rewards: earned from your history; what he wears follows the shop (and anything being tried on) */
   let opening = $state<{ got: Got[]; embers: number; pack: Pack } | null>(null);
   async function openPack(pack: Pack, key?: string) { const r = await econ.open(pack, key); if (r) opening = r; }
+  async function openMany(pack: 'daily' | 'chest', n: number) { const r = await econ.openMany(pack, n); if (r) opening = r; }
+  const waitingN = $derived(econ.wallet.dailyLeft + econ.wallet.chestsLeft + econ.wallet.gifts.length);
   $effect(() => { if (app.ready) void econ.load(); });
   $effect(() => { void app.streak; void app.wonToday; if (app.ready) void econ.refresh(); });
   $effect(() => { void worldVersion; const l = econ.look(); if (world && 'setLook' in world) world.setLook(l); });
@@ -602,7 +604,7 @@
         <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
         <button role="tab" aria-selected={tab === 'food'} onclick={() => { foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
         <button role="tab" aria-selected={tab === 'body'} onclick={() => (tab = 'body')}>Body</button>
-        <button role="tab" aria-selected={tab === 'shop'} onclick={() => (tab = 'shop')}>Shop{#if econ.wallet.dailyLeft + econ.wallet.chestsLeft + econ.wallet.gifts.length}<small> · {econ.wallet.dailyLeft + econ.wallet.chestsLeft + econ.wallet.gifts.length}</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'shop'} onclick={() => (tab = 'shop')}>Shop{#if waitingN}<small> · {waitingN > 9 ? '9+' : waitingN}</small>{/if}</button>
         <button role="tab" aria-selected={tab === 'days'} onclick={() => (tab = 'days')}>Days{#if app.streak}<small> · {app.streak}</small>{/if}</button>
       </div>
       {#key tab}
@@ -624,7 +626,7 @@
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else if tab === 'shop'}
-            <ShopPanel onopen={openPack} />
+            <ShopPanel onopen={openPack} onopenmany={openMany} />
           {:else if tab === 'body'}
             <BodyPanel onlens={openLens} />
           {:else}

@@ -47,6 +47,12 @@ class Econ {
     this.log = [...this.log, ev]; await this.save();
     return { got: r.got, embers: r.embers, pack };
   }
+  /** Open several earned packs at once (Daily Packs piling up after time away); one reveal for all of them. */
+  async openMany(pack: 'daily' | 'chest', n: number) {
+    const got: Got[] = []; let embers = 0;
+    for (let i = 0; i < n; i++) { const r = await this.open(pack); if (!r) break; got.push(...r.got); embers += r.embers; }
+    return got.length || embers ? { got, embers, pack: pack as Pack } : null;
+  }
   async buy(it: Item) { if (it.tier > 4 || this.wallet.owned.has(it.id) || this.wallet.grit < PRICE[it.tier]) return false; this.log = [...this.log, { id: uid(), at: Date.now(), k: 'buy', item: it.id, cost: PRICE[it.tier] }]; await this.save(); return true; }
   async craft(it: Item) { if (it.tier > 6 || this.wallet.owned.has(it.id) || this.wallet.shards < CRAFT[it.tier]) return false; this.log = [...this.log, { id: uid(), at: Date.now(), k: 'craft', item: it.id, cost: CRAFT[it.tier] }]; await this.save(); return true; }
   /** AURA: earned with a year of wins and 10 Embers; the Embers are spent, the year is not. */

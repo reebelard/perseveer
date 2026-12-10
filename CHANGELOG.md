@@ -2,6 +2,38 @@
 
 ## Unreleased · The Next Level
 
+### 11 Dec 2026 · The tracker, the climb, the shop and Wall mode
+- **The hero is the stickman:** drawn by our own 2D engine with key poses and locked feet. He runs and jumps the gap
+  between two roofs when you win a day, in five places that change as your days won add up: Streets (Ink), Rooftops
+  (Dusk), the Spire, the Void, AURA. Twelve ways to cross: leaps, vaults over a water tank, climbs up a wall, rolls,
+  slides, kneeling and touch landings. The camera changes with each, and the big milestones always get the climb.
+- **Everything answers the music, physically:** gusts travel across the city from the bass, the wires ring, palms and
+  antennas bend, the scarf and coat stream, lights breathe. Kicks reported twice count once.
+- **Idles:** after a quiet moment he does something on his own (17 of them, unlocked over the first 30 days: shadowbox,
+  push-ups, sitting on the ledge, pacing, meditating, watching the rain or the storm). A broken streak is a fall: he
+  drops, catches the edge, hangs and pulls himself back up. Then "Back."
+- **Tracker essentials:** repeating tasks and habits with their own streaks and pauses; amounts (5 km, 20 pages) with
+  a quick edit; undo for 10 seconds; editing a past day (an edited day earns nothing new); water, weight with a trend
+  line and a projection, lifts with an estimated one-rep max and strength ladders, body measurements; a night line and
+  energy 1 to 5 when you set tomorrow, and patterns from them; the Cookie Jar and the Mirror; a hard-day card the
+  morning after a miss; Lens (progress photos with a ghost overlay, kept behind the Wall's lock); a Today widget and a
+  Done button on reminders for Android; CSV export; a PIN lock; deleting everything (typed, then held).
+- **Grit and the shop:** Grit comes only from real discipline (ticks, macros, won days, streak milestones, chapters,
+  perfect weeks) and is worked out from your history every time, so it can't drift. 43 original items across nine
+  slots and eight tiers (Common to AURA). Packs show their odds and keep their pity counters; duplicates become
+  Shards; Shards craft anything up to Ascendant. AURA items are earned with 365 days won and 10 Embers, never bought. No real money.
+  Piled-up Daily Packs can be opened ten at a time.
+- **Outfits and rarity:** scarves, coats, hoods, bands, wraps, shoes, trails, auras and props (a pull-up bar, a plant that
+  grows with your streak, a speaker that thumps with the bass, a bag that swings on the kick, a neon sign). Rare and up
+  catch the rim light; Mythic and up get a sigil and glowing eyes; Ascendant gets rays; AURA cracks the air.
+- **Wall mode:** your pictures as a film in five places, plus the old film. On the Rooftop he walks along the stair-room
+  wall, stops at a picture, looks up, and the camera pushes in; the realm styles the wall (Ink paste-ups, Dusk posters
+  with a neon frame, Void frames of light). Gallery, Billboards, Polaroids and Constellation too. Changes land on
+  downbeats, a drop brings up the pinned picture, captions show under each moment, Cookie Jar and Mirror notes sit
+  between pictures, and "Your climb" adds your won days' final frames.
+- **Battery:** the stage drops to 30 fps after 45 s untouched and 10 fps after 3 minutes; Wall mode decodes only what's
+  in view.
+
 ### 8 Dec 2026 · First Light removed
 - First Light is gone from the app: his character, his terrace and backdrop, his reactions, celebrations and motion
   clips, his select station, and his build scripts. Anyone who had picked him lands on the hero. The other six keep

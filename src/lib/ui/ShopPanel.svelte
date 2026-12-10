@@ -7,7 +7,7 @@
   import { app } from '../state.svelte';
   import { CATALOG, TIERS, TIER_COLOR, PRICE, CRAFT, COST, ODDS, VOID_SLOT, PITY, SLOTS, AURA_ITEMS, auraReady, type Item, type Pack } from '../econ/econ';
   import { sounds } from '../audio/sounds.svelte';
-  let { onopen }: { onopen: (pack: Pack, key?: string) => void } = $props();
+  let { onopen, onopenmany }: { onopen: (pack: Pack, key?: string) => void; onopenmany?: (pack: 'daily' | 'chest', n: number) => void } = $props();
   let view = $state<'shop' | 'book'>('shop'), odds = $state<Pack | null>(null), slot = $state<string>('all'), busy = $state(false);
   const w = $derived(econ.wallet);
   $effect(() => { void econ.refresh(); });
@@ -31,7 +31,7 @@
     {#if w.dailyLeft || w.chestsLeft || w.gifts.length}
       <section class="waiting">
         <p class="label">Earned, waiting for you</p>
-        {#if w.dailyLeft}<button class="row" onclick={() => onopen('daily')}><span>Daily Pack{w.dailyLeft > 1 ? ` × ${w.dailyLeft}` : ''}<small>for a won day · 1 item</small></span><em>Open</em></button>{/if}
+        {#if w.dailyLeft}<div class="pair"><button class="row" onclick={() => onopen('daily')}><span>Daily Pack{w.dailyLeft > 1 ? ` × ${w.dailyLeft}` : ''}<small>for a won day · 1 item</small></span><em>Open</em></button>{#if w.dailyLeft > 1 && onopenmany}<button class="many" onclick={() => onopenmany('daily', Math.min(10, w.dailyLeft))}>Open {Math.min(10, w.dailyLeft)}</button>{/if}</div>{/if}
         {#if w.chestsLeft}<button class="row" onclick={() => onopen('chest')}><span>Weekly Chest{w.chestsLeft > 1 ? ` × ${w.chestsLeft}` : ''}<small>a perfect week · one Rare or better</small></span><em>Open</em></button>{/if}
         {#each w.gifts as gft (gft.key)}<button class="row" onclick={() => onopen('gift', gft.key)}><span style:color={TIER_COLOR[gft.tier]}>{art(TIERS[gft.tier])} {TIERS[gft.tier]} item<small>for {gft.why}</small></span><em>Open</em></button>{/each}
       </section>
@@ -110,6 +110,8 @@
   .seg { margin-left: auto; display: flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
   .seg button { min-height: 32px; padding: 0 10px; border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 12px; }
   .seg button[aria-selected='true'] { background: var(--surface-raised); color: var(--text); }
+  .pair { display: flex; gap: 6px; } .pair .row { flex: 1; }
+  .many { min-height: 48px; padding: 0 14px; border: 1px solid var(--id); border-radius: var(--radius-sm); background: rgba(13,12,11,.6); color: var(--text); cursor: pointer; font: inherit; font-style: italic; }
   .waiting .row { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 0 12px; border: 1px solid var(--id); border-radius: var(--radius-sm); background: rgba(13,12,11,.6); color: var(--text); cursor: pointer; text-align: left; font: inherit; }
   .row span { display: flex; flex-direction: column; } .row small { color: var(--text-muted); font-size: 12px; } .row em { font-style: normal; font-weight: 600; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
