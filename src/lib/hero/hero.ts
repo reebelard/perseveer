@@ -68,13 +68,13 @@ Object.assign(AIR[1], { sp: 172, nk: 172, hd: -4, ua1: -110, fa1: -140, ua2: 110
 Object.assign(AIR[2], { sp: 160, nk: 162, hd: 6, ua1: 50, fa1: 75, ua2: -70, fa2: -50, th1: 75, sh1: 20, ft1: 100, th2: 55, sh2: 10, ft2: 95 });
 const airPose = (u: number) => (u < 0.45 ? lp(AIR[0], AIR[1], EZ.sine(u / 0.45)) : lp(AIR[1], AIR[2], EZ.sine(clamp((u - 0.45) / 0.4, 0, 1))));
 interface Foot { pl: boolean; px: number; py: number; ax: number; ay: number; fa: number; th: number; sh: number; sx: number; sy: number; th0: number; sh0: number; lt: number }
-interface Mover { plan?: Plan; rot: number; vt0: number; x: number; y: number; vx: number; vy: number; acc: number; ph: number; gg: number; mode: 'gait' | 'pre' | 'air' | 'land' | 'vault' | 'roll' | 'slide'; feet: Foot[]; hy: Spr; sp: Spr; nk: Spr; dash: Spr; pose: Pose; jt: number; lgy: number; air: { t: number; p0: Pose }; land: { t: number; x0: number; vx: number; h0: number; p0: Pose; gy: number; fA: V[]; f: V[] } | null; dust: { x: number; y: number; t: number }[]; vt: (t: number) => number }
+export interface Mover { plan?: Plan; rot: number; vt0: number; x: number; y: number; vx: number; vy: number; acc: number; ph: number; gg: number; mode: 'gait' | 'pre' | 'air' | 'land' | 'vault' | 'roll' | 'slide'; feet: Foot[]; hy: Spr; sp: Spr; nk: Spr; dash: Spr; pose: Pose; jt: number; lgy: number; air: { t: number; p0: Pose }; land: { t: number; x0: number; vx: number; h0: number; p0: Pose; gy: number; fA: V[]; f: V[] } | null; dust: { x: number; y: number; t: number }[]; vt: (t: number) => number }
 const foot = (x: number, gy: number): Foot => ({ pl: true, px: x, py: gy - AH, ax: x, ay: gy - AH, fa: 92, th: 0, sh: 0, sx: 0, sy: 0, th0: 0, sh0: 0, lt: 0 });
-function mover(x: number, vt: (t: number) => number): Mover {
+export function mover(x: number, vt: (t: number) => number): Mover {
   const gy = ground(x), y0 = gy - AH - legLen(B) * 0.982;
   return { rot: 0, vt0: 0, x, y: y0, vx: 0, vy: 0, acc: 0, ph: 0, gg: 0, mode: 'gait', feet: [foot(x + 9, gy), foot(x - 10, gy)], hy: { x: y0 }, sp: { x: 181 }, nk: { x: 183 }, dash: { x: 0 }, pose: { ...PO.presence }, jt: 0, lgy: gy, air: { t: 0, p0: PO.presence }, land: null, dust: [], vt };
 }
-function stepMover(S: Mover, t: number, dt: number) {
+export function stepMover(S: Mover, t: number, dt: number) {
   const Lg = legLen(B);
   if (S.mode === 'gait' || S.mode === 'pre') {
     const acc = clamp((S.vt(t) - S.vx) * 3.2, -520, 420); S.acc = acc; S.vx = Math.max(0, S.vx + acc * dt); S.x += S.vx * dt;

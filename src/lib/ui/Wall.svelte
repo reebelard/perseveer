@@ -8,8 +8,11 @@
   import { fade, fly } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import { wall, type Pic } from '../wall/wall.svelte';
+  import { db } from '../db';
   import { attack, release, dur, reduced } from '../motion';
   import Admire from './Admire.svelte';
+  import WallMode from './WallMode.svelte';
+  let mode = $state(false), capText = $state('');
 
   let { onclose, onnotes }: { onclose: () => void; onnotes?: () => void } = $props();
   let arrange = $state(false), lit = $state<number | null>(null), focus = $state<Pic | null>(null), full = $state<string | null>(null);
@@ -59,7 +62,7 @@
   /* bring one forward: it flies from its place on the wall to the centre */
   let from: DOMRect | null = null;
   async function open(p: Pic, el: HTMLElement) {
-    from = el.getBoundingClientRect(); confirmRm = false; focus = p; full = null;
+    from = el.getBoundingClientRect(); confirmRm = false; focus = p; full = null; void loadCap(p.id);
     full = await wall.full(p.id);
   }
   $effect(() => {
@@ -69,14 +72,16 @@
     figure.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${sx})`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 560, easing: 'cubic-bezier(.45,0,.15,1)' });
     from = null;
   });
-  function close() { if (full) URL.revokeObjectURL(full); full = null; focus = null; }
-  function step2(d: number) { if (!focus) return; const i = shown.findIndex((p) => p.id === focus!.id); const n = shown[(i + d + shown.length) % shown.length]; if (full) URL.revokeObjectURL(full); focus = n; full = null; wall.full(n.id).then((u) => (full = u)); }
+  async function loadCap(id: number) { capText = (await db.pictures.get(id))?.caption ?? ''; }
+  function saveCap() { if (focus) void wall.caption(focus.id, capText); }
+  function close() { saveCap(); if (full) URL.revokeObjectURL(full); full = null; focus = null; }
+  function step2(d: number) { if (!focus) return; saveCap(); const i = shown.findIndex((p) => p.id === focus!.id); const n = shown[(i + d + shown.length) % shown.length]; if (full) URL.revokeObjectURL(full); focus = n; full = null; void loadCap(n.id); wall.full(n.id).then((u) => (full = u)); }
 
   onMount(() => {
     wall.load().then(nextLit);
     const t = setInterval(nextLit, rm ? 12000 : 7000);
     const key = (e: KeyboardEvent) => {
-      if (admire != null) return;
+      if (admire != null || mode) return;
       if (e.key === 'Escape') { if (focus) close(); else onclose(); }
       if (focus && e.key === 'ArrowRight') step2(1); if (focus && e.key === 'ArrowLeft') step2(-1);
     };
@@ -96,7 +101,7 @@
     <div><div class="label">Wall</div><h2 class="title">{wall.pics.length ? 'What keeps you going.' : 'Your wall is empty.'}</h2></div>
     <div class="actions">
       <label class="btn add">Add pictures<input type="file" accept="image/*" multiple onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) wall.add([...f]); }} /></label>
-      {#if wall.pics.length > 1}<button class="btn film" onclick={() => { arrange = false; admire = 0; }}>Admire</button>{/if}
+      {#if wall.pics.length}<button class="btn film" onclick={() => { arrange = false; mode = true; }}>Wall mode</button>{/if}
       {#if wall.pics.length}<button class="btn" aria-pressed={arrange} onclick={() => (arrange = !arrange)}>{arrange ? 'Done' : 'Arrange'}</button>{/if}
       {#if onnotes}<button class="btn" onclick={onnotes}>Cookie Jar · Mirror</button>{/if}
       <button class="btn" onclick={onclose}>Close</button>
@@ -137,11 +142,12 @@
     <div class="focus" role="dialog" aria-label="Picture" transition:fade={{ duration: dur(320), easing: release }}>
       <button class="scrim" aria-label="Back to the wall" onclick={close}></button>
       <img bind:this={figure} src={full ?? focus.thumb} alt="" class="big" style:aspect-ratio={focus.w + ' / ' + focus.h} onpointerdown={sdown} onpointerup={sup} draggable="false" />
+      <input class="capin" maxlength="120" placeholder="Why this one? (shows in Wall mode)" aria-label="Caption" bind:value={capText} onchange={saveCap} onkeydown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }} in:fly={{ y: 8, duration: dur(400), delay: dur(160), easing: attack }} />
       <div class="bar" in:fly={{ y: 8, duration: dur(400), delay: dur(200), easing: attack }}>
         <button onclick={() => step2(-1)} aria-label="Previous picture">‹</button>
         <button aria-pressed={focus.pinned} class:on={focus.pinned} onclick={() => { wall.pin(focus!.id, !focus!.pinned); focus = { ...focus!, pinned: !focus!.pinned }; }}>{focus.pinned ? '★ Pinned' : '☆ Pin'}</button>
         {#if confirmRm}<button class="warn" onclick={() => { wall.remove(focus!.id); close(); }}>Remove it</button>{:else}<button onclick={() => (confirmRm = true)}>Remove</button>{/if}
-        <button onclick={() => { const i = shown.findIndex((p) => p.id === focus!.id); close(); admire = Math.max(0, i); }}>Admire from here</button>
+        <button onclick={() => { const i = shown.findIndex((p) => p.id === focus!.id); close(); admire = Math.max(0, i); }}>Film from here</button>
         <button onclick={close}>Close</button>
         <button onclick={() => step2(1)} aria-label="Next picture">›</button>
       </div>
@@ -149,6 +155,7 @@
   {/if}
 </div>
 {#if admire != null}<Admire pics={shown} start={admire} onclose={() => (admire = null)} />{/if}
+{#if mode}<WallMode onclose={() => (mode = false)} />{/if}
 
 <style>
   .wallroom { position: fixed; inset: 0; z-index: 30; background: radial-gradient(120% 90% at 50% 40%, #16130f, #050504); overflow: hidden; --rx: 0deg; --ry: 0deg; perspective: 1400px; }
@@ -195,6 +202,7 @@
   .focus { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; }
   .scrim { position: absolute; inset: 0; border: 0; background: rgba(5,5,4,.86); cursor: zoom-out; }
   .big { touch-action: pan-y; user-select: none; position: relative; max-width: 84vw; max-height: 74vh; width: auto; height: auto; border-radius: 4px; box-shadow: 0 40px 120px -30px #000, 0 0 0 1px rgba(243,230,207,.06); }
+  .capin { position: absolute; bottom: calc(max(4vh, 18px) + 52px); left: 50%; transform: translateX(-50%); width: min(460px, 86vw); min-height: 40px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.85); color: var(--text-primary); font: inherit; font-size: 14px; text-align: center; }
   .bar { position: absolute; bottom: max(4vh, 18px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
   .bar button { min-height: 40px; min-width: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.8); color: var(--text-secondary); cursor: pointer; font-size: 13px; }
   .bar button.on { color: var(--won-text); }
