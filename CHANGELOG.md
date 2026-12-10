@@ -23,7 +23,7 @@
   slots and eight tiers (Common to AURA). Packs show their odds and keep their pity counters; duplicates become
   Shards; Shards craft anything up to Ascendant. AURA items are earned with 365 days won and 10 Embers, never bought. No real money.
   Piled-up Daily Packs can be opened ten at a time.
-- **Outfits and rarity:** scarves, coats, hoods, bands, wraps, shoes, trails, auras and props (a pull-up bar, a plant that
+- **Outfits and rarity:** scarves, coats, hoods, bands, wraps, shoes, trails, glows and props (a pull-up bar, a plant that
   grows with your streak, a speaker that thumps with the bass, a bag that swings on the kick, a neon sign). Rare and up
   catch the rim light; Mythic and up get a sigil and glowing eyes; Ascendant gets rays; AURA cracks the air.
 - **Wall mode:** your pictures as a film in five places, plus the old film. On the Rooftop he walks along the stair-room

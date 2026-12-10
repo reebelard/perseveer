@@ -15,7 +15,7 @@ export const PRICE = [120, 240, 600, 1500, 4000];
 export type Slot = 'scarf' | 'coat' | 'hood' | 'wraps' | 'band' | 'shoes' | 'aura' | 'trail' | 'prop';
 export const SLOTS: { k: Slot; name: string }[] = [
   { k: 'scarf', name: 'Scarf' }, { k: 'coat', name: 'Coat' }, { k: 'hood', name: 'Hood' }, { k: 'wraps', name: 'Wraps' }, { k: 'band', name: 'Headband' },
-  { k: 'shoes', name: 'Shoes' }, { k: 'aura', name: 'Aura' }, { k: 'trail', name: 'Trail' }, { k: 'prop', name: 'Rooftop' }
+  { k: 'shoes', name: 'Shoes' }, { k: 'aura', name: 'Glow' }, { k: 'trail', name: 'Trail' }, { k: 'prop', name: 'Rooftop' }
 ];
 export interface Item { id: string; name: string; slot: Slot; tier: number; color: string; lore: string; realm?: 'ink' | 'dusk' | 'void' }
 
