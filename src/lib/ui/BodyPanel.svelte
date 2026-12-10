@@ -31,6 +31,14 @@
     return { dots: pts.map((p) => [x(p.date), y(p.kg)]), line: tl.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.kg).toFixed(1)}`).join(''), goal: app.weightGoal ? y(app.weightGoal) : null, lo, hi };
   });
 
+  /* ---------- measurements ---------- */
+  const PARTS = ['Waist', 'Chest', 'Arm', 'Thigh', 'Hips'];
+  const mIn = $state<Record<string, string>>({});
+  const lastM = (k: string) => { for (let i = app.measures.length - 1; i >= 0; i--) if (app.measures[i].m[k] != null) return app.measures[i]; return null; };
+  const firstM = (k: string) => app.measures.find((x) => x.m[k] != null) ?? null;
+  function saveM(e: Event) { e.preventDefault(); const m: Record<string, number> = {}; for (const k of PARTS) { const v = parseFloat((mIn[k] ?? '').replace(',', '.')); if (v > 0) m[k] = v; } void app.saveMeasures(m); for (const k of PARTS) mIn[k] = ''; sounds.play('confirm'); }
+  let { onlens }: { onlens?: () => void } = $props();
+
   /* ---------- strength ---------- */
   let pick = $state(''), newKind = $state<ExKind>('body'), tplName = $state(''), saving = $state(false);
   const known = $derived(new Set(app.exercises.map((e) => e.name.toLowerCase())));
@@ -113,6 +121,20 @@
     {/if}
   </section>
 
+  <!-- measurements and Lens -->
+  <section class="card">
+    <p class="label">Measurements <small>cm</small></p>
+    <form class="meas" onsubmit={saveM}>
+      {#each PARTS as k (k)}
+        {@const l = lastM(k)}{@const f = firstM(k)}
+        <label><span>{k}</span><input inputmode="decimal" bind:value={mIn[k]} placeholder={l ? String(l.m[k]) : '—'} aria-label={k + ' in cm'} />
+          {#if l && f && l.date !== f.date}{@const d = l.m[k] - f.m[k]}<small class:down={d < 0}>{d > 0 ? '+' : ''}{d.toFixed(1)}</small>{/if}</label>
+      {/each}
+      <button class="go" disabled={!PARTS.some((k) => (mIn[k] ?? '').trim())}>Save</button>
+    </form>
+    {#if onlens}<button class="big lensb" onclick={onlens}>Lens <small>progress photos, same pose each time</small></button>{/if}
+  </section>
+
   <!-- strength -->
   <section class="card">
     <p class="label">Strength <small>{app.lifts.reduce((a, l) => a + l.sets.length, 0)} sets today</small></p>
@@ -184,6 +206,12 @@
   .stats { margin: 0; display: flex; gap: var(--space-4); flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); }
   .stats b { font-size: 17px; color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
   .note { margin: 0; font-size: 13px; color: var(--text-secondary); }
+  .meas { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; align-items: end; }
+  .meas label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--text-muted); position: relative; }
+  .meas input { width: 100%; }
+  .meas small { position: absolute; right: 8px; bottom: 11px; font-size: 11px; color: var(--text-secondary); } .meas small.down { color: #7fc79a; }
+  .meas .go { min-height: 40px; }
+  .lensb { flex-direction: row; gap: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chips button { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
   .ex { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); }

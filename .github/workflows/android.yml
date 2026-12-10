@@ -33,6 +33,8 @@ jobs:
           npx --yes @capacitor/assets@4.0.0 generate --android \
             --iconBackgroundColor '#08070a' --iconBackgroundColorDark '#08070a' \
             --splashBackgroundColor '#08070a' --splashBackgroundColorDark '#08070a'
+      - name: Home-screen widget and camera permission
+        run: python3 tools/android/patch.py
       - run: npx cap sync android
       - name: Build the APK
         working-directory: android

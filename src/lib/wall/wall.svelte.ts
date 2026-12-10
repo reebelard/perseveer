@@ -23,7 +23,7 @@ class Wall {
   private urls = new Map<number, string>();
 
   async load() {
-    const all = await db.pictures.orderBy('order').toArray();
+    const all = (await db.pictures.orderBy('order').toArray()).filter((p) => !p.lens);
     for (const [id, u] of this.urls) if (!all.some((p) => p.id === id)) { URL.revokeObjectURL(u); this.urls.delete(id); }
     this.pics = all.map((p) => ({ id: p.id!, name: p.name, w: p.w, h: p.h, order: p.order, pinned: p.pinned, thumb: this.url(p) }));
   }
@@ -41,6 +41,14 @@ class Wall {
       await this.load();
     }
   }
+  /** A Lens progress photo: resized like the Wall's, kept off the Wall, dated. */
+  async addLens(file: Blob, date: string) {
+    const r = await resize(file); if (!r.thumb || !r.full) throw new Error(r.error ?? 'That photo could not be read.');
+    const id = await db.pictures.add({ name: `Lens ${date}`, thumb: r.thumb, full: r.full, w: r.w!, h: r.h!, addedAt: Date.now(), order: -1, pinned: false, lens: date });
+    void mirrorPicture(id, r.thumb, r.full); return id;
+  }
+  async lensPhotos() { return (await db.pictures.filter((p) => !!p.lens).toArray()).sort((a, b) => (a.lens! < b.lens! ? -1 : a.lens! > b.lens! ? 1 : a.addedAt - b.addedAt)); }
+  async caption(id: number, text: string) { const c = text.trim().slice(0, 120); await db.pictures.update(id, { caption: c || undefined }); }
   async remove(id: number) { await db.pictures.delete(id); void unmirrorPicture(id); await this.load(); }
   async pin(id: number, v: boolean) { await db.pictures.update(id, { pinned: v }); const p = this.pics.find((x) => x.id === id); if (p) p.pinned = v; }
   async reorder(ids: number[]) {
@@ -56,7 +64,7 @@ class Wall {
     if (!this.pics.length) return null;
     const today = dayKey();
     if ((await getSetting<string | null>('wallMomentOn', null)) === today) return null;
-    const all = await db.pictures.toArray();
+    const all = (await db.pictures.toArray()).filter((p) => !p.lens);
     const unseen = all.filter((p) => !p.shownOn); const pool = unseen.length ? unseen : all;
     if (!unseen.length) await db.pictures.toCollection().modify((p: Picture) => { delete p.shownOn; });
     const weighted = pool.flatMap((p) => (p.pinned ? [p, p, p] : [p]));

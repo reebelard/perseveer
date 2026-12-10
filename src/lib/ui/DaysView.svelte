@@ -11,6 +11,7 @@
   import { attack, release, dur } from '../motion';
   import { MILESTONES } from '../world/cinema';
   import { share, fmtAmount } from '../routines';
+  import { patterns } from '../patterns';
 
   import DayOne from './DayOne.svelte';
   let { onfood, onreplay, onreview, ondayone, open }: { onfood: (date: string) => void; onreplay?: (date: string) => void; onreview?: () => void; ondayone?: () => void; open?: string } = $props();
@@ -205,6 +206,7 @@
             </ul>
             {#if rec.date < app.today}<p class="none">Tap a task to correct it. A changed day shows as edited.</p>{/if}
           {:else}<p class="none">No tasks were planned.</p>{/if}
+          {#if rec.line || rec.energy}<p class="meta"><span>Night</span>{rec.line ? `“${rec.line}”` : ''}{rec.line && rec.energy ? ' · ' : ''}{rec.energy ? `energy ${rec.energy} of 5` : ''}</p>{/if}
           {#if detail.entries.length}
             {@const tot = detail.entries.reduce((a, e) => ({ k: a.k + e.kcal, p: a.p + e.p, c: a.c + e.c, f: a.f + e.f }), { k: 0, p: 0, c: 0, f: 0 })}
             {@const t = app.targets}
@@ -223,6 +225,11 @@
           <p class="meta"><span>Song</span>{detail.song ?? (rec.status === 'won' ? 'No song was playing.' : '—')}</p>
         {/if}
       </div>
+    {/if}
+
+    {#if data}
+      {@const pats = patterns(data.days, app.waterTarget)}
+      {#if pats.length}<section class="block"><h4>Patterns</h4>{#each pats as p (p)}<p class="pat">{p}</p>{/each}</section>{/if}
     {/if}
 
     <!-- streaks over time -->
@@ -361,6 +368,7 @@
   .tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-muted); }
   .tasks li { display: flex; align-items: center; gap: 8px; }
   .tasks li.done { color: var(--text); }
+  .pat { margin: 0 0 6px; font-size: 13px; color: var(--text-secondary); }
   .tasks .et { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; margin: 0 -6px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .tasks .et small { margin-left: auto; }
   @media (hover: hover) { .tasks .et:hover { border-color: var(--line); color: var(--text); } }

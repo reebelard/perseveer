@@ -43,16 +43,19 @@
   import AmountEdit from './lib/ui/AmountEdit.svelte';
   import TaskInfo from './lib/ui/TaskInfo.svelte';
   import BodyPanel from './lib/ui/BodyPanel.svelte';
+  import NotesSheet from './lib/ui/NotesSheet.svelte';
+  import LensView from './lib/ui/LensView.svelte';
   import PinPad from './lib/ui/PinPad.svelte';
   import { lock } from './lib/lock.svelte';
   import { onTaskAction } from './lib/reminders';
+  import { updateWidget } from './lib/widget';
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
   let world: World | Hero | null = null, worldOf = '';
   const band = library.band;
   let tab = $state<'day' | 'food' | 'body' | 'days'>('day'), foodDay = $state(app.today);
-  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | null>(null), wallOpen = $state(false);
+  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | 'jar' | 'mirror' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean; grade?: 'gold' | 'dawn' | null } | null>(null), sealNudge = $state(false);
@@ -133,10 +136,11 @@
   /* ---------- the day pushed into the world and the band ---------- */
   /* repeats and habits: the sheet opens with what was typed; amounts open a small editor under their band */
   /* the Wall's lock: a PIN first when one is set; it locks again when Aura goes to the background */
-  let pinOpen = $state(false);
-  function openWall() { if (lock.isOpen()) { lock.touch(); wallOpen = true; } else pinOpen = true; }
+  let pinOpen = $state(false), lensOpen = $state(false), pinFor = $state<'wall' | 'lens'>('wall');
+  function openWall() { if (lock.isOpen()) { lock.touch(); wallOpen = true; } else { pinFor = 'wall'; pinOpen = true; } }
+  function openLens() { if (lock.isOpen()) { lock.touch(); lensOpen = true; } else { pinFor = 'lens'; pinOpen = true; } }
   $effect(() => { void lock.load(); });
-  $effect(() => { const relock = () => { if (document.hidden) { lock.relock(); if (lock.on) wallOpen = false; } }; document.addEventListener('visibilitychange', relock); return () => document.removeEventListener('visibilitychange', relock); });
+  $effect(() => { const relock = () => { if (document.hidden) { lock.relock(); if (lock.on) { wallOpen = false; lensOpen = false; } } }; document.addEventListener('visibilitychange', relock); return () => document.removeEventListener('visibilitychange', relock); });
   let infoOpen = $state<string | null>(null);
   let repeatDraft = $state<{ title: string; kind: 'must' | 'extra' } | null>(null), amountOpen = $state<string | null>(null);
   function setAmount(t: (typeof app.tasks)[number], got: number) {
@@ -156,6 +160,7 @@
     const marks: Mark[] = app.tasks.filter((x) => x.done).map((x) => ({ key: x.uid!, kind: x.kind }));
     if (app.foodCounts && app.foodDone) marks.push({ key: 'food-' + app.today, kind: 'food' });
     world?.setMarks(marks);
+    updateWidget({ day: app.dayNumber, done: app.mustsDoneAll, total: app.mustsTotalAll, won: app.wonToday, streak: app.streak, musts: app.musts.map((x) => ({ t: x.title, d: x.done })) });
   }
   function after(wonNow: boolean) {
     pushDay();
@@ -555,6 +560,13 @@
           <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
         </div>
       {/if}
+      {#if app.hardDay && !app.pendingMiss}
+        <div class="jar" in:fly={{ y: -8, duration: dur(500), easing: attack }}>
+          {#if app.jarForToday}<p><span class="label">From your Cookie Jar</span>{app.jarForToday.text}</p>
+          {:else}<p><span class="label">Hard day</span>Yesterday slipped. Write down a win you've earned, so the next hard day has something to read.</p>{/if}
+          <button onclick={() => (sheet = 'jar')}>{app.jarForToday ? 'Open the jar' : 'Add a win'}</button>
+        </div>
+      {/if}
       {#if app.pendingMiss}
         <div class="miss" role="alert" in:fly={{ y: -8, duration: dur(500), easing: attack }}>
           <p><strong>Yesterday slipped.</strong> Your streak, your call.</p>
@@ -586,7 +598,7 @@
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else if tab === 'body'}
-            <BodyPanel />
+            <BodyPanel onlens={openLens} />
           {:else}
             <DaysView ondayone={startDayOne} onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, 'replay')} />
           {/if}
@@ -648,8 +660,10 @@
 {/if}
 <p class="verdict" class:on={!!logged} aria-live="polite">{logged ? 'Logged.' : ''}<small>{logged ?? ''}</small></p>
 
-{#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
-{#if pinOpen}<PinPad onok={() => { pinOpen = false; wallOpen = true; }} oncancel={() => (pinOpen = false)} />{/if}
+{#if wallOpen}<Wall onclose={() => (wallOpen = false)} onnotes={() => (sheet = 'jar')} />{/if}
+{#if sheet === 'jar' || sheet === 'mirror'}<NotesSheet start={sheet === 'jar' ? 'cookieJar' : 'mirror'} onclose={() => (sheet = null)} />{/if}
+{#if pinOpen}<PinPad onok={() => { pinOpen = false; if (pinFor === 'lens') lensOpen = true; else wallOpen = true; }} oncancel={() => (pinOpen = false)} />{/if}
+{#if lensOpen}<LensView onclose={() => (lensOpen = false)} />{/if}
 {#if app.perfOverlay}<PerfOverlay />{/if}
 {#if intro === 'on' || intro === 'opening'}
   <Intro name={app.name} label={introLabel} colour={app.colour} short={introShort} ready={worldReadyP} {needsTap} onopen={introOpen} ondone={() => (intro = 'done')} />
@@ -732,6 +746,9 @@
   .in { opacity: 0; transform: translateX(-12px); clip-path: inset(0 100% 0 0); transition: opacity 600ms var(--ease-attack), transform 700ms var(--ease-attack), clip-path 900ms var(--ease-release); }
   .in.on { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
   .primary { align-self: flex-start; min-height: 46px; padding: 0 var(--space-6); border-radius: var(--radius-sm); border: 1px solid var(--id); background: var(--id); color: var(--on-light); font-weight: 500; cursor: pointer; }
+  .jar { display: flex; align-items: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-left: 2px solid var(--id); border-radius: var(--radius-sm); background: rgba(13,12,11,.6); }
+  .jar p { flex: 1; margin: 0; font-size: 14px; color: var(--text); } .jar .label { display: block; margin-bottom: 2px; }
+  .jar button { min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
   /* the last log, for 10 seconds, with a way back; a hairline runs out with the time */
   .undo { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 92px); transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px;
     max-width: min(440px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border-radius: var(--radius-sm); background: rgba(26,23,20,.96); border: 1px solid var(--line); overflow: hidden; font-size: 13px; color: var(--text-secondary); }

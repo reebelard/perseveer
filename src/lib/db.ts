@@ -25,6 +25,9 @@ export interface Day {
   water?: number;         // ml drunk
   weight?: number;        // kg, the day's weigh-in
   lifts?: Lift[];         // the strength log: sets per exercise
+  line?: string;          // the night ritual's line: what won today
+  energy?: number;        // 1..5, an optional check-in
+  measure?: Record<string, number>; // tape measurements, cm
 }
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
 export type Mood = 'aggressive' | 'calm' | 'warm' | 'dark' | 'euphoric';
@@ -35,7 +38,11 @@ export interface Song { id?: number; name: string; blob: Blob; addedAt: number; 
 /** A sound theme, imported or downloaded, kept whole on the device. */
 export interface SoundPack { id: string; name: string; version: number; blob: Blob; credit: string; addedAt: number }
 /** A motivation-wall picture: a small and a screen-size copy, made on import. The original file is not kept. */
-export interface Picture { id?: number; name: string; thumb: Blob; full: Blob; w: number; h: number; addedAt: number; order: number; pinned: boolean; shownOn?: string; }
+export interface Picture { id?: number; name: string; thumb: Blob; full: Blob; w: number; h: number; addedAt: number; order: number; pinned: boolean; shownOn?: string;
+  /** a Lens progress photo (kept off the Wall, behind the same lock); the day it was taken */
+  lens?: string;
+  /** a line under the picture on the Wall, in your words */
+  caption?: string; }
 export interface Setting { key: string; value: unknown; }
 /** A won day's final frame: a small copy for the reel in Days and the full-size one for saving. */
 export interface Frame { date: string; thumb: Blob; full: Blob; grade?: 'gold' | 'dawn'; at: number }

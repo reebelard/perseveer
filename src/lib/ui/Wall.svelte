@@ -11,7 +11,7 @@
   import { attack, release, dur, reduced } from '../motion';
   import Admire from './Admire.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
+  let { onclose, onnotes }: { onclose: () => void; onnotes?: () => void } = $props();
   let arrange = $state(false), lit = $state<number | null>(null), focus = $state<Pic | null>(null), full = $state<string | null>(null);
   let confirmRm = $state(false), dragging = $state<number | null>(null), admire = $state<number | null>(null);
   /* swipe through pictures in the close-up */
@@ -98,6 +98,7 @@
       <label class="btn add">Add pictures<input type="file" accept="image/*" multiple onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) wall.add([...f]); }} /></label>
       {#if wall.pics.length > 1}<button class="btn film" onclick={() => { arrange = false; admire = 0; }}>Admire</button>{/if}
       {#if wall.pics.length}<button class="btn" aria-pressed={arrange} onclick={() => (arrange = !arrange)}>{arrange ? 'Done' : 'Arrange'}</button>{/if}
+      {#if onnotes}<button class="btn" onclick={onnotes}>Cookie Jar · Mirror</button>{/if}
       <button class="btn" onclick={onclose}>Close</button>
     </div>
   </header>

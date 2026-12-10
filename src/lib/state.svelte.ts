@@ -5,7 +5,8 @@ import { dayKey, addDays } from './time';
 import { trend, DEFAULT_EXERCISES, best as bestBefore, score, ladderReady, type Weigh, type Lift, type LiftSet, type LiftDay, type Exercise, type ExKind } from './body';
 import { due, weekly, weekStart, makeTask, streak, parseAmount, share, fmtAmount, type Routine } from './routines';
 
-export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; edited?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
+export interface Note { id: string; text: string; at: number }
+export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; edited?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number; line?: string; energy?: number; water?: number; weight?: number }
 export interface Identity { k: string; name: string; colour: string; world: string | null; line: string }
 export const IDENTITIES: Identity[] = [
   { k: 'hero', name: 'The hero', colour: '#d9a441', world: 'storm ruins', line: 'Stands up when it counts.' },
@@ -96,6 +97,14 @@ class App {
   exercises = $state<Exercise[]>([...DEFAULT_EXERCISES]);
   liftTemplates = $state<{ name: string; ex: string[] }[]>([]);
   weightTrend = $derived(trend(this.weights));
+  /** tape measurements over time, cm */
+  measures = $state<{ date: string; m: Record<string, number> }[]>([]);
+  /** Goggins mode: past wins to read on hard days, and the hard truths and goals */
+  cookieJar = $state<Note[]>([]);
+  mirror = $state<Note[]>([]);
+  /** tonight's line and energy */
+  todayLine = $state(''); todayEnergy = $state<number | null>(null);
+  hardDay = $state(false);
 
   musts = $derived(this.tasks.filter((t) => t.kind === 'must'));
   extras = $derived(this.tasks.filter((t) => t.kind === 'extra'));
@@ -124,6 +133,8 @@ class App {
     const own = await getSetting<Exercise[]>('exercises', []);
     this.exercises = [...DEFAULT_EXERCISES, ...own.filter((e) => !DEFAULT_EXERCISES.some((d) => d.name === e.name))];
     this.liftTemplates = await getSetting<{ name: string; ex: string[] }[]>('liftTemplates', []);
+    this.cookieJar = await getSetting<Note[]>('cookieJar', []);
+    this.mirror = await getSetting<Note[]>('mirror', []);
     this.realm = await getSetting<'auto' | 'ink' | 'dusk' | 'void'>('realm', 'auto');
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
@@ -175,7 +186,9 @@ class App {
   private async loadBody() {
     const today = await db.days.get(this.today);
     this.water = today?.water ?? 0; this.lifts = today?.lifts ?? [];
-    const days = await db.days.filter((d) => d.weight != null || !!d.lifts?.length).toArray();
+    this.todayLine = today?.line ?? ''; this.todayEnergy = today?.energy ?? null;
+    const days = await db.days.filter((d) => d.weight != null || !!d.lifts?.length || !!d.measure).toArray();
+    this.measures = days.filter((d) => d.measure && Object.keys(d.measure).length).map((d) => ({ date: d.date, m: d.measure! })).sort((a, b) => (a.date < b.date ? -1 : 1));
     this.weights = days.filter((d) => d.weight != null).map((d) => ({ date: d.date, kg: d.weight! })).sort((a, b) => (a.date < b.date ? -1 : 1));
     this.liftHistory = days.filter((d) => d.lifts?.length).map((d) => ({ date: d.date, lifts: d.lifts! }));
   }
@@ -235,6 +248,27 @@ class App {
     this.liftTemplates = [...this.liftTemplates.filter((t) => t.name !== n), { name: n, ex }]; await setSetting('liftTemplates', $state.snapshot(this.liftTemplates));
   }
   async removeTemplate(name: string) { this.liftTemplates = this.liftTemplates.filter((t) => t.name !== name); await setSetting('liftTemplates', $state.snapshot(this.liftTemplates)); }
+  /** The night ritual's line ("what won today") and an optional 1..5 energy check-in. */
+  async saveReflection(line: string, energy: number | null) {
+    this.todayLine = line.trim().slice(0, 140); this.todayEnergy = energy;
+    const l = this.todayLine, e = energy;
+    await this.patchDay(this.today, (d) => { const n = { ...d }; if (l) n.line = l; else delete n.line; if (e) n.energy = e; else delete n.energy; return n; });
+  }
+  async saveMeasures(m: Record<string, number>) {
+    const clean = Object.fromEntries(Object.entries(m).filter(([, v]) => v > 0 && v < 400).map(([k, v]) => [k, Math.round(v * 10) / 10]));
+    if (!Object.keys(clean).length) return;
+    const date = this.today;
+    await this.patchDay(date, (d) => ({ ...d, measure: { ...(d.measure ?? {}), ...clean } }));
+    const cur = this.measures.find((x) => x.date === date);
+    this.measures = cur ? this.measures.map((x) => (x.date === date ? { date, m: { ...x.m, ...clean } } : x)) : [...this.measures, { date, m: clean }];
+  }
+  async addNote(kind: 'cookieJar' | 'mirror', text: string) {
+    const t = text.trim(); if (!t) return;
+    this[kind] = [...this[kind], { id: uid(), text: t.slice(0, 280), at: Date.now() }]; await setSetting(kind, $state.snapshot(this[kind]));
+  }
+  async removeNote(kind: 'cookieJar' | 'mirror', id: string) { this[kind] = this[kind].filter((n) => n.id !== id); await setSetting(kind, $state.snapshot(this[kind])); }
+  /** One win from the Cookie Jar for a hard day (the morning after a missed day): the same one all day. */
+  get jarForToday(): Note | null { const j = this.cookieJar; if (!j.length) return null; let h = 0; for (const c of this.today) h = (h * 31 + c.charCodeAt(0)) >>> 0; return j[h % j.length]; }
   /** A note and a reminder time on a task. */
   setTaskInfo(task: Task, info: { note?: string; at?: string }) {
     task.note = info.note?.trim() || undefined; task.at = info.at || undefined;
@@ -599,6 +633,8 @@ class App {
   private async computeStreak() {
     const h = await this.history();
     this.best = h.best;
+    // a hard day: the day after a missed one (the Cookie Jar speaks up)
+    const y = h.days.find((d) => d.date === addDays(this.today, -1)); this.hardDay = y?.status === 'missed';
     this.wonTotal = h.days.filter((d) => d.status === 'won').length;
     // the day count belongs to the current run: Day One (or a reset on a missed day) starts it again at 1
     this.dayNumber = Math.round((Date.parse(this.today) - Date.parse(h.runStart)) / 864e5) + 1;
@@ -636,7 +672,7 @@ class App {
       if (won) run++; else if (reset) { run = 0; runStart = addDays(k, 1); }
       best = Math.max(best, run);
       out.push({ date: k, status, reset, dayOne: !!d?.dayOne, edited: !!d?.editedAt, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
-        extrasDone: ts.filter((t) => t.kind === 'extra' && t.done).length, extras: ts.filter((t) => t.kind === 'extra').length, kcal, p });
+        extrasDone: ts.filter((t) => t.kind === 'extra' && t.done).length, extras: ts.filter((t) => t.kind === 'extra').length, kcal, p, line: d?.line, energy: d?.energy, water: d?.water, weight: d?.weight });
     }
     return { days: out, current: run, best, runStart: runStart > this.today ? this.today : runStart };
   }
