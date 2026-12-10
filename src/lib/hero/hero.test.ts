@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { realmFor, simulateLeap, speedAt } from './hero';
+import { realmFor, simulateLeap, speedAt, slowLag } from './hero';
 import { ground } from './engine';
 
 describe('stickman hero', () => {
@@ -26,6 +26,14 @@ describe('stickman hero', () => {
     expect(ground(end.x) - end.y).toBeGreaterThan(70);
   });
 
+  it('the landing hits the climax for the wall climb too (lighter slow motion)', () => {
+    const { land } = simulateLeap();
+    for (const [lo, hold] of [[0.62, 0.45], [0.3, 1.2]]) for (const C of [land, land + 2]) {
+      let s = land - C + slowLag(lo); const dt = 1 / 240;
+      for (let tau = 0; tau < C; tau += dt) s += speedAt(tau + dt / 2, C, lo, hold) * dt;
+      expect(Math.abs(s - land)).toBeLessThan(0.02);
+    }
+  });
   it('the landing hits the climax: slow motion is accounted for', () => {
     const { land } = simulateLeap();
     for (const C of [land, land + 1.3, land + 4]) {
@@ -54,4 +62,15 @@ describe('idles and the fall', () => {
     }
   });
   it('the fall ends standing on the roof', () => { const f = fall(5.3, [330, 0]); expect(f.done).toBe(true); expect(f.P[1]).toBeLessThan(-60); });
+});
+
+import { SCENES, simulateScene, sceneFor } from './hero';
+describe('the director', () => {
+  it('ten won days in a row are ten different scenes', () => { expect(new Set(Array.from({ length: 10 }, (_, i) => sceneFor(100 + i).name)).size).toBe(10); });
+  for (const plan of SCENES) it(`${plan.name}: lands, and ends standing on the next roof`, () => {
+    const r = simulateScene(plan), last = r.fr[r.fr.length - 1];
+    expect(r.land).toBeGreaterThan(1); expect(r.land).toBeLessThan(5);
+    expect(Math.abs(last.y - (r.top.y - 2.6 - 77.5 * 0.982))).toBeLessThan(4); // standing tall on the roof
+    expect(last.rot).toBe(0);
+  });
 });

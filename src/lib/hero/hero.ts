@@ -14,10 +14,31 @@ import type { DayLight, Mark, Phase } from '../world/world';
 export interface HeroOptions { colour: string; music?: () => AudioFrame; manual?: boolean; realm?: Realm; reduce?: boolean }
 
 /* ---------- the rooftops: home on the left, the next rooftop up across a gap ---------- */
-const GAP0 = 330, GAP1 = 450, UP = -30, AH = 2.6, JUMP_X = GAP0 - 40;
-function layout() {
-  WORLD.roofs = [{ x0: -4000, x1: GAP0, y: 0 }, { x0: GAP1, x1: 4000, y: UP }];
-  WORLD.props = [{ t: 'tank', x: -150, y: 0 }, { t: 'ant', x: -235, y: 0 }, { t: 'tank', x: 760, y: UP }, { t: 'ant', x: 840, y: UP }];
+const GAP0 = 330, GAP1 = 450, UP = -30, AH = 2.6, JUMP_X = GAP0 - 40, VAULT_X = 170, WALL = -140;
+
+/* ---------- the director (Phase E): each won day's scene is built from parts ---------- */
+export interface Plan { name: string; speed: number; route: 'leap' | 'vault' | 'climb'; landing: 'touch' | 'kneel' | 'roll' | 'slide'; cam: 'track' | 'low' | 'wide'; finish: 'hold' | 'look' | 'flare' }
+const P_ = (name: string, speed: number, route: Plan['route'], landing: Plan['landing'], cam: Plan['cam'], finish: Plan['finish']): Plan => ({ name, speed, route, landing, cam, finish });
+/** Twelve scenes in a set order, so ten won days in a row are ten different scenes; milestones get the climb. */
+export const SCENES: Plan[] = [
+  P_('The leap', 305, 'leap', 'touch', 'track', 'hold'),
+  P_('Over the tank', 300, 'vault', 'roll', 'low', 'look'),
+  P_('The wall', 310, 'climb', 'touch', 'wide', 'hold'),
+  P_('The kneel', 320, 'leap', 'kneel', 'low', 'flare'),
+  P_('The slide', 335, 'leap', 'slide', 'track', 'look'),
+  P_('Vault and kneel', 305, 'vault', 'kneel', 'wide', 'flare'),
+  P_('The roll', 315, 'leap', 'roll', 'wide', 'hold'),
+  P_('Up the wall, at speed', 345, 'climb', 'touch', 'low', 'flare'),
+  P_('Vault and slide', 320, 'vault', 'slide', 'low', 'hold'),
+  P_('The long leap', 345, 'leap', 'touch', 'wide', 'look'),
+  P_('Vault and roll', 310, 'vault', 'roll', 'track', 'flare'),
+  P_('The quiet one', 290, 'leap', 'kneel', 'track', 'look')
+];
+export const sceneFor = (n: number, big = false): Plan => (big ? { ...SCENES[7], name: 'The climb' } : SCENES[((n % SCENES.length) + SCENES.length) % SCENES.length]);
+function layout(plan: Plan = SCENES[0]) {
+  const upY = plan.route === 'climb' ? WALL : UP;
+  WORLD.roofs = [{ x0: -4000, x1: GAP0, y: 0 }, { x0: GAP1, x1: 4000, y: upY }];
+  WORLD.props = [{ t: 'tank', x: plan.route === 'vault' ? VAULT_X : -150, y: 0 }, { t: 'ant', x: -235, y: 0 }, { t: 'tank', x: 760, y: upY }, { t: 'ant', x: 840, y: upY }];
 }
 
 /* ---------- movement: key poses (walk and run), blended along curves ---------- */
@@ -47,11 +68,11 @@ Object.assign(AIR[1], { sp: 172, nk: 172, hd: -4, ua1: -110, fa1: -140, ua2: 110
 Object.assign(AIR[2], { sp: 160, nk: 162, hd: 6, ua1: 50, fa1: 75, ua2: -70, fa2: -50, th1: 75, sh1: 20, ft1: 100, th2: 55, sh2: 10, ft2: 95 });
 const airPose = (u: number) => (u < 0.45 ? lp(AIR[0], AIR[1], EZ.sine(u / 0.45)) : lp(AIR[1], AIR[2], EZ.sine(clamp((u - 0.45) / 0.4, 0, 1))));
 interface Foot { pl: boolean; px: number; py: number; ax: number; ay: number; fa: number; th: number; sh: number; sx: number; sy: number; th0: number; sh0: number; lt: number }
-interface Mover { x: number; y: number; vx: number; vy: number; acc: number; ph: number; gg: number; mode: 'gait' | 'pre' | 'air' | 'land'; feet: Foot[]; hy: Spr; sp: Spr; nk: Spr; dash: Spr; pose: Pose; jt: number; lgy: number; air: { t: number; p0: Pose }; land: { t: number; x0: number; vx: number; h0: number; p0: Pose; gy: number; fA: V[]; f: V[] } | null; dust: { x: number; y: number; t: number }[]; vt: (t: number) => number }
+interface Mover { plan?: Plan; rot: number; vt0: number; x: number; y: number; vx: number; vy: number; acc: number; ph: number; gg: number; mode: 'gait' | 'pre' | 'air' | 'land' | 'vault' | 'roll' | 'slide'; feet: Foot[]; hy: Spr; sp: Spr; nk: Spr; dash: Spr; pose: Pose; jt: number; lgy: number; air: { t: number; p0: Pose }; land: { t: number; x0: number; vx: number; h0: number; p0: Pose; gy: number; fA: V[]; f: V[] } | null; dust: { x: number; y: number; t: number }[]; vt: (t: number) => number }
 const foot = (x: number, gy: number): Foot => ({ pl: true, px: x, py: gy - AH, ax: x, ay: gy - AH, fa: 92, th: 0, sh: 0, sx: 0, sy: 0, th0: 0, sh0: 0, lt: 0 });
 function mover(x: number, vt: (t: number) => number): Mover {
   const gy = ground(x), y0 = gy - AH - legLen(B) * 0.982;
-  return { x, y: y0, vx: 0, vy: 0, acc: 0, ph: 0, gg: 0, mode: 'gait', feet: [foot(x + 9, gy), foot(x - 10, gy)], hy: { x: y0 }, sp: { x: 181 }, nk: { x: 183 }, dash: { x: 0 }, pose: { ...PO.presence }, jt: 0, lgy: gy, air: { t: 0, p0: PO.presence }, land: null, dust: [], vt };
+  return { rot: 0, vt0: 0, x, y: y0, vx: 0, vy: 0, acc: 0, ph: 0, gg: 0, mode: 'gait', feet: [foot(x + 9, gy), foot(x - 10, gy)], hy: { x: y0 }, sp: { x: 181 }, nk: { x: 183 }, dash: { x: 0 }, pose: { ...PO.presence }, jt: 0, lgy: gy, air: { t: 0, p0: PO.presence }, land: null, dust: [], vt };
 }
 function stepMover(S: Mover, t: number, dt: number) {
   const Lg = legLen(B);
@@ -81,8 +102,35 @@ function stepMover(S: Mover, t: number, dt: number) {
     ua1 = lerp(ua1, -68, dsh); ua2 = lerp(ua2, -60, dsh); fa1 = lerp(fa1, -42, dsh); fa2 = lerp(fa2, -34, dsh);
     if (S.mode === 'pre') { const u = EZ.out(clamp((t - S.jt) / 0.12, 0, 1)); ua1 = lerp(ua1, -58, u); ua2 = lerp(ua2, -48, u); fa1 = lerp(fa1, -30, u); fa2 = lerp(fa2, -20, u); }
     const nk = S.nk.x; S.pose = { sp: S.sp.x, nk, hd: nk - 180 + lerp(3, 1, gg) - dsh * 5, ua1, fa1, ua2, fa2, th1: S.feet[0].th, sh1: S.feet[0].sh, ft1: S.feet[0].fa, th2: S.feet[1].th, sh2: S.feet[1].sh, ft2: S.feet[1].fa };
+    if (S.mode === 'gait' && S.plan?.route === 'vault' && S.x >= VAULT_X - 34 && S.x < VAULT_X && S.vx > 150) { S.mode = 'vault'; S.jt = t; S.vt0 = S.y; S.air = { t: 0, p0: { ...S.pose } }; return; }
     if (S.mode === 'gait' && S.vx > 200 && S.x >= JUMP_X && S.feet.some((f) => f.pl)) { S.mode = 'pre'; S.jt = t; }
     else if (S.mode === 'pre' && t - S.jt >= 0.14) { S.mode = 'air'; S.vy = -265; S.air = { t: 0, p0: { ...S.pose } }; }
+    return;
+  }
+  if (S.mode === 'vault') {
+    // a speed vault: hands on the tank, legs swing over to the side, back to running
+    const u = clamp((t - S.jt) / 0.46, 0, 1); S.x += S.vx * 0.92 * dt; S.y = S.vt0 - Math.sin(Math.PI * u) * 30;
+    const k = Math.sin(Math.PI * u), vp: Pose = { sp: 150, nk: 150, hd: 10, ua1: 6, fa1: 2, ua2: 14, fa2: 6, th1: 100, sh1: 30, ft1: 120, th2: 72, sh2: -8, ft2: 90 };
+    S.pose = lp(S.air.p0, vp, EZ.sine(clamp(k * 1.6, 0, 1)));
+    if (u >= 1) { S.mode = 'gait'; S.feet.forEach((f) => (f.pl = false)); S.dust.push({ x: S.x + 10, y: ground(S.x), t }); }
+    return;
+  }
+  if (S.mode === 'roll') {
+    // a forward roll out of the landing: tuck, turn once, come up running slow
+    const u = clamp((t - S.jt) / 0.62, 0, 1); S.x += lerp(S.vx * 0.5, 40, u) * dt; S.rot = EZ.io(u) * 360;
+    const gy = ground(S.x) - AH, tuck: Pose = { sp: 130, nk: 118, hd: 20, ua1: 70, fa1: 140, ua2: 60, fa2: 130, th1: 150, sh1: -30, ft1: 40, th2: 140, sh2: -40, ft2: 30 };
+    S.pose = lp(S.air.p0, tuck, EZ.out(clamp(u * 4, 0, 1)) * (1 - EZ.io(clamp((u - 0.8) / 0.2, 0, 1))));
+    S.y = gy - lerp(26, 22, Math.sin(Math.PI * u)) + (u > 0.8 ? -(u - 0.8) * 120 : 0);
+    if (u >= 1) { S.rot = 0; S.mode = 'land'; S.land = { t: 0.3, x0: S.x, vx: 40, h0: gy - S.y, p0: { ...PO.land }, gy, fA: [[S.x + 20, gy], [S.x, gy]], f: [[S.x + 30, gy], [S.x + 4, gy]] }; S.plan = { ...S.plan!, landing: 'touch' }; }
+    return;
+  }
+  if (S.mode === 'slide') {
+    // a slide-stop: hips low, the lead leg out, the back hand trailing, dust until it stops
+    const u = clamp((t - S.jt) / 0.7, 0, 1), v = S.vt0 * (1 - u) ** 1.6; S.x += v * dt; const gy = ground(S.x) - AH;
+    const sl: Pose = { sp: 194, nk: 186, hd: -6, ua1: 40, fa1: 60, ua2: -40, fa2: -30, th1: 70, sh1: 80, ft1: 150, th2: 30, sh2: -112, ft2: -80 };
+    S.pose = lp(S.air.p0, sl, EZ.out(clamp(u * 5, 0, 1))); S.y = gy - 26;
+    if (hash(t * 33) < 0.35) S.dust.push({ x: S.x + 30, y: gy + AH, t });
+    if (u >= 1) { S.mode = 'land'; S.land = { t: 0.3, x0: S.x, vx: 0, h0: gy - S.y, p0: { ...sl }, gy, fA: [[S.x + 34, gy], [S.x - 4, gy]], f: [[S.x + 30, gy], [S.x + 2, gy]] }; S.plan = { ...S.plan!, landing: 'touch' }; }
     return;
   }
   if (S.mode === 'air') {
@@ -94,7 +142,16 @@ function stepMover(S: Mover, t: number, dt: number) {
     }
     return;
   }
-  const Ld = S.land!; Ld.t += dt; const lt = Ld.t; S.x = Ld.x0 + Ld.vx * 0.075 * (1 - Math.exp(-lt / 0.075));
+  const Ld = S.land!; Ld.t += dt; const lt = Ld.t;
+  if (lt > 0.1 && lt - dt <= 0.1 && (S.plan?.landing === 'roll' || S.plan?.landing === 'slide')) { S.mode = S.plan.landing; S.jt = t; S.vt0 = Math.max(160, Ld.vx * 0.8); S.air = { t: 0, p0: { ...S.pose } }; S.vx = Ld.vx; return; }
+  if (S.plan?.landing === 'kneel') {
+    // the superhero kneel: down on one knee, a fist on the roof, a long hold, then up
+    S.x = Ld.x0 + Ld.vx * 0.06 * (1 - Math.exp(-lt / 0.06)); const gy = Ld.gy, k = EZ.snap(clamp(lt / 0.12, 0, 1)), up = EZ.heavy(clamp((lt - 1.05) / 0.9, 0, 1));
+    const kn: Pose = { ...PO.kneel, ua1: 4, fa1: -2, hd: 18 }, P: V = [S.x, lerp(lerp(Ld.gy - Ld.h0, gy - 41, k), gy - legLen(B) * 0.982, up)];
+    const [a1, b1] = ik(P, [S.x + 9, gy], B), [a2, b2] = ik(P, [S.x - 10, gy], B), stand = { ...PO.presence, th1: a1, sh1: b1, ft1: 92, th2: a2, sh2: b2, ft2: 86 };
+    S.pose = lp(lp(Ld.p0, kn, k), stand, up); S.y = P[1]; if (lt > 2.1) S.plan = { ...S.plan, landing: 'touch' }; return;
+  }
+  S.x = Ld.x0 + Ld.vx * 0.075 * (1 - Math.exp(-lt / 0.075));
   let h = lt < 0.11 ? lerp(Ld.h0, 0.5 * Lg, EZ.snap(lt / 0.11)) : lt < 0.46 ? lerp(0.5 * Lg, 0.475 * Lg, (lt - 0.11) / 0.35) : lerp(0.475 * Lg, 0.982 * Lg, EZ.heavy(clamp((lt - 0.46) / 0.95, 0, 1)));
   if (lt > 1.41) h += Math.sin(t * 1.75) * 0.35; S.y = Ld.gy - h; const P: V = [S.x, S.y];
   const up = lt < 0.11 ? lp(Ld.p0, PO.land, EZ.snap(lt / 0.11)) : lt < 0.46 ? PO.land : lp(PO.land, PO.presence, EZ.heavy(clamp((lt - 0.46) / 0.95, 0, 1)));
@@ -124,14 +181,40 @@ const REACTS: React[] = [
 ];
 
 /* ---------- the day-won leap, simulated once and played back on the beat ---------- */
-interface Fr { x: number; y: number; pose: Pose; vx: number; mode: Mover['mode']; dash: number }
+interface Fr { x: number; y: number; pose: Pose; vx: number; mode: Mover['mode'] | 'climb'; dash: number; rot: number }
 const DT = 1 / 120;
-export function simulateLeap() {
-  layout(); const S = mover(0, (t) => (t < 0.3 ? 0 : 305)), fr: Fr[] = []; let land = -1, t = 0;
-  while (t < 9) { stepMover(S, t, DT); fr.push({ x: S.x, y: S.y, pose: { ...S.pose }, vx: S.vx, mode: S.mode, dash: S.dash.x }); if (land < 0 && S.mode === 'land') land = t; if (land > 0 && t > land + 3.3) break; t += DT; }
-  return { fr, land, dust: S.dust };
+/**
+ * Simulate a scene once: run (or sprint), maybe vault the tank, then leap the gap, or jump for the tall wall, catch
+ * its ledge and climb; land in the plan's style. Returns frames, the moment of impact, where he ends up, and how long.
+ */
+export function simulateScene(plan: Plan = SCENES[0]) {
+  layout(plan); const S = mover(0, (t) => (t < 0.3 ? 0 : plan.speed)); S.plan = { ...plan };
+  const fr: Fr[] = []; let land = -1, t = 0, climb = -1, cx = 0, cy = 0; const E: V = [GAP1, WALL];
+  while (t < 12) {
+    if (climb < 0) {
+      stepMover(S, t, DT);
+      if (plan.route === 'climb' && S.mode === 'air' && S.x + 14 >= GAP1) { climb = t; land = t; cx = S.x; cy = S.y; S.dust.push({ x: GAP1, y: WALL + 40, t }); }
+      fr.push({ x: S.x, y: S.y, pose: { ...S.pose }, vx: S.vx, mode: S.mode, dash: S.dash.x, rot: S.rot });
+      if (land < 0 && S.mode === 'land') land = t;
+      if (land > 0 && climb < 0 && t > land + (plan.landing === 'touch' ? 3.3 : 4)) break;
+    } else {
+      // caught the ledge: the hang, the pull-up and the mantle (the same climb as coming Back)
+      const f = fall(0.45 + (t - climb), E), k = EZ.out(clamp((t - climb) / 0.14, 0, 1));
+      fr.push({ x: lerp(cx, f.P[0], k), y: lerp(cy, f.P[1], k), pose: lp(fr[fr.length - 1].pose, f.pose, k), vx: 0, mode: 'climb', dash: 0, rot: 0 });
+      if (f.done && t > climb + 6) break;
+    }
+    t += DT;
+  }
+  const last = fr[fr.length - 1];
+  return { fr, land, dust: S.dust, top: { x: last.x, y: plan.route === 'climb' ? WALL : UP }, end: (fr.length * DT) - land + 0.3, plan };
 }
-export const speedAt = (tau: number, C: number) => (tau < C - 0.25 ? 1 : tau < C ? lerp(1, 0.3, (tau - C + 0.25) / 0.25) : tau < C + 1.2 ? 0.3 : tau < C + 1.6 ? lerp(0.3, 1, EZ.io((tau - C - 1.2) / 0.4)) : 1);
+export const simulateLeap = () => simulateScene(SCENES[0]);
+/** Slow motion around the landing: down to `lo` a quarter second before it, held for `hold` seconds, then back. */
+export const speedAt = (tau: number, C: number, lo = 0.3, hold = 1.2) => (tau < C - 0.25 ? 1 : tau < C ? lerp(1, lo, (tau - C + 0.25) / 0.25) : tau < C + hold ? lo : tau < C + hold + 0.4 ? lerp(lo, 1, EZ.io((tau - C - hold) / 0.4)) : 1);
+/** how far the sim clock falls behind real time by the climax, for a given slow motion */
+export const slowLag = (lo = 0.3) => 0.125 * (1 - lo);
+/** the wall climb keeps moving: less slow motion, so the hang doesn't drag */
+const slowOf = (plan: Plan) => (plan.route === 'climb' ? { lo: 0.62, hold: 0.45 } : { lo: 0.3, hold: 1.2 });
 
 export function createHero(host: HTMLElement, opts: HeroOptions) {
   const canvas = document.createElement('canvas');
@@ -156,13 +239,18 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   const altS: Spr = { x: ALT[opts.realm ?? 'dusk'] };
   const lights = new Map<string, { born: number; a: number }>();
   const sc = chain(7, 3.9), bodyAura: Spr = { x: 0.1 };
-  const LEAP = simulateLeap(), topX = LEAP.fr[LEAP.fr.length - 1].x;
-  let cine: { tau: number; s: number; C: number; sim: typeof LEAP; onEnd?: () => void; big: boolean; end: number } | null = null, settledAt = -9, camInit = false;
+  /* today's scene (the director picks it from the days won); simulated once per scene and kept */
+  const sims = new Map<string, ReturnType<typeof simulateScene>>();
+  const simOf = (plan: Plan) => { let r = sims.get(plan.name); if (!r) { r = simulateScene(plan); sims.set(plan.name, r); } layout(plan); return r; };
+  let scene = simOf(SCENES[0]), topX = scene.top.x, topY = scene.top.y;
+  let sceneLocked = false, forceScene: Plan | null = null;
+  const useScene = (plan: Plan) => { scene = simOf(plan); topX = scene.top.x; topY = scene.top.y; };
+  let cine: { tau: number; s: number; C: number; sim: ReturnType<typeof simulateScene>; onEnd?: () => void; big: boolean; end: number; lo: number; hold: number } | null = null, settledAt = -9, camInit = false;
   let W = 1, H = 1, dpr = 1, last = 0, clock = 0;
   const resize = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = Math.max(1, Math.round(host.clientWidth * dpr)); H = Math.max(1, Math.round(host.clientHeight * dpr)); canvas.width = W; canvas.height = H; };
   const ro = new ResizeObserver(resize); ro.observe(host); resize();
 
-  function homePos(): V { return onTop ? [topX, UP] : [homeX ?? 0, 0]; }
+  function homePos(): V { return onTop ? [topX, topY] : [homeX ?? 0, 0]; }
   const touched = () => { lastTouch = clock; if (idle) stopIdle(); };
   for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) addEventListener(ev, touched, { passive: true, capture: true });
   function startIdle(t: number) {
@@ -177,7 +265,8 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   if ((import.meta as unknown as { env: { DEV: boolean } }).env.DEV) (window as unknown as { __hero: unknown }).__hero = {
     idle: (id: string) => { stopIdle(); lastTouch = clock - 20; const def = IDLES.find((d) => d.id === id)!; idle = { def, t0: clock, cam: def.cams?.[0] ?? 'still', atmo: def.atmos?.[0] ?? 'clear' };
       if (def.walk) { const [x, gy] = homePos(); walker = { m: mover(0, () => 0), ox: x, oy: gy, dir: 1, dist: def.walk === 'ledge' ? GAP0 - 20 - x : 64, stage: 'go', ts: clock, kind: def.walk }; } },
-    fall: () => { stopIdle(); onTop = false; fallAt = clock; camInit = false; }
+    fall: () => { stopIdle(); onTop = false; fallAt = clock; camInit = false; },
+    scene: (i: number) => { forceScene = SCENES[i]; }
   };
   function stopIdle() { idle = null; walker = null; fx = {}; facing = 1; idleEnd = clock; }
   /** walking idles: a separate mover on flat ground, placed and mirrored into the world */
@@ -217,9 +306,9 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   }
   /** the cinematic's own clock: sim time runs slower around the landing (integrated frame by frame) */
   function cineState(dt: number): { fr: Fr; tau: number; s: number } | null {
-    if (!cine) return null; const tau = (cine.tau += dt); cine.s += speedAt(tau - dt / 2, cine.C) * dt;
+    if (!cine) return null; const tau = (cine.tau += dt); cine.s += speedAt(tau - dt / 2, cine.C, cine.lo, cine.hold) * dt;
     const sim = cine.sim, f = clamp(cine.s / DT, 0, sim.fr.length - 1), i = Math.floor(f), a = sim.fr[i], b = sim.fr[Math.min(i + 1, sim.fr.length - 1)], w = f - i;
-    return { fr: { x: lerp(a.x, b.x, w), y: lerp(a.y, b.y, w), pose: lp(a.pose, b.pose, w), vx: a.vx, mode: a.mode, dash: a.dash }, tau, s: cine.s };
+    return { fr: { x: lerp(a.x, b.x, w), y: lerp(a.y, b.y, w), pose: lp(a.pose, b.pose, w), vx: a.vx, mode: a.mode, dash: a.dash, rot: lerp(a.rot, b.rot, w) }, tau, s: cine.s };
   }
   const cam: { x: Spr; y: Spr; h: Spr; r: Spr } = { x: { x: 40 }, y: { x: -90 }, h: { x: 240 }, r: { x: 0 } };
 
@@ -296,6 +385,10 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       const C = cn!.C, tau = cs.tau; pose = cs.fr.pose; hp = [cs.fr.x, cs.fr.y]; dashW = cs.fr.dash;
       ex = tau < C - 1.2 ? exMix('calm', 'determined', ez(EZ.io, 0, 0.8, tau)) : tau < C + 0.2 ? exMix('determined', 'fierce', ez(EZ.io, C - 1.2, C - 0.6, tau)) : tau < C + 2 ? exMix('fierce', 'cold', ez(EZ.io, C + 0.2, C + 1.1, tau)) : exMix('cold', cn!.big ? 'satisfied' : 'smirk', ez(EZ.io, C + 2, C + 2.6, tau));
       eyeGlow = cn!.big ? ez(EZ.out, C, C + 0.4, tau) * (1 - ez(EZ.io, C + 2, C + 3, tau)) : 0;
+      // the finish: a look back over the shoulder, or the aura flaring once
+      const fin = cn!.sim.plan.finish, fe = ez(EZ.io, C + 2.2, C + 2.8, tau) * (1 - ez(EZ.io, C + 3.6, C + 4.2, tau));
+      if (fin === 'look' && fe > 0) { pose = { ...pose, hd: pose.hd - 16 * fe, nk: pose.nk - 4 * fe }; ex = exMix('cold', 'smirk', fe); }
+      if (fin === 'flare' && tau > C + 2) { pulse = Math.max(pulse, 0.7 * ez(EZ.snap, C + 2.3, C + 2.4, tau) * (1 - ez(EZ.io, C + 2.4, C + 3.4, tau))); eyeGlow = Math.max(eyeGlow, 0.7 * fe); }
       if (!reduce && tau > C && tau < C + 0.9) shake = 6 * Math.exp(-(tau - C) / 0.2);
       if (!reduce && tau >= C && tau < C + 0.14) impact = tau < C + 0.07 ? 1 : 2;
       if (tau > cn!.end) endCine();
@@ -321,10 +414,10 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     /* camera */
     const viewW = (h: number) => (h * W) / H;
     if (cs) {
-      const C = cn!.C, tau = cs.tau, lead = cs.fr.mode === 'land' ? 0 : cs.fr.vx * (phone ? 0.08 : 0.18), zoom = phone ? 1.45 : 1;
+      const pl = cn!.sim.plan, C = cn!.C, tau = cs.tau, lead = cs.fr.mode === 'land' || cs.fr.mode === 'climb' ? 0 : cs.fr.vx * (phone ? 0.08 : 0.18), zoom = (phone ? 1.45 : 1) * (pl.cam === 'wide' ? 1.25 : pl.cam === 'low' ? 1.08 : 1) * (pl.route === 'climb' ? 1.15 : 1);
       const h = zoom * (tau < C - 1.1 ? 230 : tau < C ? lerp(230, 290, ez(EZ.io, C - 1.1, C - 0.2, tau)) : tau < C + 1.6 ? lerp(205, 175, ez(EZ.out, C, C + 1.6, tau)) : lerp(175, 250, ez(EZ.io, C + 1.6, C + 3, tau)));
       const yo = tau < C ? 0 : tau < C + 1.6 ? lerp(0, -10, ez(EZ.io, C, C + 1.6, tau)) : -14, r = tau < C - 0.4 ? 0 : tau < C ? lerp(0, -3, ez(EZ.io, C - 0.4, C, tau)) : tau < C + 1.6 ? lerp(-3, 2.5, ez(EZ.io, C, C + 1.6, tau)) : lerp(2.5, 0, ez(EZ.io, C + 1.6, C + 3, tau));
-      const tx = hp[0] + lead + (phone ? 0 : viewW(h) * 0.08), ty = hp[1] + yo;
+      const tx = hp[0] + lead + (phone ? 0 : viewW(h) * 0.08), ty = hp[1] + yo + (pl.cam === 'low' ? -18 : 0);
       if (!camInit) { camInit = true; cam.x.x = tx; cam.y.x = ty; cam.h.x = h; cam.x.v = cam.y.v = cam.h.v = 0; }
       spring(cam.x, 40, tx, dt); spring(cam.y, 40, ty, dt); spring(cam.h, 30, h, dt); spring(cam.r, 30, r, dt);
     } else {
@@ -358,7 +451,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     const quality = t - lastTouch > 45 ? 0.25 : 1, atmo = idle?.atmo ?? 'clear';
     if (atmo === 'haze') env.fog = Math.max(env.fog, 0.8);
     world(c, P, wins, -10, env); L(c, 1); drawGrains(P);
-    if (look.prop) { const px = onTop ? topX + 62 : (homeX ?? 0) - 72, py = onTop ? UP : 0; drawProp(G, look.prop, px, py, P, t, { bass: M.bass, kick: M.kick, flick: env.flick, streak: story.streak }, dt); }
+    if (look.prop) { const px = onTop ? topX + 62 : (homeX ?? 0) - 72, py = onTop ? topY : 0; drawProp(G, look.prop, px, py, P, t, { bass: M.bass, kick: M.kick, flick: env.flick, streak: story.streak }, dt); }
     /* the Drift: kept below by the streak, risen after a broken one */
     drift(c, P, story.streak >= 21 ? 0 : clamp(1 - story.streak / 21, 0, 1) * 0.85 + (story.hard ? 0.15 : 0), t, quality); L(c, 1);
     /* rain: streaks that lean with the wind and stop at the roof */
@@ -370,6 +463,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     } else drops.length = 0;
     const mirror = facing < 0, top = topTier(look), topItem = Object.values(look).reduce<(typeof look)[keyof typeof look]>((a, b) => (!a || (b && b.tier > a.tier) ? b : a), undefined);
     if (mirror) { g().save(); g().translate(2 * hp[0], 0); g().scale(-1, 1); }
+    const spin = cs?.fr.rot ?? 0; if (spin) { const cxp = (sk.P[0] + sk.C[0]) / 2, cyp = (sk.P[1] + sk.C[1]) / 2; g().save(); g().translate(cxp, cyp); g().rotate(spin * D); g().translate(-cxp, -cyp); }
     /* the aura: its style comes from the equipped aura item; Legendary and up keep it burning steady */
     const auraMode = look.aura?.id, auraCol = top >= 7 ? hsl((t * 40) % 360, 0.85, 0.62) : look.aura?.color ?? P.ac;
     let auraLvl = bodyAura.x + (fx.aura ?? 0);
@@ -389,6 +483,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     if (phase !== 'dark') drawOver(G, sk, look, P);
     if (sst.burn) { const tail = sc.p[sc.p.length - 1]; if (G.sparks.length < 60 && hash(t * 91) < 0.5) G.sparks.push({ x: tail.x, y: tail.y, vx: (hash(t * 3) - 0.5) * 10, vy: -10 - hash(t * 5) * 10, a: 1, c: sst.burn }); }
     if (top >= 3 && look.scarf && hash(t * 53) < 0.25 && G.sparks.length < 60) { const tail = sc.p[sc.p.length - 2]; G.sparks.push({ x: tail.x, y: tail.y, vx: M.w0 * 0.04, vy: -6, a: 0.8, c: look.scarf.color }); }
+    if (spin) g().restore();
     if (mirror) g().restore();
     drawSparks(G, P);
     /* ink drifting off the scarf (Ink idles) */
@@ -413,7 +508,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     const x = g(); x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = pos ? '#ece6da' : '#09090a'; x.fillRect(0, 0, W, H); const col = pos ? '#09090a' : '#ece6da'; L(c, 1);
     const cxp = sk.P[0] + 10, cyp = sk.P[1] - 6; x.fillStyle = col;
     for (let i = 0; i < 22; i++) { const a = (i / 22 + hash(i * 5.7) * 0.03) * 6.283, r0 = 70 + hash(i * 2.9) * 40, w = 0.5 + hash(i * 3.3) * 2.2; x.beginPath(); x.moveTo(cxp + Math.cos(a) * r0, cyp + Math.sin(a) * r0); x.lineTo(cxp + Math.cos(a) * 600 - Math.sin(a) * w * 6, cyp + Math.sin(a) * 600 + Math.cos(a) * w * 6); x.lineTo(cxp + Math.cos(a) * 600 + Math.sin(a) * w * 6, cyp + Math.sin(a) * 600 - Math.cos(a) * w * 6); x.fill(); }
-    x.fillRect(GAP1, UP, 2000, 3); figure(sk, B, EX.fierce, P, { flat: col });
+    x.fillRect(GAP1, topY, 2000, 3); figure(sk, B, EX.fierce, P, { flat: col });
   }
   /** the end of the cinematic: the camera eases back to the stage (a cut when skipped) */
   function endCine(cut = false) { if (!cine) return; const cb = cine.onEnd; cine = null; onTop = true; settledAt = clock; if (cut) camInit = false; cb?.(); }
@@ -447,10 +542,10 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       lightT = Math.max(lightT, 0.9); auraT = 0.75;
       // reduced motion: no run, no shake; he is simply on the higher roof, the light comes up, the verdict lands
       if (reduce) { onTop = true; settledAt = clock; pulse = 0.4; burst = clock; setTimeout(() => onEnd?.(), 2600); return 0.6; }
-      stopIdle(); homeX = null; onTop = false; const sim = LEAP, need = sim.land - 0.3 + 0.0875; let C = landing ?? Math.max(script.climax, need);
+      stopIdle(); homeX = null; onTop = false; useScene(forceScene ?? sceneFor(story.wonTotal + (won ? 0 : 1), !!script.big)); sceneLocked = true; const sim = scene, sl = slowOf(sim.plan), lag = slowLag(sl.lo), need = sim.land - 0.3 + lag; let C = landing ?? Math.max(script.climax, need);
       if (C < need) C = period ? C + Math.ceil((need - C) / period) * period : need;
       // sim time at the climax is C - 0.0875 (the slow motion starts a quarter second before); a late landing waits standing
-      cine = { tau: 0, s: sim.land - C + 0.0875, C, sim, onEnd, big: !!script.big, end: C + 3.4 }; camInit = false;
+      cine = { tau: 0, s: sim.land - C + lag, C, sim, onEnd, big: !!script.big, end: C + Math.min(6.5, Math.max(3.4, sim.end - 0.6)), lo: sl.lo, hold: sl.hold }; camInit = false;
       return C;
     },
     get playing() { return cine != null; },
@@ -460,7 +555,12 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     /** Day One: the light drops, he goes down on one knee, and rises */
     dayOne() { if (phase !== 'day') return; stopIdle(); onTop = false; light.x = 0; pulse = 0; if (reduce) { homeX = null; return; } fallAt = clock; camInit = false; },
     /** the story's inputs: the streak keeps the Drift down; a hard day lets it rise; battery saver stops the idles */
-    setStory(st: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { story = { streak: st.streak, wonTotal: st.wonTotal, hard: st.hard }; lowPower = !!st.low; },
+    setStory(st: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) {
+      const changed = st.wonTotal !== story.wonTotal; story = { streak: st.streak, wonTotal: st.wonTotal, hard: st.hard }; lowPower = !!st.low;
+      // after a won day he stands where today's scene left him
+      if (changed && !cine && won && !sceneLocked) useScene(sceneFor(st.wonTotal));
+    },
+    get scene() { return scene.plan.name; },
     get idling() { return idle?.def.id ?? null; },
     /** what he wears: one item per slot (or an item being tried on) */
     setLook(l: Look) { look = l; },
