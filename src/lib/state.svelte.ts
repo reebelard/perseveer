@@ -32,6 +32,12 @@ class App {
   onboarded = $state(false);
   identity = $state('phoenix');
   chosen = $state(false);   // identity picked in the character select
+  /** who stands in the world: the stickman hero (2D, from 10 Dec) or the classic 3D characters */
+  look = $state<'stickman' | 'classic'>('stickman');
+  /** the stickman's world: by chapter (total days won), or one chosen */
+  realm = $state<'auto' | 'ink' | 'dusk' | 'void'>('auto');
+  /** every day won since the start; chapters count these and never lose them */
+  wonTotal = $state(0);
   feeling = $state('');
   today = $state(dayKey());
   tasks = $state<Task[]>([]);
@@ -88,6 +94,8 @@ class App {
     // a character that has since been removed (First Light, 8 Dec) falls back to the hero rather than an empty stage
     const id = await getSetting('identity', 'hero'); this.identity = IDENTITIES.some((i) => i.k === id) ? id : 'hero';
     this.chosen = (await getSetting('identityChosen', false)) || this.onboarded;
+    this.look = await getSetting<'stickman' | 'classic'>('look', 'stickman');
+    this.realm = await getSetting<'auto' | 'ink' | 'dusk' | 'void'>('realm', 'auto');
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
     this.muted = await getSetting('muted', false);
@@ -348,6 +356,7 @@ class App {
   private async computeStreak() {
     const h = await this.history();
     this.best = h.best;
+    this.wonTotal = h.days.filter((d) => d.status === 'won').length;
     // the day count belongs to the current run: Day One (or a reset on a missed day) starts it again at 1
     this.dayNumber = Math.round((Date.parse(this.today) - Date.parse(h.runStart)) / 864e5) + 1;
     return h.current;
@@ -414,6 +423,8 @@ class App {
   async setFeeling(f: string) { this.feeling = f; await setSetting('feeling', f); }
   async finishOnboarding() { this.onboarded = true; await setSetting('onboarded', true); }
   async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
+  async setLook(v: 'stickman' | 'classic') { this.look = v; await setSetting('look', v); }
+  async setRealm(v: 'auto' | 'ink' | 'dusk' | 'void') { this.realm = v; await setSetting('realm', v); }
   async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
   async setQuality(v: typeof this.quality) { this.quality = v; await setSetting('quality', v); }
   async setPixels(v: 'fine' | 'classic') { this.pixels = v; await setSetting('pixels', v); }

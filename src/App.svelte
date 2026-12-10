@@ -3,6 +3,7 @@
   import { fly, fade, slide } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
+  import { createHero, realmFor, type Hero } from './lib/hero/hero';
   import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
   import CommandBar from './lib/ui/CommandBar.svelte';
   import { reduced } from './lib/motion';
@@ -41,7 +42,7 @@
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
-  let world: World | null = null, worldOf = '';
+  let world: World | Hero | null = null, worldOf = '';
   const band = library.band;
   let tab = $state<'day' | 'food' | 'days'>('day'), foodDay = $state(app.today);
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false);
@@ -94,7 +95,9 @@
     : app.mustsDoneAll === 0 ? 'Your day starts in the dark.'
     : left === 1 ? 'One left. The last light is yours to switch on.'
     : `${left} left to win it.`);
-  const showSelect = $derived(app.ready && (!app.chosen || reselect));
+  // the stickman has no character select: he is the hero
+  const stick = $derived(app.look === 'stickman');
+  const showSelect = $derived(app.ready && !stick && (!app.chosen || reselect));
   const songName = $derived(library.tracks.find((t) => t.id === library.current)?.name ?? null);
 
   /* ---------- intro: once per open, after the character is chosen and set up ---------- */
@@ -314,13 +317,15 @@
 
   /* the world follows the chosen character; it is built after the select so only one 3D scene runs at a time */
   $effect(() => {
-    if (!app.ready || !app.chosen || reselect || !host) return;
-    const key = app.identity + '|' + presetKey + '|' + app.motion;
+    if (!app.ready || (!stick && (!app.chosen || reselect)) || !host) return;
+    const key = (stick ? 'stickman' : app.identity + '|' + presetKey) + '|' + app.motion;
     if (worldOf === key && world) return;
     world?.dispose(); worldReady = false; worldOf = key;
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
-    const w = createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
+    const w = stick
+      ? createHero(host, { colour: app.colour, music: () => band.analyse(), realm: realmNow(), reduce: renderPrefs.reduce })
+      : createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
     world = w;
     w.frame(1.1);
     w.onReady(() => {
@@ -329,7 +334,10 @@
       if (app.onboarded && !app.revealPending) { w.setPhase('day'); pushDay(); }
     });
   });
-  $effect(() => { if (reselect && world) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
+  $effect(() => { if (reselect && world && !stick) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
+  /* the stickman's realm: the highest chapter reached by total days won (Ink, then Dusk at 30, Void at 180), or one chosen */
+  const realmNow = () => (app.realm === 'auto' ? realmFor(app.wonTotal) : app.realm);
+  $effect(() => { const r = realmNow(); if (world && 'setRealm' in world) world.setRealm(r); });
   $effect(() => { world?.pause(wallOpen); });
   /* interface sounds for the moments that aren't a single button */
   let lastSheet: string | null = null, lastTab = 'day', lastWall = false;
@@ -501,7 +509,7 @@
       {/if}
       <div class="label" class:won={app.wonToday}>Day {app.dayNumber} · {app.wonToday ? 'won' : app.mustsTotalAll ? left + ' to win it' : 'not planned yet'}{app.streak > 1 ? ' · ' + app.streak + ' won' : ''}</div>
       <h1 class="title">{statement}</h1>
-      <p class="ident"><i style:background={ident.colour}></i>{ident.name}<button class="change" onclick={() => (reselect = true)}>Change</button></p>
+      {#if !stick}<p class="ident"><i style:background={ident.colour}></i>{ident.name}<button class="change" onclick={() => (reselect = true)}>Change</button></p>{/if}
       <DayOne onstart={startDayOne} />
       {/if}
     </header>
@@ -576,9 +584,9 @@
     </section>
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
-    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} oncharacter={() => { sheet = null; reselect = true; }} />{/if}
+    {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} oncharacter={stick ? undefined : () => { sheet = null; reselect = true; }} />{/if}
   {/if}
-  <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{#if verdict && cine}<span class="who">{ident.name}</span>Day {cine.count || app.dayNumber}. Won.<small>{cine.grade === 'dawn' ? 'Back. The first win of the new run.' : cine.milestone && cine.count ? `${cine.count} days won` : cine.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll}${cine.grade === 'gold' ? ' · every target hit' : ''}`}</small>{:else}{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small>{/if}</p>
+  <p class="verdict" class:on={verdict} class:film={!!cine} class:gold={cine?.grade === 'gold'} aria-live="polite">{#if verdict && cine}{#if !stick}<span class="who">{ident.name}</span>{/if}Day {cine.count || app.dayNumber}. Won.<small>{cine.grade === 'dawn' ? 'Back. The first win of the new run.' : cine.milestone && cine.count ? `${cine.count} days won` : cine.replay ? '' : `${app.mustsDoneAll} of ${app.mustsTotalAll}${cine.grade === 'gold' ? ' · every target hit' : ''}`}</small>{:else}{verdict ? 'Won.' : ''}<small>{verdict ? `${app.mustsDoneAll} of ${app.mustsTotalAll} · day ${app.dayNumber}` : ''}</small>{/if}</p>
 </div>
 {#if cine}
   <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>

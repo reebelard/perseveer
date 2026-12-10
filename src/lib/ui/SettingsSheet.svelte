@@ -76,6 +76,23 @@
   <section>
     <h3>Look and motion</h3>
     <div class="field">
+      <span class="lbl" id="lk">Hero <small>who stands in your world</small></span>
+      <div class="seg two" role="radiogroup" aria-labelledby="lk">
+        <button role="radio" aria-checked={app.look === 'stickman'} onclick={() => app.setLook('stickman')}>Stickman</button>
+        <button role="radio" aria-checked={app.look === 'classic'} onclick={() => app.setLook('classic')}>Classic 3D</button>
+      </div>
+    </div>
+    {#if app.look === 'stickman'}
+      <div class="field">
+        <span class="lbl" id="rl">World <small>Auto follows your chapter: Ink, then Dusk at 30 days won, Void at 180</small></span>
+        <div class="seg four" role="radiogroup" aria-labelledby="rl">
+          {#each [['auto', 'Auto'], ['ink', 'Ink'], ['dusk', 'Dusk'], ['void', 'Void']] as const as [k, label] (k)}
+            <button role="radio" aria-checked={app.realm === k} onclick={() => app.setRealm(k)}>{label}</button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+    <div class="field">
       <span class="lbl" id="q">Quality <small>Aura lowers detail on its own before it ever drops frames</small></span>
       <div class="seg five" role="radiogroup" aria-labelledby="q">
         {#each qualities as v (v)}

@@ -30,10 +30,13 @@ async function seed() {
 export async function run(extra: Record<string, (m: typeof perf) => Promise<void>> = {}) {
   await db.delete(); await db.open(); // a clean, empty test database
   await perf.calibrate();
-  await until(() => $('.cs canvas'));
-  await perf.wait(2800); // cold open
-  await perf.measure('select: idle', 3000);
-  await perf.measure('select: moving', 5600, async () => { for (let i = 0; i < 4; i++) { key('ArrowRight'); await perf.wait(1300); } });
+  // the classic 3D characters open on the character select; the stickman has none
+  if (app.look === 'classic') {
+    await until(() => $('.cs canvas'));
+    await perf.wait(2800); // cold open
+    await perf.measure('select: idle', 3000);
+    await perf.measure('select: moving', 5600, async () => { for (let i = 0; i < 4; i++) { key('ArrowRight'); await perf.wait(1300); } });
+  } else await perf.wait(1500);
   await seed();
   await perf.measure('open: world arrives', 5000, () => app.load());
   await until(() => $('.band'));
