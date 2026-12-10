@@ -10,6 +10,7 @@
   import type { Task, Entry } from '../db';
   import { attack, release, dur } from '../motion';
   import { MILESTONES } from '../world/cinema';
+  import { share, fmtAmount } from '../routines';
 
   import DayOne from './DayOne.svelte';
   let { onfood, onreplay, onreview, ondayone, open }: { onfood: (date: string) => void; onreplay?: (date: string) => void; onreview?: () => void; ondayone?: () => void; open?: string } = $props();
@@ -17,7 +18,9 @@
   let picked = $state<string | null>(null);
   let detail = $state<{ tasks: Task[]; entries: Entry[]; cine: { c: string; v: number; m: boolean } | null; song: string | null } | null>(null);
 
-  $effect(() => { void app.streak; void app.wonToday; app.history().then((h) => (data = h)); });
+  $effect(() => { void app.streak; void app.wonToday; void app.edits; app.history().then((h) => (data = h)); });
+  /** A day that's over can still be corrected: tap a task to tick or untick it. The day is judged again and shows as edited. */
+  async function editTask(t: Task) { await app.editPast(t, { done: share(t) < 1 }); detail = await app.dayDetail(t.date); }
   /* ---------- the reel: every won day's final frame, newest first; tap to replay, save the full frame ---------- */
   let reel = $state<{ date: string; url: string; grade?: string }[]>([]);
   $effect(() => {
@@ -188,13 +191,19 @@
 
     {#if rec}
       <div class="detail" in:fly={{ y: -6, duration: dur(380), easing: attack }} out:fade={{ duration: dur(150) }}>
-        <p class="dt">{pretty(rec.date)} · <strong>{words[rec.status]}</strong>{rec.reset ? ' · started fresh' : rec.kept ? ' · kept the streak' : ''}
+        <p class="dt">{pretty(rec.date)} · <strong>{words[rec.status]}</strong>{rec.reset ? ' · started fresh' : rec.kept ? ' · kept the streak' : ''}{rec.edited ? ' · edited' : ''}
           {#if rec.status === 'won' && onreplay}<button class="replay" onclick={() => onreplay(rec.date)} aria-label={`Replay the cinematic for ${pretty(rec.date)}`}>Replay{detail?.cine?.m ? ' the milestone' : ''}</button>{/if}</p>
         {#if detail}
           {#if detail.tasks.length}
             <ul class="tasks">
-              {#each detail.tasks as t (t.id)}<li class:done={t.done}><i></i>{t.title}<small>{t.kind}</small></li>{/each}
+              {#each detail.tasks as t (t.id)}
+                {@const amt = t.target != null ? ` · ${fmtAmount(t.got ?? 0)}/${fmtAmount(t.target)} ${t.unit ?? ''}` : ''}
+                {#if rec.date < app.today}
+                  <li class:done={share(t) >= 1}><button class="et" aria-pressed={share(t) >= 1} onclick={() => editTask(t)}><i></i>{t.title}{amt}<small>{t.kind}{t.edited ? ' · edited' : ''}</small></button></li>
+                {:else}<li class:done={t.done}><i></i>{t.title}{amt}<small>{t.kind}</small></li>{/if}
+              {/each}
             </ul>
+            {#if rec.date < app.today}<p class="none">Tap a task to correct it. A changed day shows as edited.</p>{/if}
           {:else}<p class="none">No tasks were planned.</p>{/if}
           {#if detail.entries.length}
             {@const tot = detail.entries.reduce((a, e) => ({ k: a.k + e.kcal, p: a.p + e.p, c: a.c + e.c, f: a.f + e.f }), { k: 0, p: 0, c: 0, f: 0 })}
@@ -352,6 +361,10 @@
   .tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-muted); }
   .tasks li { display: flex; align-items: center; gap: 8px; }
   .tasks li.done { color: var(--text); }
+  .tasks .et { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 6px; margin: 0 -6px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .tasks .et small { margin-left: auto; }
+  @media (hover: hover) { .tasks .et:hover { border-color: var(--line); color: var(--text); } }
+  .tasks .et:active { transform: scale(.99); }
   .tasks i { width: 8px; height: 8px; border-radius: 2px; border: 1px solid var(--line-strong); flex: none; }
   .tasks li.done i { background: var(--id); border-color: var(--id); }
   .tasks small { margin-left: auto; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); }

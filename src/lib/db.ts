@@ -3,7 +3,13 @@ import { perfMode } from './perf';
 
 /** Everything lives on this device first. Sync (lib/sync) is opt-in and end-to-end encrypted. */
 export type Kind = 'must' | 'extra';
-export interface Task { id?: number; date: string; title: string; kind: Kind; done: boolean; doneAt?: number; order: number; goalId?: number; uid?: string; }
+export interface Task { id?: number; date: string; title: string; kind: Kind; done: boolean; doneAt?: number; order: number; goalId?: number; uid?: string;
+  /** made by a repeat rule or habit (lib/routines) */
+  routine?: string;
+  /** an amount to reach ("5 km"): partial credit until got reaches target */
+  target?: number; got?: number; unit?: string;
+  /** changed after its day was over (past-day edits are allowed and shown as edited) */
+  edited?: number; }
 export interface Day {
   date: string;
   sealedAt?: number;      // plan for this day was sealed the night before
@@ -11,6 +17,8 @@ export interface Day {
   wonAt?: number;         // all musts done
   missDecision?: 'kept' | 'reset'; // user's call on a missed day (streak reset is theirs to make)
   dayOne?: number;        // the user pressed Day One: a new run starts here (logs untouched)
+  editedAt?: number;      // a past day changed after it was over (shown as edited)
+  skip?: string[];        // routines removed for this day: they aren't made again
 }
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
 export type Mood = 'aggressive' | 'calm' | 'warm' | 'dark' | 'euphoric';

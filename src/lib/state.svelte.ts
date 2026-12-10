@@ -2,8 +2,9 @@ import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry,
 import type { Food } from './food/search';
 import { DIET, DIET_TARGETS, type DietMeal } from './food/diet';
 import { dayKey, addDays } from './time';
+import { due, weekly, weekStart, makeTask, streak, parseAmount, share, fmtAmount, type Routine } from './routines';
 
-export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
+export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; edited?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
 export interface Identity { k: string; name: string; colour: string; world: string | null; line: string }
 export const IDENTITIES: Identity[] = [
   { k: 'hero', name: 'The hero', colour: '#d9a441', world: 'storm ruins', line: 'Stands up when it counts.' },
@@ -76,6 +77,14 @@ class App {
   targets = $state<Targets | null>(null);
   foodMust = $state(true);
 
+  /** repeat rules and habits (lib/routines), and each one's streak */
+  routines = $state<Routine[]>([]);
+  habits = $state<Record<string, { current: number; best: number; unit: 'days' | 'weeks' }>>({});
+  /** the last log, for 10 seconds: what it was and how to take it back */
+  undo = $state<{ id: number; label: string; run: () => void } | null>(null);
+  /** counts past-day edits, so views that show history refresh */
+  edits = $state(0);
+
   musts = $derived(this.tasks.filter((t) => t.kind === 'must'));
   extras = $derived(this.tasks.filter((t) => t.kind === 'extra'));
   mustsDone = $derived(this.musts.filter((t) => t.done).length);
@@ -86,6 +95,8 @@ class App {
   foodDone = $derived(!!this.targets && this.totals.p >= this.targets.p && this.totals.kcal >= this.targets.kcal * 0.9);
   mustsTotalAll = $derived(this.musts.length + (this.foodCounts ? 1 : 0));
   mustsDoneAll = $derived(this.mustsDone + (this.foodCounts && this.foodDone ? 1 : 0));
+  /** musts done with partial credit for amounts (3 of 5 km counts 0.6): the light and the music follow this */
+  mustsShare = $derived(this.musts.reduce((a, t) => a + share(t), 0) + (this.foodCounts && this.foodDone ? 1 : 0));
   colour = $derived(IDENTITIES.find((i) => i.k === this.identity)?.colour ?? '#c98a3a');
 
   async load() {
@@ -95,6 +106,7 @@ class App {
     const id = await getSetting('identity', 'hero'); this.identity = IDENTITIES.some((i) => i.k === id) ? id : 'hero';
     this.chosen = (await getSetting('identityChosen', false)) || this.onboarded;
     this.look = await getSetting<'stickman' | 'classic'>('look', 'stickman');
+    this.routines = await getSetting<Routine[]>('routines', []);
     this.realm = await getSetting<'auto' | 'ink' | 'dusk' | 'void'>('realm', 'auto');
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
@@ -135,8 +147,82 @@ class App {
     this.savedMeals = await getSetting<SavedMeal[]>('savedMeals', []);
     this.focus = await getSetting<{ start: number; minutes: number } | null>('focus', null);
     this.dayOneName = await getSetting('dayOneName', 'Day One');
+    await this.materialize();
     this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
+    await this.loadHabits();
+  }
+
+  /* ---------- repeat rules and habits ---------- */
+  /** Make today's (and tomorrow's) tasks from the routines, once. A routine removed for a day stays removed. */
+  private async materialize() {
+    const live = this.routines.filter((r) => !r.paused); if (!live.length) return;
+    const today = this.today, tomorrow = addDays(today, 1), ws = weekStart(today);
+    const week = await db.tasks.where('date').between(ws, addDays(ws, 7), true, false).filter((t) => !!t.routine).toArray();
+    let added = false;
+    for (const [date, list] of [[today, this.tasks], [tomorrow, this.tomorrow]] as const) {
+      const skip = new Set((await db.days.get(date))?.skip ?? []);
+      let n = list.length;
+      for (const r of live) {
+        if (skip.has(r.id) || list.some((t) => t.routine === r.id)) continue;
+        let kind = r.kind;
+        if (r.rule.t === 'weekly') { if (date !== today) continue; const w = weekly(r, date, week); if (!w.on) continue; kind = w.kind; }
+        else if (!due(r, date)) continue;
+        const t = makeTask(r, date, ++n, kind);
+        if (await db.tasks.filter((x) => x.uid === t.uid).count()) continue;
+        await db.tasks.add(t); added = true;
+      }
+    }
+    if (!added) return;
+    const withUid = (t: Task) => ({ ...t, uid: t.uid ?? 'db' + t.id });
+    this.tasks = (await db.tasks.where('date').equals(today).sortBy('order')).map(withUid);
+    this.tomorrow = (await db.tasks.where('date').equals(tomorrow).sortBy('order')).map(withUid);
+  }
+  /** Each routine's current and best streak (today's live ticks included). */
+  async loadHabits() {
+    if (!this.routines.length) { this.habits = {}; return; }
+    const live = new Map(this.tasks.filter((t) => t.routine).map((t) => [t.uid, $state.snapshot(t) as Task]));
+    const all = (await db.tasks.filter((t) => !!t.routine).toArray()).map((t) => live.get(t.uid) ?? t);
+    const out: typeof this.habits = {}; for (const r of this.routines) out[r.id] = streak(r, this.today, all); this.habits = out;
+  }
+  private async saveRoutines() { await setSetting('routines', $state.snapshot(this.routines)); }
+  /** A new repeat rule or habit: saved, and today's task made at once when it's due today. */
+  async addRoutine(r: Omit<Routine, 'id' | 'from'>) {
+    const routine: Routine = { ...r, id: uid(), from: this.today };
+    this.routines = [...this.routines, routine]; await this.saveRoutines();
+    await this.materialize(); this.wonToday = this.computeWon(); await this.saveWon(this.wonToday); await this.loadHabits();
+    return routine;
+  }
+  async updateRoutine(id: string, change: Partial<Routine>) {
+    this.routines = this.routines.map((r) => (r.id === id ? { ...r, ...change } : r)); await this.saveRoutines();
+    await this.materialize(); await this.loadHabits();
+  }
+  /** Pause from today (those days aren't due, so the streak waits), or resume, keeping the pause on record. */
+  async pauseRoutine(id: string, on: boolean) {
+    const r = this.routines.find((x) => x.id === id); if (!r) return;
+    if (on) return this.updateRoutine(id, { paused: this.today });
+    const until = addDays(this.today, -1), pauses = r.paused && r.paused <= until ? [...(r.pauses ?? []), [r.paused, until] as [string, string]] : r.pauses;
+    return this.updateRoutine(id, { paused: undefined, pauses });
+  }
+  /** Stop a routine for good. Its past tasks and their history stay; today's open task goes. */
+  async removeRoutine(id: string) {
+    this.routines = this.routines.filter((r) => r.id !== id); await this.saveRoutines();
+    for (const t of this.tasks.filter((x) => x.routine === id && !x.done && !(x.got ?? 0))) this.removeTask(t, false);
+    for (const t of this.tomorrow.filter((x) => x.routine === id)) this.removeTask(t, false);
+    await this.loadHabits();
+  }
+
+  /* ---------- undo: every log can be taken back for 10 seconds ---------- */
+  private undoSeq = 0;
+  offerUndo(label: string, run: () => void) {
+    const id = ++this.undoSeq; this.undo = { id, label, run };
+    setTimeout(() => { if (this.undo?.id === id) this.undo = null; }, 10000);
+  }
+  runUndo() { const u = this.undo; if (!u) return; this.undo = null; u.run(); }
+  /** Put a task back exactly as it was (done, amount) after an undo. */
+  private restore(task: Task, prev: Pick<Task, 'done' | 'doneAt' | 'got'>) {
+    Object.assign(task, prev); this.wonToday = this.computeWon(); const won = this.wonToday;
+    this.settle = (async () => { const id = await this.idOf(task); if (id != null) await db.tasks.update(id, { done: task.done, doneAt: task.doneAt, got: task.got }); await this.saveWon(won); await this.loadHabits(); })();
   }
 
   private taskIds = new Map<string, Promise<number>>();
@@ -147,6 +233,7 @@ class App {
     const list = date === this.today ? 'tasks' : date === addDays(this.today, 1) ? 'tomorrow' : null;
     const order = (list ? this[list].length : 0) + 1;
     const task: Task = { date, title: t, kind, done: false, order, uid: uid() };
+    const a = parseAmount(t); if (a) { task.target = a.target; task.unit = a.unit; task.got = 0; }
     if (list) { this[list] = [...this[list], task]; this.wonToday = this.computeWon(); }
     const write = db.tasks.add($state.snapshot(task) as Task);
     this.taskIds.set(task.uid!, write);
@@ -157,27 +244,88 @@ class App {
     });
   }
   private async idOf(task: Task) { return task.id ?? (task.uid ? await this.taskIds.get(task.uid) : undefined); }
-  removeTask(task: Task) {
+  removeTask(task: Task, offer = true) {
+    const inToday = this.tasks.some((x) => x.uid === task.uid), copy = $state.snapshot(task) as Task;
     this.tasks = this.tasks.filter((x) => x.uid !== task.uid);
     this.tomorrow = this.tomorrow.filter((x) => x.uid !== task.uid);
     this.wonToday = this.computeWon();
     const won = this.wonToday;
-    void (async () => { const id = await this.idOf(task); if (id != null) await db.tasks.delete(id); await this.saveWon(won); })();
+    void (async () => {
+      const id = await this.idOf(task); if (id != null) await db.tasks.delete(id);
+      // a routine's task removed for a day isn't made again that day
+      if (task.routine) { const d: Day = (await db.days.get(task.date)) ?? { date: task.date }; await db.days.put({ ...d, skip: [...new Set([...(d.skip ?? []), task.routine])] }); }
+      await this.saveWon(won);
+    })();
+    if (offer) this.offerUndo(`Removed · ${task.title}`, () => void this.putBack(copy, inToday ? 'tasks' : 'tomorrow'));
+  }
+  private async putBack(t: Task, list: 'tasks' | 'tomorrow') {
+    const { id: _drop, ...row } = t; void _drop;
+    if (t.routine) { const d = await db.days.get(t.date); if (d?.skip) await db.days.put({ ...d, skip: d.skip.filter((x) => x !== t.routine) }); }
+    const id = await db.tasks.add(row as Task);
+    this[list] = [...this[list], { ...row, id }].sort((a, b) => a.order - b.order);
+    this.wonToday = this.computeWon(); await this.saveWon(this.wonToday); await this.loadHabits();
   }
 
   /** Optimistic: the band, light and music respond on this frame; the write happens behind it. Returns true when this tick wins the day. */
-  toggle(task: Task): boolean {
-    const wasWon = this.wonToday;
+  toggle(task: Task, offer = true): boolean {
+    const wasWon = this.wonToday, prev = { done: task.done, doneAt: task.doneAt, got: task.got };
     task.done = !task.done;
     task.doneAt = task.done ? Date.now() : undefined;
+    // an amount: done fills it; undone empties it (a partial amount comes back with Undo)
+    if (task.target != null) task.got = task.done ? Math.max(task.got ?? 0, task.target) : 0;
     this.wonToday = this.computeWon();
     const won = this.wonToday;
     this.settle = (async () => {
       const id = await this.idOf(task);
-      if (id != null) await db.tasks.update(id, { done: task.done, doneAt: task.doneAt });
+      if (id != null) await db.tasks.update(id, { done: task.done, doneAt: task.doneAt, got: task.got });
       await this.saveWon(won);
+      if (task.routine) await this.loadHabits();
     })();
+    if (offer) this.offerUndo(`${task.done ? 'Done' : 'Not done'} · ${task.title}`, () => this.restore(task, prev));
     return won && !wasWon;
+  }
+  /** Log part of an amount ("3 of 5 km"). Reaching the target ticks it. True when this wins the day. */
+  setAmount(task: Task, got: number): boolean {
+    if (task.target == null) return false;
+    const wasWon = this.wonToday, prev = { done: task.done, doneAt: task.doneAt, got: task.got };
+    task.got = Math.max(0, Math.round(got * 100) / 100);
+    const reached = task.got >= task.target;
+    task.done = reached; task.doneAt = reached ? (prev.done ? prev.doneAt : Date.now()) : undefined;
+    this.wonToday = this.computeWon();
+    const won = this.wonToday;
+    this.settle = (async () => {
+      const id = await this.idOf(task);
+      if (id != null) await db.tasks.update(id, { done: task.done, doneAt: task.doneAt, got: task.got });
+      await this.saveWon(won);
+      if (task.routine) await this.loadHabits();
+    })();
+    this.offerUndo(`${fmtAmount(task.got)} of ${fmtAmount(task.target)} ${task.unit ?? ''} · ${task.title}`, () => this.restore(task, prev));
+    return won && !wasWon;
+  }
+
+  /* ---------- past days: editable, and marked as edited ---------- */
+  /** Change a task on a day that's over (tick, untick, amount). The day is judged again and marked edited. */
+  async editPast(task: Task, change: Pick<Task, 'done'> & Partial<Pick<Task, 'got'>>) {
+    if (task.id == null || task.date >= this.today) return;
+    const next: Partial<Task> = { ...change, doneAt: change.done ? (task.doneAt ?? Date.now()) : undefined, edited: Date.now() };
+    if (task.target != null && change.got == null) next.got = change.done ? Math.max(task.got ?? 0, task.target) : 0;
+    await db.tasks.update(task.id, next);
+    await this.rejudge(task.date);
+  }
+  /** A past day's verdict from its tasks (and food, when food counts), after an edit. */
+  async rejudge(date: string) {
+    const tasks = await db.tasks.where('date').equals(date).toArray(), musts = tasks.filter((t) => t.kind === 'must');
+    const food = !!this.targets && this.foodMust;
+    let ok = musts.every((t) => share(t) >= 1), total = musts.length;
+    if (food && this.targets) {
+      total++;
+      const es = await db.entries.where('date').equals(date).toArray(), p = es.reduce((a, e) => a + e.p, 0), k = es.reduce((a, e) => a + e.kcal, 0);
+      ok = ok && p >= this.targets.p && k >= this.targets.kcal * 0.9;
+    }
+    const won = total > 0 && ok, d: Day = (await db.days.get(date)) ?? { date };
+    await db.days.put({ ...d, wonAt: won ? (d.wonAt ?? Date.now()) : undefined, editedAt: Date.now() });
+    this.streak = await this.computeStreak(); await this.loadHabits();
+    this.edits++;
   }
 
   private settle: Promise<unknown> = Promise.resolve();
@@ -232,6 +380,7 @@ class App {
     this.wonToday = this.computeWon();
     const won = this.wonToday;
     this.settle = (async () => { live.id = await db.entries.add({ ...e }); await this.loadRecent(); await this.saveWon(won); })();
+    this.offerUndo(`${e.name} · ${e.grams} g`, () => void this.settle.then(() => this.removeEntry(live, false)));
     return won && !wasWon;
   }
   relog(e: Pick<Entry, 'foodId' | 'name' | 'grams' | 'kcal' | 'p' | 'c' | 'f'>, meal: Meal = mealNow()): boolean {
@@ -243,13 +392,20 @@ class App {
     this.wonToday = this.computeWon();
     const won = this.wonToday;
     this.settle = (async () => { live.id = await db.entries.add({ ...copy }); await this.loadRecent(); await this.saveWon(won); })();
+    this.offerUndo(`${copy.name} · ${copy.grams} g`, () => void this.settle.then(() => this.removeEntry(live, false)));
     return won && !wasWon;
   }
-  async removeEntry(e: Entry) {
+  async removeEntry(e: Entry, offer = true) {
+    const copy = $state.snapshot(e) as Entry;
     this.entries = this.entries.filter((x) => x.uid !== e.uid);
     this.wonToday = this.computeWon();
     if (e.id) await db.entries.delete(e.id);
     await this.saveWon(this.wonToday);
+    if (offer) this.offerUndo(`Removed · ${copy.name}`, () => void (async () => {
+      const { id: _drop, ...row } = copy; void _drop;
+      const id = await db.entries.add(row as Entry);
+      if (copy.date === this.today) { this.entries = [...this.entries, { ...row, id }].sort((a, b) => a.at - b.at); this.wonToday = this.computeWon(); await this.saveWon(this.wonToday); }
+    })());
   }
   /** Move a logged food to another meal (any day). */
   async moveEntry(e: Entry, meal: Meal) {
@@ -392,7 +548,7 @@ class App {
       if (d?.dayOne) { run = 0; runStart = k; }
       if (won) run++; else if (reset) { run = 0; runStart = addDays(k, 1); }
       best = Math.max(best, run);
-      out.push({ date: k, status, reset, dayOne: !!d?.dayOne, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
+      out.push({ date: k, status, reset, dayOne: !!d?.dayOne, edited: !!d?.editedAt, kept: d?.missDecision === 'kept', mustsDone: musts.filter((t) => t.done).length, musts: musts.length,
         extrasDone: ts.filter((t) => t.kind === 'extra' && t.done).length, extras: ts.filter((t) => t.kind === 'extra').length, kcal, p });
     }
     return { days: out, current: run, best, runStart: runStart > this.today ? this.today : runStart };

@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Task } from '../db';
   import { haptic } from '../platform';
-  let { task, ontoggle, onremove, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; editable?: boolean } = $props();
+  import { share, fmtAmount } from '../routines';
+  let { task, ontoggle, onremove, onamount, streak, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; onamount?: () => void;
+    streak?: { current: number; unit: 'days' | 'weeks' }; editable?: boolean } = $props();
+  const part = $derived(task.target != null && !task.done ? share(task) : 0);
   /* touch: a long press reveals remove (the phone's answer to hover) */
   let reveal = $state(false), timer = 0, long = false;
   function down(e: PointerEvent) {
@@ -15,8 +18,12 @@
 <div class="row" class:done={task.done} class:reveal>
   <button class="band" class:extra={task.kind === 'extra'} aria-pressed={task.done} onclick={click} disabled={!ontoggle}
     onpointerdown={down} onpointerup={up} onpointerleave={up} onpointercancel={up} oncontextmenu={(e) => { if (long) e.preventDefault(); }}>
-    <span class="t">{task.title}</span>{#if task.kind === 'extra'}<small>extra</small>{/if}
+    <span class="t">{task.title}{#if task.routine}<small class="rt" title={streak ? `${streak.current} ${streak.unit} in a row` : 'Repeats'}>↻{streak && streak.current ? ' ' + streak.current : ''}</small>{/if}</span>{#if task.kind === 'extra'}<small>extra</small>{/if}
+    {#if part > 0}<i class="amt" style:width={part * 100 + '%'} aria-hidden="true"></i>{/if}
   </button>
+  {#if task.target != null && onamount}
+    <button class="chip" onclick={onamount} aria-label={`Log part of ${task.title}: ${fmtAmount(task.got ?? 0)} of ${fmtAmount(task.target)} ${task.unit ?? ''}`}>{fmtAmount(task.got ?? 0)}<span>/{fmtAmount(task.target)} {task.unit}</span></button>
+  {/if}
   {#if editable && onremove}
     <button class="x" aria-label={'Remove ' + task.title} onclick={onremove}>×</button>
   {/if}
@@ -37,6 +44,14 @@
   .band small { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); transition: color 320ms; }
   .band[aria-pressed='true'] small { color: var(--on-light); }
   .t { overflow-wrap: anywhere; }
+  .rt { margin-left: 8px; font-size: 11px; letter-spacing: .04em; color: var(--text-muted); white-space: nowrap; }
+  .band[aria-pressed='true'] .rt { color: var(--on-light); opacity: .75; }
+  /* part of an amount: a line along the bottom that fills, the band itself fills only when it's done */
+  .amt { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--id); border-radius: 0 2px 2px 0; transition: width 420ms var(--ease-attack); }
+  .chip { min-width: 64px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; }
+  .chip span { color: var(--text-muted); font-size: 11px; }
+  @media (hover: hover) { .chip:hover { border-color: var(--line-strong); } }
+  .chip:active { transform: scale(.97); }
   /* a finger needs a little more height than a pointer */
   @media (pointer: coarse) { .band { min-height: 44px; } .x { display: none; } .reveal .x { display: block; } }
   .x { width: 34px; border: 1px solid transparent; background: none; color: var(--text-muted); border-radius: var(--radius-sm); cursor: pointer; opacity: 0; transition: opacity 180ms; font-size: 18px; }

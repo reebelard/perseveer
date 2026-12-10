@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Kind } from '../db';
-  let { onadd, placeholder = 'Add a task', title = $bindable('') }: { onadd: (title: string, kind: Kind) => void; placeholder?: string; title?: string } = $props();
+  let { onadd, onrepeat, placeholder = 'Add a task', title = $bindable('') }: { onadd: (title: string, kind: Kind) => void; onrepeat?: (title: string, kind: Kind) => void; placeholder?: string; title?: string } = $props();
   let kind = $state<Kind>('must');
   function submit(e: Event) { e.preventDefault(); if (!title.trim()) return; onadd(title, kind); title = ''; }
 </script>
@@ -10,6 +10,7 @@
     <button type="button" aria-pressed={kind === 'must'} onclick={() => (kind = 'must')}>Must</button>
     <button type="button" aria-pressed={kind === 'extra'} onclick={() => (kind = 'extra')}>Extra</button>
   </div>
+  {#if onrepeat}<button class="rep" type="button" onclick={() => { onrepeat(title.trim(), kind); title = ''; }} aria-label="Make it repeat, or a habit" title="Repeat or habit">↻</button>{/if}
   <button class="go" type="submit" disabled={!title.trim()} aria-label="Add task">Add</button>
 </form>
 <style>
@@ -26,5 +27,7 @@
     .go:not(:disabled):hover { background: var(--id); color: var(--on-light); }
   }
   .go:not(:disabled):active, .kind button:active { transform: scale(.97); }
+  .rep { width: 44px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-muted); cursor: pointer; font-size: 17px; }
+  @media (hover: hover) { .rep:hover { color: var(--text); border-color: var(--line-strong); } }
   .go:disabled { opacity: .35; border-color: var(--line); cursor: default; }
 </style>

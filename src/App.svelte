@@ -26,7 +26,7 @@
   import { wall } from './lib/wall/wall.svelte';
   import { initSync } from './lib/sync/sync.svelte';
   import { getSetting, setSetting } from './lib/db';
-  import { prettyDay, isEvening } from './lib/time';
+  import { prettyDay, isEvening, dayKey } from './lib/time';
   import { attack, release, dur } from './lib/motion';
   import { perfMode } from './lib/perf';
   import TaskBand from './lib/ui/TaskBand.svelte';
@@ -39,13 +39,15 @@
   import DaysView from './lib/ui/DaysView.svelte';
   import MusicSheet from './lib/ui/MusicSheet.svelte';
   import SettingsSheet from './lib/ui/SettingsSheet.svelte';
+  import RoutineSheet from './lib/ui/RoutineSheet.svelte';
+  import AmountEdit from './lib/ui/AmountEdit.svelte';
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
   let world: World | Hero | null = null, worldOf = '';
   const band = library.band;
   let tab = $state<'day' | 'food' | 'days'>('day'), foodDay = $state(app.today);
-  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | null>(null), wallOpen = $state(false);
+  let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean; grade?: 'gold' | 'dawn' | null } | null>(null), sealNudge = $state(false);
@@ -124,11 +126,20 @@
   function introOpen() { intro = 'opening'; if (library.current != null && !library.playing) void library.start(); }
 
   /* ---------- the day pushed into the world and the band ---------- */
+  /* repeats and habits: the sheet opens with what was typed; amounts open a small editor under their band */
+  let repeatDraft = $state<{ title: string; kind: 'must' | 'extra' } | null>(null), amountOpen = $state<string | null>(null);
+  function setAmount(t: (typeof app.tasks)[number], got: number) {
+    const was = t.done, won = app.setAmount(t, got);
+    if (t.done && !was) { const all = app.tasks.length, done = app.tasks.filter((x) => x.done).length; onBeat(() => { world?.react(all ? done / all : 0.5); if (!won) sounds.play('taskDone'); }); amountOpen = null; }
+    after(won);
+  }
+  function runUndo() { app.runUndo(); sounds.play('taskUndo'); pushDay(); setTimeout(() => pushDay(), 80); }
   function pushDay(instant = false) {
-    const m = app.mustsTotalAll ? app.mustsDoneAll / app.mustsTotalAll : 0, e = app.extras.length ? app.extrasDone / app.extras.length : 0;
+    // partial amounts count: 3 of 5 km lights the world 60% of that must's share
+    const m = app.mustsTotalAll ? app.mustsShare / app.mustsTotalAll : 0, e = app.extras.length ? app.extrasDone / app.extras.length : 0;
     const t = app.targets, fuel = t ? Math.min(1, (Math.min(1, app.totals.p / t.p) + Math.min(1, app.totals.kcal / t.kcal)) / 2) : 0;
     band.setProgress(m, e, app.wonToday, instant);
-    world?.setDay({ musts: app.mustsDoneAll, mustsTotal: app.mustsTotalAll, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday, fuel });
+    world?.setDay({ musts: app.mustsShare, mustsTotal: app.mustsTotalAll, extras: app.extrasDone, extrasTotal: app.extras.length, won: app.wonToday, fuel });
     if (!cine) world?.grade(app.golden ? 'gold' : null); // a golden day keeps its warmer light
     if (!app.wonToday) sealNudge = false; // unticked: the day isn't won, so nothing to seal yet
     const marks: Mark[] = app.tasks.filter((x) => x.done).map((x) => ({ key: x.uid!, kind: x.kind }));
@@ -441,6 +452,9 @@
     // reminders: checked each minute and when Aura goes to the background
     const remind = () => { if (!app.ready || !app.onboarded) return; void checkReminders({ today: app.today, open: Math.max(0, app.mustsTotalAll - app.mustsDoneAll), won: app.wonToday, tomorrowSealed: app.tomorrowSealed, hidden: document.hidden, r: $state.snapshot(app.reminders) }); };
     const remindT = setInterval(remind, 60000); document.addEventListener('visibilitychange', remind);
+    // past midnight with Aura still open: the new day starts (its repeats and habits are made) without a restart
+    const roll = () => { if (app.ready && !document.hidden && dayKey() !== app.today && !cine) void app.load().then(() => pushDay()); };
+    const rollT = setInterval(roll, 60000); document.addEventListener('visibilitychange', roll);
     // Windows app: fade the music out before the window closes
     let unlisten: (() => void) | undefined;
     if ('__TAURI_INTERNALS__' in window) {
@@ -453,7 +467,7 @@
         });
       }).catch(() => {});
     }
-    return () => { removeEventListener('perseveer:synced', synced); void offBack.then((off) => off()); clearInterval(remindT); document.removeEventListener('visibilitychange', remind); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
+    return () => { removeEventListener('perseveer:synced', synced); void offBack.then((off) => off()); clearInterval(remindT); document.removeEventListener('visibilitychange', remind); clearInterval(rollT); document.removeEventListener('visibilitychange', roll); removeEventListener('pointerdown', press, true); removeEventListener('pointerover', over, true); removeEventListener('pointerdown', unlock); document.removeEventListener('visibilitychange', vis); unlisten?.(); world?.dispose(); };
   });
 </script>
 
@@ -538,17 +552,17 @@
         <div class="pane" in:fly={{ x: tab === 'day' ? -16 : 16, duration: dur(520), easing: attack }}>
           {#if tab === 'day'}
             <div class="list">
-              {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
+              {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}</div>{/each}
               {#if app.foodCounts && app.targets}
                 <button class="foodband" aria-pressed={app.foodDone} onclick={() => { foodDay = app.today; tab = 'food'; }}>
                   <span>Eat to target</span><small>{Math.round(app.totals.p)} / {app.targets.p} g protein · {Math.round(app.totals.kcal)} / {app.targets.kcal} kcal</small>
                 </button>
               {/if}
-              {#each app.extras.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} /></div>{/each}
+              {#each app.extras.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}</div>{/each}
               {#if folded || (phone && showDone)}
                 <button class="fold" aria-expanded={showDone} onclick={() => (showDone = !showDone)}>{showDone ? 'Fold the done ones' : `${folded} done`}<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d={showDone ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
               {/if}
-              <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} />
+              <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} onrepeat={(title, kind) => { repeatDraft = { title, kind }; sheet = 'habits'; }} />
             </div>
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
@@ -583,6 +597,7 @@
       {/if}
     </section>
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
+    {#if sheet === 'habits'}<RoutineSheet title={repeatDraft?.title} kind={repeatDraft?.kind} onclose={() => { sheet = null; repeatDraft = null; pushDay(); }} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
     {#if sheet === 'settings'}<SettingsSheet onclose={() => (sheet = null)} onblur={(on) => (renderPrefs.motionBlur = on)} onquality={() => {}} oncharacter={stick ? undefined : () => { sheet = null; reselect = true; }} />{/if}
   {/if}
@@ -603,6 +618,13 @@
 {#if reviewOpen}<WeeklyReview week={reviewWeek} onclose={() => (reviewOpen = false)} />{/if}
 {#if cmdOpen}<CommandBar {run} {describe} onclose={() => (cmdOpen = false)} />{/if}
 {#if (app.focus || focusPick) && intro === 'done' && !cine}<FocusCard onstart={startFocus} onend={endFocus} oncancel={() => (focusPick = false)} />{/if}
+{#if app.undo && !cine}
+  {#key app.undo.id}
+    <div class="undo" role="status" in:fly={{ y: 10, duration: dur(260), easing: attack }} out:fade={{ duration: dur(160) }}>
+      <span>{app.undo.label}</span><button onclick={runUndo}>Undo</button><i aria-hidden="true"></i>
+    </div>
+  {/key}
+{/if}
 <p class="verdict" class:on={!!logged} aria-live="polite">{logged ? 'Logged.' : ''}<small>{logged ?? ''}</small></p>
 
 {#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
@@ -688,6 +710,16 @@
   .in { opacity: 0; transform: translateX(-12px); clip-path: inset(0 100% 0 0); transition: opacity 600ms var(--ease-attack), transform 700ms var(--ease-attack), clip-path 900ms var(--ease-release); }
   .in.on { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
   .primary { align-self: flex-start; min-height: 46px; padding: 0 var(--space-6); border-radius: var(--radius-sm); border: 1px solid var(--id); background: var(--id); color: var(--on-light); font-weight: 500; cursor: pointer; }
+  /* the last log, for 10 seconds, with a way back; a hairline runs out with the time */
+  .undo { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 92px); transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px;
+    max-width: min(440px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border-radius: var(--radius-sm); background: rgba(26,23,20,.96); border: 1px solid var(--line); overflow: hidden; font-size: 13px; color: var(--text-secondary); }
+  .undo span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .undo button { min-height: 36px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--id); background: none; color: var(--text); cursor: pointer; font-weight: 500; }
+  .undo i { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--id); transform-origin: left; animation: undo-run 10s linear forwards; }
+  @keyframes undo-run { to { transform: scaleX(0); } }
+  @media (hover: hover) { .undo button:hover { background: var(--id); color: var(--on-light); } }
+  .undo button:active { transform: scale(.97); }
+  @media (prefers-reduced-motion: reduce) { .undo i { animation: none; opacity: .5; } }
   .verdict { position: fixed; left: max(4vw, 24px); top: 16vh; margin: 0; font: 600 clamp(72px, 11vw, 112px)/.9 var(--display); color: var(--text-bright); opacity: 0; transform: translateY(10px);
     transition: opacity 900ms var(--ease-release), transform 1200ms var(--ease-attack); pointer-events: none; }
   .verdict.on { opacity: 1; transform: none; }
