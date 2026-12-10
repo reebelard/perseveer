@@ -2,6 +2,7 @@ import { db, getSetting, setSetting, type Task, type Kind, type Day, type Entry,
 import type { Food } from './food/search';
 import { DIET, DIET_TARGETS, type DietMeal } from './food/diet';
 import { dayKey, addDays } from './time';
+import { trend, DEFAULT_EXERCISES, best as bestBefore, score, ladderReady, type Weigh, type Lift, type LiftSet, type LiftDay, type Exercise, type ExKind } from './body';
 import { due, weekly, weekStart, makeTask, streak, parseAmount, share, fmtAmount, type Routine } from './routines';
 
 export interface DayRecord { date: string; status: 'won' | 'partial' | 'missed' | 'empty' | 'today'; reset: boolean; dayOne?: boolean; edited?: boolean; kept: boolean; mustsDone: number; musts: number; extrasDone: number; extras: number; kcal: number; p: number }
@@ -85,6 +86,17 @@ class App {
   /** counts past-day edits, so views that show history refresh */
   edits = $state(0);
 
+  /* body: water, weight, strength */
+  water = $state(0);
+  waterTarget = $state(3000);
+  weights = $state<Weigh[]>([]);
+  weightGoal = $state<number | null>(null);
+  lifts = $state<Lift[]>([]);
+  liftHistory = $state<LiftDay[]>([]);
+  exercises = $state<Exercise[]>([...DEFAULT_EXERCISES]);
+  liftTemplates = $state<{ name: string; ex: string[] }[]>([]);
+  weightTrend = $derived(trend(this.weights));
+
   musts = $derived(this.tasks.filter((t) => t.kind === 'must'));
   extras = $derived(this.tasks.filter((t) => t.kind === 'extra'));
   mustsDone = $derived(this.musts.filter((t) => t.done).length);
@@ -107,6 +119,11 @@ class App {
     this.chosen = (await getSetting('identityChosen', false)) || this.onboarded;
     this.look = await getSetting<'stickman' | 'classic'>('look', 'stickman');
     this.routines = await getSetting<Routine[]>('routines', []);
+    this.waterTarget = await getSetting('waterTarget', 3000);
+    this.weightGoal = await getSetting<number | null>('weightGoal', null);
+    const own = await getSetting<Exercise[]>('exercises', []);
+    this.exercises = [...DEFAULT_EXERCISES, ...own.filter((e) => !DEFAULT_EXERCISES.some((d) => d.name === e.name))];
+    this.liftTemplates = await getSetting<{ name: string; ex: string[] }[]>('liftTemplates', []);
     this.realm = await getSetting<'auto' | 'ink' | 'dusk' | 'void'>('realm', 'auto');
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
@@ -151,6 +168,77 @@ class App {
     this.wonToday = this.computeWon();
     this.streak = await this.computeStreak();
     await this.loadHabits();
+    await this.loadBody();
+  }
+
+  /* ---------- body: water, weight, strength ---------- */
+  private async loadBody() {
+    const today = await db.days.get(this.today);
+    this.water = today?.water ?? 0; this.lifts = today?.lifts ?? [];
+    const days = await db.days.filter((d) => d.weight != null || !!d.lifts?.length).toArray();
+    this.weights = days.filter((d) => d.weight != null).map((d) => ({ date: d.date, kg: d.weight! })).sort((a, b) => (a.date < b.date ? -1 : 1));
+    this.liftHistory = days.filter((d) => d.lifts?.length).map((d) => ({ date: d.date, lifts: d.lifts! }));
+  }
+  /** Change one day's record in a transaction, so two quick writes never lose each other. */
+  private async patchDay(date: string, f: (d: Day) => Day) {
+    await db.transaction('rw', db.days, async () => { const d = (await db.days.get(date)) ?? { date }; await db.days.put(f(d)); });
+  }
+  addWater(ml: number) {
+    const prev = this.water; this.water = Math.max(0, prev + ml); const v = this.water;
+    void this.patchDay(this.today, (d) => ({ ...d, water: v }));
+    this.offerUndo(`Water · ${(v / 1000).toFixed(2).replace(/0$/, '')} L`, () => { this.water = prev; void this.patchDay(this.today, (d) => ({ ...d, water: prev })); });
+  }
+  async setWaterTarget(ml: number) { this.waterTarget = Math.max(250, Math.round(ml / 50) * 50); await setSetting('waterTarget', this.waterTarget); }
+  logWeight(kg: number) {
+    if (!(kg > 20 && kg < 400)) return;
+    const v = Math.round(kg * 10) / 10, date = this.today, prev = this.weights.find((w) => w.date === date)?.kg;
+    this.weights = [...this.weights.filter((w) => w.date !== date), { date, kg: v }].sort((a, b) => (a.date < b.date ? -1 : 1));
+    void this.patchDay(date, (d) => ({ ...d, weight: v }));
+    this.offerUndo(`Weight · ${v} kg`, () => {
+      this.weights = prev == null ? this.weights.filter((w) => w.date !== date) : this.weights.map((w) => (w.date === date ? { date, kg: prev } : w));
+      void this.patchDay(date, (d) => { const n = { ...d }; if (prev == null) delete n.weight; else n.weight = prev; return n; });
+    });
+  }
+  async setWeightGoal(kg: number | null) { this.weightGoal = kg && kg > 20 ? Math.round(kg * 10) / 10 : null; await setSetting('weightGoal', this.weightGoal); }
+  kindOf(ex: string): ExKind { return this.exercises.find((e) => e.name === ex)?.kind ?? 'body'; }
+  /** Log a set. Says whether it's a personal record, and whether the next step of its ladder is ready. */
+  addSet(ex: string, set: Omit<LiftSet, 'at'>): { pr: boolean; ready: string | null } {
+    const s: LiftSet = { ...set, at: Date.now() }, kind = this.kindOf(ex);
+    const before = Math.max(bestBefore(this.liftHistory, ex, kind, this.today), ...(this.lifts.find((l) => l.ex === ex)?.sets ?? []).map((x) => score(kind, x)), 0);
+    const pr = before > 0 && score(kind, s) > before;
+    const lifts = this.lifts.some((l) => l.ex === ex) ? this.lifts.map((l) => (l.ex === ex ? { ex, sets: [...l.sets, s] } : l)) : [...this.lifts, { ex, sets: [s] }];
+    this.setLifts(lifts);
+    const def = this.exercises.find((e) => e.name === ex), ready = def ? ladderReady(def, lifts.find((l) => l.ex === ex)!.sets) : null;
+    this.offerUndo(`${ex} · ${kind === 'hold' ? `${s.secs} s` : `${s.reps ?? 0}${s.kg ? ` × ${s.kg} kg` : ''}`}${pr ? ' · record' : ''}`, () => this.removeSet(ex, s.at, false));
+    return { pr, ready };
+  }
+  removeSet(ex: string, at: number, offer = true) {
+    const old = this.lifts.find((l) => l.ex === ex)?.sets.find((x) => x.at === at); if (!old) return;
+    this.setLifts(this.lifts.map((l) => (l.ex === ex ? { ex, sets: l.sets.filter((x) => x.at !== at) } : l)));
+    if (offer) this.offerUndo(`Removed a set · ${ex}`, () => this.setLifts(this.lifts.map((l) => (l.ex === ex ? { ex, sets: [...l.sets, old].sort((a, b) => a.at - b.at) } : l))));
+  }
+  /** Put an exercise on today's list with no sets yet (from a template or the picker). */
+  startExercise(ex: string) { if (!this.lifts.some((l) => l.ex === ex)) this.setLifts([...this.lifts, { ex, sets: [] }]); }
+  dropExercise(ex: string) { this.setLifts(this.lifts.filter((l) => l.ex !== ex || l.sets.length > 0)); }
+  private setLifts(lifts: Lift[]) {
+    this.lifts = lifts; const date = this.today, v = $state.snapshot(lifts) as Lift[], kept = v.filter((l) => l.sets.length);
+    this.liftHistory = [...this.liftHistory.filter((d) => d.date !== date), ...(kept.length ? [{ date, lifts: kept }] : [])];
+    void this.patchDay(date, (d) => ({ ...d, lifts: v }));
+  }
+  async addExercise(name: string, kind: ExKind) {
+    const n = name.trim(); if (!n || this.exercises.some((e) => e.name.toLowerCase() === n.toLowerCase())) return;
+    this.exercises = [...this.exercises, { name: n, kind }];
+    await setSetting('exercises', this.exercises.filter((e) => !DEFAULT_EXERCISES.some((d) => d.name === e.name)));
+  }
+  async saveTemplate(name: string) {
+    const n = name.trim(), ex = this.lifts.map((l) => l.ex); if (!n || !ex.length) return;
+    this.liftTemplates = [...this.liftTemplates.filter((t) => t.name !== n), { name: n, ex }]; await setSetting('liftTemplates', $state.snapshot(this.liftTemplates));
+  }
+  async removeTemplate(name: string) { this.liftTemplates = this.liftTemplates.filter((t) => t.name !== name); await setSetting('liftTemplates', $state.snapshot(this.liftTemplates)); }
+  /** A note and a reminder time on a task. */
+  setTaskInfo(task: Task, info: { note?: string; at?: string }) {
+    task.note = info.note?.trim() || undefined; task.at = info.at || undefined;
+    void (async () => { const id = await this.idOf(task); if (id != null) await db.tasks.update(id, { note: task.note, at: task.at }); })();
   }
 
   /* ---------- repeat rules and habits ---------- */
@@ -354,8 +442,7 @@ class App {
 
   private computeWon() { return this.mustsTotalAll > 0 && this.mustsDoneAll === this.mustsTotalAll; }
   private async saveWon(won: boolean) {
-    const day: Day = (await db.days.get(this.today)) ?? { date: this.today };
-    await db.days.put({ ...day, wonAt: won ? day.wonAt ?? Date.now() : undefined });
+    await this.patchDay(this.today, (day) => ({ ...day, wonAt: won ? day.wonAt ?? Date.now() : undefined }));
     this.streak = await this.computeStreak();
   }
 

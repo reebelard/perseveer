@@ -41,12 +41,17 @@
   import SettingsSheet from './lib/ui/SettingsSheet.svelte';
   import RoutineSheet from './lib/ui/RoutineSheet.svelte';
   import AmountEdit from './lib/ui/AmountEdit.svelte';
+  import TaskInfo from './lib/ui/TaskInfo.svelte';
+  import BodyPanel from './lib/ui/BodyPanel.svelte';
+  import PinPad from './lib/ui/PinPad.svelte';
+  import { lock } from './lib/lock.svelte';
+  import { onTaskAction } from './lib/reminders';
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
   let world: World | Hero | null = null, worldOf = '';
   const band = library.band;
-  let tab = $state<'day' | 'food' | 'days'>('day'), foodDay = $state(app.today);
+  let tab = $state<'day' | 'food' | 'body' | 'days'>('day'), foodDay = $state(app.today);
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
@@ -127,6 +132,12 @@
 
   /* ---------- the day pushed into the world and the band ---------- */
   /* repeats and habits: the sheet opens with what was typed; amounts open a small editor under their band */
+  /* the Wall's lock: a PIN first when one is set; it locks again when Aura goes to the background */
+  let pinOpen = $state(false);
+  function openWall() { if (lock.isOpen()) { lock.touch(); wallOpen = true; } else pinOpen = true; }
+  $effect(() => { void lock.load(); });
+  $effect(() => { const relock = () => { if (document.hidden) { lock.relock(); if (lock.on) wallOpen = false; } }; document.addEventListener('visibilitychange', relock); return () => document.removeEventListener('visibilitychange', relock); });
+  let infoOpen = $state<string | null>(null);
   let repeatDraft = $state<{ title: string; kind: 'must' | 'extra' } | null>(null), amountOpen = $state<string | null>(null);
   function setAmount(t: (typeof app.tasks)[number], got: number) {
     const was = t.done, won = app.setAmount(t, got);
@@ -257,7 +268,7 @@
       case 'focusEnd': await endFocus(true); return '';
       case 'open':
         if (i.what === 'food' || i.what === 'days' || i.what === 'day') { tab = i.what; if (i.what === 'food') foodDay = app.today; }
-        else if (i.what === 'wall' || i.what === 'admire') wallOpen = true;
+        else if (i.what === 'wall' || i.what === 'admire') openWall();
         else if (i.what === 'review') openReview();
         else sheet = i.what;
         return '';
@@ -276,7 +287,7 @@
     else if (k === 'n' || k === 'N') { e.preventDefault(); tab = 'day'; setTimeout(() => (document.querySelector('.day input[aria-label="Task name"]') as HTMLInputElement | null)?.focus(), 60); }
     else if (k === 'f' || k === 'F') { e.preventDefault(); foodDay = app.today; tab = 'food'; setTimeout(() => (document.querySelector('input[aria-label="Log food"]') as HTMLInputElement | null)?.focus(), 80); }
     else if (k === 't' || k === 'T') sheet = 'seal';
-    else if (k === 'w' || k === 'W') wallOpen = true;
+    else if (k === 'w' || k === 'W') openWall();
     else if (k === 'm' || k === 'M') sheet = 'music';
     else if (k === ']') void library.next(); else if (k === '[') void library.prev();
   }
@@ -377,7 +388,7 @@
 
   if (perfMode) (window as unknown as Record<string, unknown>).__auraApp = {
     intro: () => { introShort = false; needsTap = false; intro = 'on'; },
-    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'days') => (tab = t), song: onSong
+    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'body' | 'days') => (tab = t), song: onSong
   };
 
   /* a wiped database on Windows: offer the latest automatic backup before starting over */
@@ -450,7 +461,14 @@
       return false;
     });
     // reminders: checked each minute and when Aura goes to the background
-    const remind = () => { if (!app.ready || !app.onboarded) return; void checkReminders({ today: app.today, open: Math.max(0, app.mustsTotalAll - app.mustsDoneAll), won: app.wonToday, tomorrowSealed: app.tomorrowSealed, hidden: document.hidden, r: $state.snapshot(app.reminders) }); };
+    const remind = () => { if (!app.ready || !app.onboarded) return; void checkReminders({ today: app.today, open: Math.max(0, app.mustsTotalAll - app.mustsDoneAll), won: app.wonToday, tomorrowSealed: app.tomorrowSealed, hidden: document.hidden, r: $state.snapshot(app.reminders),
+      tasks: app.tasks.filter((t) => t.at && !t.done).map((t) => ({ uid: t.uid!, title: t.title, at: t.at! })) }); };
+    // Android: Done on a task's reminder opens Aura and ticks it (with the usual undo)
+    void onTaskAction(async (uid, action) => {
+      for (let i = 0; i < 100 && !app.ready; i++) await new Promise((r) => setTimeout(r, 100));
+      const t = app.tasks.find((x) => x.uid === uid); if (!t) return;
+      tab = 'day'; if (action === 'done' && !t.done) toggle(t);
+    });
     const remindT = setInterval(remind, 60000); document.addEventListener('visibilitychange', remind);
     // past midnight with Aura still open: the new day starts (its repeats and habits are made) without a restart
     const roll = () => { if (app.ready && !document.hidden && dayKey() !== app.today && !cine) void app.load().then(() => pushDay()); };
@@ -546,19 +564,20 @@
       <div class="tabs" role="tablist" aria-label="Today">
         <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
         <button role="tab" aria-selected={tab === 'food'} onclick={() => { foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'body'} onclick={() => (tab = 'body')}>Body</button>
         <button role="tab" aria-selected={tab === 'days'} onclick={() => (tab = 'days')}>Days{#if app.streak}<small> · {app.streak}</small>{/if}</button>
       </div>
       {#key tab}
         <div class="pane" in:fly={{ x: tab === 'day' ? -16 : 16, duration: dur(520), easing: attack }}>
           {#if tab === 'day'}
             <div class="list">
-              {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}</div>{/each}
+              {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} oninfo={() => (infoOpen = infoOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}{#if infoOpen === t.uid}<TaskInfo task={t} onsave={(info) => app.setTaskInfo(t, info)} onclose={() => (infoOpen = null)} />{/if}</div>{/each}
               {#if app.foodCounts && app.targets}
                 <button class="foodband" aria-pressed={app.foodDone} onclick={() => { foodDay = app.today; tab = 'food'; }}>
                   <span>Eat to target</span><small>{Math.round(app.totals.p)} / {app.targets.p} g protein · {Math.round(app.totals.kcal)} / {app.targets.kcal} kcal</small>
                 </button>
               {/if}
-              {#each app.extras.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}</div>{/each}
+              {#each app.extras.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} oninfo={() => (infoOpen = infoOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}{#if infoOpen === t.uid}<TaskInfo task={t} onsave={(info) => app.setTaskInfo(t, info)} onclose={() => (infoOpen = null)} />{/if}</div>{/each}
               {#if folded || (phone && showDone)}
                 <button class="fold" aria-expanded={showDone} onclick={() => (showDone = !showDone)}>{showDone ? 'Fold the done ones' : `${folded} done`}<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d={showDone ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
               {/if}
@@ -566,6 +585,8 @@
             </div>
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
+          {:else if tab === 'body'}
+            <BodyPanel />
           {:else}
             <DaysView ondayone={startDayOne} onreview={() => openReview()} open={daysOpen} onfood={(d) => { foodDay = d; tab = 'food'; }} onreplay={(d) => playCine(d, 'replay')} />
           {/if}
@@ -584,14 +605,14 @@
           <button class:glow={isEvening() && !app.tomorrowSealed} aria-label={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} title={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} onclick={() => (sheet = 'seal')}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/>{#if app.tomorrowSealed}<path fill="none" stroke="currentColor" stroke-width="1.6" d="m14 8 2 2 4-4"/>{/if}</svg></button>
           <button class="song" aria-label={songName ? 'Music: ' + songName : 'Add songs'} title={songName ?? 'Add songs'} onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>{/if}</button>
           <button aria-label="Focus" title="Focus" onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
-          <button aria-label="Wall" title="Wall" onclick={() => (wallOpen = true)}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button>
+          <button aria-label="Wall" title="Wall" onclick={openWall}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button>
         </div>
       {:else}
       <div class="tools">
         <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sheet = 'seal')}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
         <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add songs'}</span></button>
         <button onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}>Focus</button>
-        <button onclick={() => (wallOpen = true)}>Wall</button>
+        <button onclick={openWall}>Wall</button>
         <button class="icon" aria-label="Settings" title="Settings" onclick={() => (sheet = 'settings')}><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M10.3 3h3.4l.5 2.4 1.8.8 2.1-1.3 2.4 2.4-1.3 2.1.8 1.8 2.4.5v3.4l-2.4.5-.8 1.8 1.3 2.1-2.4 2.4-2.1-1.3-1.8.8-.5 2.4h-3.4l-.5-2.4-1.8-.8-2.1 1.3-2.4-2.4 1.3-2.1-.8-1.8L3 13.7v-3.4l2.4-.5.8-1.8-1.3-2.1 2.4-2.4 2.1 1.3 1.8-.8.5-2.4Z"/></svg></button>
       </div>
       {/if}
@@ -628,6 +649,7 @@
 <p class="verdict" class:on={!!logged} aria-live="polite">{logged ? 'Logged.' : ''}<small>{logged ?? ''}</small></p>
 
 {#if wallOpen}<Wall onclose={() => (wallOpen = false)} />{/if}
+{#if pinOpen}<PinPad onok={() => { pinOpen = false; wallOpen = true; }} oncancel={() => (pinOpen = false)} />{/if}
 {#if app.perfOverlay}<PerfOverlay />{/if}
 {#if intro === 'on' || intro === 'opening'}
   <Intro name={app.name} label={introLabel} colour={app.colour} short={introShort} ready={worldReadyP} {needsTap} onopen={introOpen} ondone={() => (intro = 'done')} />

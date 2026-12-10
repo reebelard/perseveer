@@ -16,6 +16,15 @@ function day(m: V, t: V): V {
   // when it was sealed, revealed or won: the first time counts, from whichever device saw it
   for (const k of ['sealedAt', 'revealedAt', 'wonAt', 'dayOne']) { const e = earliest(m[k], t[k]); if (e == null) delete out[k]; else out[k] = e; }
   if (m.missDecision == null && t.missDecision != null) out.missDecision = t.missDecision;
+  // routines removed for the day, on either device, stay removed
+  if (Array.isArray(m.skip) || Array.isArray(t.skip)) out.skip = [...new Set([...((t.skip as string[]) ?? []), ...((m.skip as string[]) ?? [])])];
+  // sets logged on two devices are joined (each set is known by when it was logged)
+  if (Array.isArray(m.lifts) || Array.isArray(t.lifts)) {
+    type L = { ex: string; sets: { at: number }[] };
+    const by = new Map<string, Map<number, unknown>>();
+    for (const l of [...((t.lifts as L[]) ?? []), ...((m.lifts as L[]) ?? [])]) { const s = by.get(l.ex) ?? new Map(); for (const x of l.sets) s.set(x.at, x); by.set(l.ex, s); }
+    out.lifts = [...by].map(([ex, s]) => ({ ex, sets: [...s.values()].sort((a, b) => (a as { at: number }).at - (b as { at: number }).at) }));
+  }
   return out;
 }
 

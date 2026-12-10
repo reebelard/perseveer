@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { perfMode } from './perf';
+import type { Lift } from './body';
 
 /** Everything lives on this device first. Sync (lib/sync) is opt-in and end-to-end encrypted. */
 export type Kind = 'must' | 'extra';
@@ -9,7 +10,9 @@ export interface Task { id?: number; date: string; title: string; kind: Kind; do
   /** an amount to reach ("5 km"): partial credit until got reaches target */
   target?: number; got?: number; unit?: string;
   /** changed after its day was over (past-day edits are allowed and shown as edited) */
-  edited?: number; }
+  edited?: number;
+  /** a note, and a time to be reminded ("07:00") while it's still open */
+  note?: string; at?: string; }
 export interface Day {
   date: string;
   sealedAt?: number;      // plan for this day was sealed the night before
@@ -19,6 +22,9 @@ export interface Day {
   dayOne?: number;        // the user pressed Day One: a new run starts here (logs untouched)
   editedAt?: number;      // a past day changed after it was over (shown as edited)
   skip?: string[];        // routines removed for this day: they aren't made again
+  water?: number;         // ml drunk
+  weight?: number;        // kg, the day's weigh-in
+  lifts?: Lift[];         // the strength log: sets per exercise
 }
 export interface Goal { id?: number; month: string; title: string; done: boolean; }
 export type Mood = 'aggressive' | 'calm' | 'warm' | 'dark' | 'euphoric';

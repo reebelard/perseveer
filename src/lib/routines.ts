@@ -19,6 +19,8 @@ export interface Routine {
   /** paused since this day; earlier pauses as ranges. Days in a pause aren't due, so they never break the streak */
   paused?: string;
   pauses?: [string, string][];
+  /** remind at this time ("07:00") while the day's task is open */
+  at?: string;
 }
 
 const parts = (key: string) => key.split('-').map(Number) as [number, number, number];
@@ -61,6 +63,7 @@ export function weekly(r: Routine, date: string, tasks: Task[]) {
 export function makeTask(r: Routine, date: string, order: number, kind: Kind = r.kind): Task {
   const t: Task = { date, title: r.title, kind, done: false, order, routine: r.id, uid: `rt-${r.id}-${date}` };
   if (r.target != null) { t.target = r.target; t.unit = r.unit; t.got = 0; }
+  if (r.at) t.at = r.at;
   return t;
 }
 

@@ -28,3 +28,17 @@ describe('reminders', () => {
     expect(ahead(base, at(23, 50), none)).toEqual({ evening: null, bedtime: null });
   });
 });
+
+import { tasksDue, taskId } from './reminders';
+describe('task reminders', () => {
+  const r = { quietFrom: '23:00', quietTo: '07:00' };
+  const list = [{ uid: 'a', title: 'Run 5 km', at: '07:30' }, { uid: 'b', title: 'Creatine', at: '21:00' }];
+  it('fire at their time, within two hours, once, never in quiet hours', () => {
+    expect(tasksDue(list, 7 * 60 + 29, r, new Set()).map((t) => t.uid)).toEqual([]);
+    expect(tasksDue(list, 7 * 60 + 31, r, new Set()).map((t) => t.uid)).toEqual(['a']);
+    expect(tasksDue(list, 7 * 60 + 31, r, new Set(['a']))).toEqual([]);
+    expect(tasksDue(list, 9 * 60 + 31, r, new Set())).toEqual([]);
+    expect(tasksDue([{ uid: 'c', title: 'Late', at: '23:30' }], 23 * 60 + 31, r, new Set())).toEqual([]);
+  });
+  it('ids stay in their own range', () => { for (const u of ['a', 'rt-x-2026-12-11', 'db12']) { const i = taskId(u); expect(i).toBeGreaterThanOrEqual(9200); expect(i).toBeLessThan(9900); } });
+});

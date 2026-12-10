@@ -2,7 +2,7 @@
   import type { Task } from '../db';
   import { haptic } from '../platform';
   import { share, fmtAmount } from '../routines';
-  let { task, ontoggle, onremove, onamount, streak, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; onamount?: () => void;
+  let { task, ontoggle, onremove, onamount, oninfo, streak, editable = true }: { task: Task; ontoggle?: () => void; onremove?: () => void; onamount?: () => void; oninfo?: () => void;
     streak?: { current: number; unit: 'days' | 'weeks' }; editable?: boolean } = $props();
   const part = $derived(task.target != null && !task.done ? share(task) : 0);
   /* touch: a long press reveals remove (the phone's answer to hover) */
@@ -18,11 +18,14 @@
 <div class="row" class:done={task.done} class:reveal>
   <button class="band" class:extra={task.kind === 'extra'} aria-pressed={task.done} onclick={click} disabled={!ontoggle}
     onpointerdown={down} onpointerup={up} onpointerleave={up} onpointercancel={up} oncontextmenu={(e) => { if (long) e.preventDefault(); }}>
-    <span class="t">{task.title}{#if task.routine}<small class="rt" title={streak ? `${streak.current} ${streak.unit} in a row` : 'Repeats'}>↻{streak && streak.current ? ' ' + streak.current : ''}</small>{/if}</span>{#if task.kind === 'extra'}<small>extra</small>{/if}
+    <span class="t">{task.title}{#if task.at}<small class="at" title={'Reminder at ' + task.at}>{task.at}</small>{/if}{#if task.routine}<small class="rt" title={streak ? `${streak.current} ${streak.unit} in a row` : 'Repeats'}>↻{streak && streak.current ? ' ' + streak.current : ''}</small>{/if}</span>{#if task.note}<span class="nt">{task.note}</span>{/if}{#if task.kind === 'extra'}<small>extra</small>{/if}
     {#if part > 0}<i class="amt" style:width={part * 100 + '%'} aria-hidden="true"></i>{/if}
   </button>
   {#if task.target != null && onamount}
     <button class="chip" onclick={onamount} aria-label={`Log part of ${task.title}: ${fmtAmount(task.got ?? 0)} of ${fmtAmount(task.target)} ${task.unit ?? ''}`}>{fmtAmount(task.got ?? 0)}<span>/{fmtAmount(task.target)} {task.unit}</span></button>
+  {/if}
+  {#if editable && oninfo}
+    <button class="x" aria-label={'Note and reminder for ' + task.title} onclick={oninfo}>⋯</button>
   {/if}
   {#if editable && onremove}
     <button class="x" aria-label={'Remove ' + task.title} onclick={onremove}>×</button>
@@ -44,6 +47,11 @@
   .band small { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); transition: color 320ms; }
   .band[aria-pressed='true'] small { color: var(--on-light); }
   .t { overflow-wrap: anywhere; }
+  .band { flex-wrap: wrap; row-gap: 0; }
+  .nt { order: 3; flex-basis: 100%; margin: -6px 0 8px; font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .band[aria-pressed='true'] .nt { color: var(--on-light); opacity: .7; }
+  .at { margin-left: 8px; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .band[aria-pressed='true'] .at { color: var(--on-light); opacity: .75; }
   .rt { margin-left: 8px; font-size: 11px; letter-spacing: .04em; color: var(--text-muted); white-space: nowrap; }
   .band[aria-pressed='true'] .rt { color: var(--on-light); opacity: .75; }
   /* part of an amount: a line along the bottom that fills, the band itself fills only when it's done */

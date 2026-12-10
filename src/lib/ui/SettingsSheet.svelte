@@ -12,6 +12,12 @@
   import { renderPrefs } from '../world/render';
   import { canNotify } from '../reminders';
   import SyncPanel from './SyncPanel.svelte';
+  import PinPad from './PinPad.svelte';
+  import HoldRing from './HoldRing.svelte';
+  import { lock } from '../lock.svelte';
+  import { exportCsv, deleteEverything } from '../datatools';
+  import { saveAs } from '../platform';
+  import { dayKey } from '../time';
   import { sync } from '../sync/sync.svelte';
   import { attack, dur, reduced } from '../motion';
 
@@ -32,6 +38,12 @@
   let busy = $state(''), note = $state(''), backups = $state<string[]>([]), confirmRestore = $state<string | null>(null);
   onMount(async () => { if (isTauri()) backups = await autoBackups(); });
   async function doExport() { busy = 'export'; note = ''; try { if (await exportToFile()) note = 'Backup saved.'; } catch (e) { note = 'Could not save the backup: ' + (e as Error).message; } busy = ''; }
+  async function doCsv() { busy = 'csv'; note = ''; try { await saveAs(`aura-export-${dayKey()}.zip`, await exportCsv()); note = 'Spreadsheets saved (a zip of CSV files).'; } catch (e) { note = 'Could not export: ' + (e as Error).message; } busy = ''; }
+  /* the Wall's lock, and deleting everything */
+  let pinMode = $state<'set' | 'enter' | null>(null), pinThen = $state<(() => void) | null>(null);
+  $effect(() => { void lock.load(); });
+  let wipeTyped = $state(''), wiping = $state(false);
+  async function wipe() { wiping = true; await deleteEverything(); location.reload(); }
   async function doRestoreFile(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
     busy = 'restore'; note = '';
@@ -230,8 +242,32 @@
         {/each}
       </ul>
     {/if}
+    <div class="row wrap">
+      <button onclick={doCsv} disabled={!!busy}>{busy === 'csv' ? 'Exporting…' : 'Export as spreadsheets (CSV)'}</button>
+    </div>
     {#if note}<p class="note strong" aria-live="polite">{note}</p>{/if}
   </section>
+
+  <section>
+    <h3>Privacy</h3>
+    <div class="field">
+      <span class="lbl">Lock the Wall <small>{lock.on ? 'A PIN opens the Wall. It locks again when Aura goes to the background.' : 'Ask for a PIN before the Wall opens'}</small></span>
+      <div class="row wrap">
+        {#if lock.on}
+          <button onclick={() => { pinMode = 'enter'; pinThen = () => { pinMode = 'set'; pinThen = null; }; }}>Change the PIN</button>
+          <button onclick={() => { pinMode = 'enter'; pinThen = () => { void lock.clear(); pinMode = null; pinThen = null; }; }}>Remove the lock</button>
+        {:else}<button onclick={() => { pinMode = 'set'; pinThen = null; }}>Set a PIN</button>{/if}
+      </div>
+    </div>
+    <div class="field">
+      <span class="lbl">Delete everything on this device <small>Every day, task, meal, song, picture and setting here{isTauri() ? ", and Aura's own backup folder" : ''}. It can't be undone. If sync is on, this device stops syncing first: the encrypted copy on the server and your other devices keep their data.</small></span>
+      <div class="row wrap">
+        <input class="typed" bind:value={wipeTyped} placeholder="Type delete" aria-label="Type delete to confirm" autocomplete="off" />
+        {#if wipeTyped.trim().toLowerCase() === 'delete'}<HoldRing label={wiping ? 'Deleting…' : 'Hold to delete everything'} done="Deleted" ms={3000} onhold={wipe} />{/if}
+      </div>
+    </div>
+  </section>
+  {#if pinMode}{#key pinMode}<PinPad mode={pinMode} onok={() => { if (pinThen) pinThen(); else pinMode = null; }} oncancel={() => { pinMode = null; pinThen = null; }} />{/key}{/if}
 
   <SyncPanel />
 
