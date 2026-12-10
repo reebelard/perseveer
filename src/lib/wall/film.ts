@@ -65,6 +65,7 @@ export function createFilm(host: HTMLElement, o: FilmOptions) {
 
   /* ---------- music ---------- */
   let bass = 0, sweep = -1, wantPinned = false;
+  let firstFrame = true; // the camera starts where it should be, not easing in from a default
   const STEP = 1 / 120; let acc = 0, simT = 0; // the walker steps at a fixed rate, like the stage, so it stays stable at any frame rate
   const cam = { x: placed[cur]?.x ?? 0, y: -70, h: 300 };
 
@@ -93,7 +94,7 @@ export function createFilm(host: HTMLElement, o: FilmOptions) {
     else if (phase === 'approach') { const e = EZ.io(clamp(u / APPROACH, 0, 1)); ty = lerp(cyWide, card.y + card.ch / 2, e); th = lerp(wideH, fillH, e); }
     else if (phase === 'hold') { ty = card.y + card.ch / 2; th = fillH * (1 - 0.04 * clamp(u / holdUntil, 0, 1)); }
     else { const e = EZ.io(clamp(u / BACK, 0, 1)); ty = lerp(card.y + card.ch / 2, cyWide, e); th = lerp(fillH, wideH, e); }
-    const k2 = o.reduce ? 1 : 1 - Math.exp(-dt * 6); cam.x += (tx - cam.x) * k2; cam.y += (ty - cam.y) * k2; cam.h += (th - cam.h) * k2;
+    const k2 = o.reduce || firstFrame ? 1 : 1 - Math.exp(-dt * 6); firstFrame = false; cam.x += (tx - cam.x) * k2; cam.y += (ty - cam.y) * k2; cam.h += (th - cam.h) * k2;
     draw(t, card, phase === 'hold' ? clamp(u / holdUntil, 0, 1) : -1);
   }
 
