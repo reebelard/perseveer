@@ -4,7 +4,7 @@
  * cinematic is a run, a low dash and a leap onto the next rooftop, landing on the beat.
  * Movement: key poses per step with locked feet (Move v2 in the lab).
  */
-import { D, lerp, clamp, EZ, ez, dir, add, hash, n1, spring, rgba, mixc, setTarget, view, g, STRIKER as B, legLen, PO, EX, exMix, lp, skel, ik, pal, world, finish, figure, lit, aura, motes, chain, stepChain, scarf, collar, WORLD, ground, L, type V, type Pose, type Spr, type Realm, type Pal, type Cam, type Sk } from './engine';
+import { CALM, PALMS, type Env, D, lerp, clamp, EZ, ez, dir, add, hash, n1, spring, rgba, mixc, setTarget, view, g, STRIKER as B, legLen, PO, EX, exMix, lp, skel, ik, pal, world, finish, figure, lit, aura, motes, chain, stepChain, scarf, collar, WORLD, ground, L, type V, type Pose, type Spr, type Realm, type Pal, type Cam, type Sk } from './engine';
 import type { AudioFrame } from '../audio/band';
 import type { Script } from '../world/cinema';
 import type { DayLight, Mark, Phase } from '../world/world';
@@ -103,6 +103,14 @@ function stepMover(S: Mover, t: number, dt: number) {
   const [th1, sh1] = ik(P, f0, B), [th2, sh2] = ik(P, f1, B); S.pose = { ...up, th1, sh1, ft1: 92, th2, sh2, ft2: 86 };
 }
 
+/* ---------- physics helpers ---------- */
+interface Osc { x: number; v: number }
+interface Grain { x: number; y: number; vx: number; vy: number; gy: number; b: number }
+/** a damped oscillator around a rest point: rings after an impulse, like a string, a branch or a lamp swinging */
+const ring = (o: Osc, hz: number, zeta: number, dt: number, rest = 0) => { const w = 2 * Math.PI * hz; o.v += (-w * w * (o.x - rest) - 2 * zeta * w * o.v) * dt; o.x += o.v * dt; };
+/** an envelope follower: fast to rise, slower to fall (seconds) */
+const follow = (cur: number, x: number, att: number, rel: number, dt: number) => cur + (x - cur) * (1 - Math.exp(-dt / (x > cur ? att : rel)));
+
 /* ---------- reactions to a finished task: small, never a celebration ---------- */
 type React = (u: number, s: number, p: Pose) => void;
 const REACTS: React[] = [
@@ -133,9 +141,9 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   layout();
   let realm: Realm = opts.realm ?? 'dusk', phase: Phase = 'dark', frameX = 1, paused = false, disposed = false, raf = 0, ready: (() => void) | null = null, readyDone = false;
   let light: Spr = { x: 0 }, lightT = 0, auraT = 0.1, react = 0.06, won = false, onTop = false, gradeK: 'gold' | 'dawn' | null = null, focusOn = false, fuel = 1;
-  let reacting: { at: number; f: React; s: number } | null = null, pulse = 0, burst = -9, kneel = -9, lastKick = 0;
+  let reacting: { at: number; f: React; s: number } | null = null, pulse = 0, burst = -9, kneel = -9;
   const lights = new Map<string, { born: number; a: number }>();
-  const sc = chain(7, 3.9), bodyAura: Spr = { x: 0.1 }, wind: Spr = { x: -300 };
+  const sc = chain(7, 3.9), bodyAura: Spr = { x: 0.1 };
   const LEAP = simulateLeap(), topX = LEAP.fr[LEAP.fr.length - 1].x;
   let cine: { tau: number; s: number; C: number; sim: typeof LEAP; onEnd?: () => void; big: boolean; end: number } | null = null, settledAt = -9, camInit = false;
   let W = 1, H = 1, dpr = 1, last = 0, clock = 0;
@@ -148,6 +156,8 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     const Lg = legLen(B), br = Math.sin(t * 1.75), sway = n1(t * 0.16 + 3) * 2.2 * ez(EZ.io, settledAt, settledAt + 2, t), P: V = [x + sway, gy - AH - Lg * 0.982 + br * 0.35];
     const p = { ...PO.presence }; p.sp += br * 0.7; p.nk = p.sp + 2; p.ua1 += br * 0.8; p.ua2 -= br * 0.5;
     if (reacting) { const u = (t - reacting.at) / 1.25; if (u >= 1) reacting = null; else reacting.f(clamp(u, 0, 1), reacting.s, p); }
+    /* with the music: the head nods, the neck and knees take it, the arms follow a moment later */
+    const nod = M.nod.x; p.hd += nod; p.nk += nod * 0.25; p.ua1 += nod * 0.3; p.ua2 -= nod * 0.2; P[1] += Math.max(0, nod) * 0.06;
     [p.th1, p.sh1] = ik(P, [x + 9, gy - AH], B); [p.th2, p.sh2] = ik(P, [x - 10, gy - AH], B); p.ft1 = 92; p.ft2 = 86;
     const u = t - kneel, k = u < 0 || u > 2.8 ? 0 : u < 0.5 ? EZ.out(u / 0.5) : u < 1.7 ? 1 : 1 - EZ.heavy(clamp((u - 1.7) / 1.1, 0, 1));
     if (k > 0) { Object.assign(p, lp(p, PO.kneel, k)); P[1] = lerp(P[1], gy - AH - 39, k); }
@@ -160,14 +170,72 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     return { fr: { x: lerp(a.x, b.x, w), y: lerp(a.y, b.y, w), pose: lp(a.pose, b.pose, w), vx: a.vx, mode: a.mode, dash: a.dash }, tau, s: cine.s };
   }
   const cam: { x: Spr; y: Spr; h: Spr; r: Spr } = { x: { x: 40 }, y: { x: -90 }, h: { x: 240 }, r: { x: 0 } };
+
+  /* ---------- the music, as physics: every element answers the song through springs, never by jumping ---------- */
+  const GN = 240, gust = new Float32Array(GN); let gi = 0, gAcc = 0, gNow = 0;
+  const osc = (): Osc => ({ x: 0, v: 0 });
+  const M = { bass: 0, high: 0, level: 0, glow: 0, fog: 0, flick: 0, blink: 0, flash: 0, push: 0, kicks: 0, lastBlink: -9, w0: -200, lk: -9, lkv: 0,
+    palms: PALMS.map(osc), wires: [osc(), osc()], ant: osc(), sun: osc(), nod: osc(), hair: osc(), bump: osc(), grains: [] as Grain[] };
+  const env: Env = { ...CALM, palm: PALMS.map(() => 0), wire: [0, 0] };
+  /** a calm sea breeze from the right that never quite settles */
+  const breeze = (t: number) => -(150 + 90 * n1(t * 0.23) + 45 * n1(t * 0.9 + 5));
+  /** the air that reaches a point `delay` seconds after a gust passed the right edge: gusts cross the city, they don't teleport */
+  const windAt = (t: number, delay: number) => breeze(t - delay) + gust[(gi - 1 - Math.min(GN - 1, Math.round(delay * 60)) + GN * 2) % GN];
+  function listen(f: AudioFrame, t: number, dt: number, hx: number, onStage: boolean) {
+    // the body of the world (air, wires, trees) always answers; light answers more as the day is earned
+    const phys = (0.55 + 0.45 * react) * (focusOn ? 0.4 : 1), light = (0.15 + 0.85 * react) * (focusOn ? 0.35 : 1);
+    const beat = f.beat ?? 0, snare = f.snare ?? 0, hat = f.hat ?? 0, drop = f.drop ?? 0, playing = f.level > 0.02;
+    // one hit is heard once: the beat grid and the drum detector can both report the same kick a few frames apart
+    let k = f.kick ?? beat; if (k) { if (t - M.lk < 0.12) { const more = Math.max(0, k - M.lkv); M.lkv = Math.max(M.lkv, k); k = more; } else { M.lk = t; M.lkv = k; } }
+    // physical pushes go with the hit's energy (squared): a soft grid beat barely plucks, a real kick drum does
+    const kick = k * k;
+    M.bass = follow(M.bass, f.bass, 0.03, 0.22, dt); M.high = follow(M.high, f.high, 0.02, 0.15, dt); M.level = follow(M.level, f.level, 0.15, 0.9, dt);
+    // the air: the low end pushes, each kick sends a pressure gust, a drop a wall of it
+    gNow = gNow * Math.exp(-dt / 0.35) - (kick * 120 + drop * 500) * phys;
+    const g = gNow - M.bass * phys * 160; gAcc += dt; while (gAcc >= 1 / 60) { gAcc -= 1 / 60; gust[gi] = g; gi = (gi + 1) % GN; }
+    // palms: heavy trunks lean late and overshoot; the crowns flutter in the fast air
+    PALMS.forEach(([x], i) => { const u = x - cam.x.x * 0.55; ring(M.palms[i], 0.45 + i * 0.05, 0.18, dt, windAt(t, clamp((260 - u) / 220, 0, 3.5)) * 0.0003); env.palm[i] = M.palms[i].x; });
+    const w0 = (M.w0 = windAt(t, 0.25));
+    env.flut = clamp(Math.abs(w0) / 1100, 0, 0.7) + M.high * 0.25 * phys;
+    // power lines ring like strings: the kick plucks the lower one, the snare the upper, the wind bows both
+    ring(M.wires[0], 1.9, 0.06, dt, w0 * 0.004); ring(M.wires[1], 1.45, 0.07, dt, w0 * 0.003);
+    if (kick) M.wires[0].v += kick * phys * 30; if (snare) M.wires[1].v += snare * phys * 20; if (drop) { M.wires[0].v += 70 * phys; M.wires[1].v -= 55 * phys; }
+    env.wire[0] = M.wires[0].x; env.wire[1] = M.wires[1].x;
+    // the mast on his roof flexes when the gust reaches it
+    ring(M.ant, 1.1, 0.12, dt, windAt(t, 0.45) * 0.00008); env.ant = M.ant.x;
+    // the sun swells a little on the kick and settles; the horizon glows with the song's loudness and flashes on a drop
+    ring(M.sun, 1.3, 0.4, dt); if (kick) M.sun.v += kick * light * 7; env.sun = M.sun.x;
+    M.flash = Math.max(M.flash * Math.exp(-dt / 0.9), drop);
+    env.glow = M.glow = follow(M.glow, M.level * light + M.flash * 0.8, 0.08, 0.6, dt);
+    env.fog = M.fog = follow(M.fog, M.bass * phys, 0.25, 0.9, dt);
+    env.flick = M.flick = follow(M.flick, (M.high * 0.7 + hat * 0.6) * light, 0.02, 0.18, dt);
+    // warning lights: on the downbeat (every fourth kick without a beat grid); a steady slow blink without music
+    if (kick) M.kicks++;
+    const blinkNow = playing ? (f.downbeat ?? 0) > 0 || (kick > 0 && !f.bpm && M.kicks % 4 === 0) : t - M.lastBlink > 1.6;
+    if (blinkNow) { M.blink = 1; M.lastBlink = t; } M.blink *= Math.exp(-dt / (playing ? 0.3 : 0.45)); env.blink = M.blink;
+    // him: a small nod on the beat that his neck and knees absorb; hair lifting on the hits; the camera feels the kick
+    ring(M.nod, 2.2, 0.5, dt); ring(M.hair, 3.2, 0.3, dt); ring(M.bump, 3.5, 0.55, dt);
+    if (beat && k && onStage && !reduce) M.nod.v += beat * phys * (0.6 + 0.4 * (f.sectionEnergy ?? 0.5)) * 55;
+    if (kick) { M.hair.v += kick * phys * 25; if (onStage && !reduce) M.bump.v += kick * light * 30; pulse = Math.max(pulse, 0.25 * light * Math.min(1, kick * 1.5)); }
+    if (drop) { burst = clock; M.push = 1; pulse = 0.6; }
+    M.push *= Math.exp(-dt / 2.2);
+    // the roof: on the heaviest hits a few grains of grit hop off the concrete near his feet, and fall back
+    if (!reduce && onStage && ((kick > 0.6 && react > 0.45) || drop)) for (let i = 0, n = drop ? 12 : 3; i < n; i++) {
+      const x = hx + (hash(t * 91 + i) - 0.5) * 180, gy = ground(x); if (gy > 1e3) continue;
+      M.grains.push({ x, y: gy - 0.5, vx: (hash(t * 37 + i) - 0.5) * 30 + w0 * 0.04, vy: -(25 + hash(t * 53 + i) * 70) * (drop ? 1.4 : kick), gy, b: 0 });
+    }
+    M.grains = M.grains.filter((q) => { q.vy += 760 * dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.y > q.gy) { if (q.b || q.vy < 40) return false; q.y = q.gy; q.vy *= -0.3; q.vx *= 0.6; q.b = 1; } return true; });
+    env.t = t;
+  }
+  function drawGrains(P: Pal) { const c = g(); c.fillStyle = P.ink ? P.fig2 : mixc(P.near, P.fig2, 0.6); for (const q of M.grains) c.fillRect(q.x - 0.5, q.y - 1, 1, 1); }
+
   function draw(now: number) {
     const dt = clamp(now - last, 0, 0.05); last = now; clock += dt; const t = clock;
     setTarget(cx, W, H); view(0, 0, W, H);
-    const phone = W < H, f = music(), str = focusOn ? 0.25 : react, kick = f.kick ?? f.beat ?? 0;
-    if (kick > 0.55 && t - lastKick > 0.18) { lastKick = t; pulse = Math.max(pulse, 0.25 * str); }
+    const phone = W < H, f = music();
     pulse *= Math.exp(-dt * 3.2);
     spring(light, 6, phase === 'dark' ? 0 : lightT * (focusOn ? 0.82 : 1), dt);
-    spring(wind, 4, -260 - (f.bass ?? 0) * 900 * str, dt);
+    listen(f, t, dt, onTop ? topX : 0, !cine);
     const lvl = phase === 'dark' ? 0 : (auraT + pulse) * (focusOn ? 0.35 : 1) * (fuel < 1 ? 0.8 + 0.2 * Math.sin(t * 9) * (1 - fuel) + 0.2 * fuel : 1);
     spring(bodyAura, 10, lvl, dt);
     const P = pal(realm, light.x, gradeK), cn = cine, cs = cineState(dt);
@@ -196,22 +264,23 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       spring(cam.x, 40, tx, dt); spring(cam.y, 40, ty, dt); spring(cam.h, 30, h, dt); spring(cam.r, 30, r, dt);
     } else {
       // phone: he stands on the roof's edge just above the day sheet (its top sits near the middle of the screen)
-      const h = phone ? 400 : 260, off = phone ? 0 : viewW(h) * (0.5 - 0.36) * frameX;
+      const h = (phone ? 400 : 260) * (1 - 0.05 * M.push), off = phone ? 0 : viewW(h) * (0.5 - 0.36) * frameX;
       const tx = hp[0] + off, ty = hp[1] + (phone ? 90 : -62);
       if (!camInit) { camInit = true; cam.x.x = tx; cam.y.x = ty; cam.h.x = h; cam.x.v = cam.y.v = cam.h.v = 0; }
       spring(cam.x, 6, tx, dt); spring(cam.y, 6, ty, dt); spring(cam.h, 6, h, dt); spring(cam.r, 6, 0, dt);
     }
     const c: Cam = { x: cam.x.x + (reduce ? 0 : n1(t * 0.5) * 0.8) + n1(t * 38) * shake * cam.h.x / 200, y: cam.y.x + (reduce ? 0 : n1(t * 0.6 + 4) * 0.8) + n1(t * 41 + 3) * shake * cam.h.x / 200, h: cam.h.x, r: cam.r.x };
+    if (!cs) c.y += M.bump.x * cam.h.x / 400;
     /* the scarf follows the neck in the wind */
-    const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [wind.x - (cs ? cs.fr.vx : 0) * 0.8 - dashW * 300, -40]);
+    const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [M.w0 * 0.45 - (cs ? cs.fr.vx : 0) * 0.8 - dashW * 300, -40]);
     /* lights in the windows: one per finished task */
     const wins: number[] = []; for (const v of lights.values()) wins.push(v.a * ez(EZ.out, v.born, v.born + 1.6, t) * light.x);
     if (impact) { drawImpact(c, sk, P, impact === 1); return; }
-    world(c, P, wins); L(c, 1);
+    world(c, P, wins, -10, env); L(c, 1); drawGrains(P);
     aura(sk, P, bodyAura.x * (phase === 'dark' ? 0 : 1), t, P.ac);
-    const o = { under: () => scarf(sc, P.fig), mid: () => collar(sk, P.fig), eyeGlow, lift: bodyAura.x * 0.4, wind: clamp(wind.x / 400, -2.5, 0) };
+    const o = { under: () => scarf(sc, P.fig), mid: () => collar(sk, P.fig), eyeGlow, lift: bodyAura.x * 0.4 + M.hair.x * 0.8, wind: clamp(M.w0 / 400, -2.5, 0.5) };
     if (phase === 'dark') figure(sk, B, ex, P, { ...o, flat: P.fig }); else lit(sk, B, ex, P, o, 0.75 + light.x * 0.2);
-    motes(sk.P[0], hp[1] + 75, t, Math.max(bodyAura.x - 0.25, 0) * 1.2 + (f.high ?? 0) * 0.3 * str, P.ink ? P.ac : mixc(P.ac, '#ffffff', 0.35), 18, 70, 180, Math.max(0.3, c.h / 300), !P.ink);
+    motes(sk.P[0], hp[1] + 75, t, Math.max(bodyAura.x - 0.25, 0) * 1.2 + M.high * 0.35 * react, P.ink ? P.ac : mixc(P.ac, '#ffffff', 0.35), 18, 70, 180, Math.max(0.3, c.h / 300), !P.ink, M.w0 * 0.12);
     if (cs && cn) drawDust(cn.sim.dust, cs.s, P);
     if (t - burst < 1.6) emberBurst(sk, t - burst, P);
     finish(P, t, { vig: P.ink ? 0.22 : 0.55, grain: !reduce });

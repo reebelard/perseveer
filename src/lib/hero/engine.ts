@@ -106,21 +106,52 @@ export const WORLD = { roofs: [{ x0: -4000, x1: 4000, y: 0 }] as Roof[], props: 
 export const ground = (x: number) => { for (const r of WORLD.roofs) if (x >= r.x0 && x <= r.x1) return r.y; return 1e4; };
 export interface Cam { x: number; y: number; h: number; r?: number; o?: number }
 export function L(c: Cam, p: number) { const k = VP.h / c.h, k0 = VP.h / 300, s = Math.pow(k, p) * Math.pow(k0, 1 - p); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.translate(VP.x + VP.w / 2, VP.y + VP.h / 2); ctx.rotate((c.r ?? 0) * D); ctx.scale(s, s); ctx.translate(-(c.x * p + (c.o ?? 0) * (1 - p)), -(c.y * p)); }
-function sky(c: Cam, P: Pal) { L(c, 0); const gr = ctx.createLinearGradient(0, -320, 0, 140); gr.addColorStop(0, P.st); gr.addColorStop(0.55, P.sm); gr.addColorStop(1, P.sl); ctx.fillStyle = gr; ctx.fillRect(-4000, -3000, 8000, 6000);
-  if (!P.ink) { const r = ctx.createRadialGradient(-10, 70, 0, -10, 70, 420); r.addColorStop(0, rgba(P.sl, 0.9)); r.addColorStop(1, rgba(P.sl, 0)); ctx.fillStyle = r; ctx.fillRect(-900, -500, 1800, 1000); } }
-function sun(c: Cam, P: Pal, sx: number) { if (P.sun < 0.02) return; L(c, 0.03); const y = lerp(80, 0, P.sun); if (!P.ink) { const r = ctx.createRadialGradient(sx, y, 0, sx, y, 150); r.addColorStop(0, rgba('#ffcf8f', 0.55 * P.sun + 0.2)); r.addColorStop(1, rgba('#ffcf8f', 0)); ctx.fillStyle = r; ctx.fillRect(sx - 300, y - 300, 600, 600); } ctx.fillStyle = rgba(P.sunc, P.ink ? 0.85 : 1); ctx.beginPath(); ctx.arc(sx, y, P.ink ? 34 : 30, 0, 7); ctx.fill(); }
-function far(c: Cam, P: Pal, lit: number[]) { L(c, 0.22); ctx.fillStyle = P.far; for (const b of FAR) { ctx.fillRect(b.x, 150 - b.h, b.w, 600); if (b.ant) ctx.fillRect(b.x + b.w * 0.5, 150 - b.h - 26, 1.2, 26); }
-  if (P.win > 0.02) { ctx.fillStyle = rgba('#ffcf8a', 0.75 * P.win); for (const b of FAR) for (const w of b.wins) if (w[2]) ctx.fillRect(b.x + 3 + w[0] * (b.w - 8), 150 - b.h + 6 + w[1] * (b.h - 10), 2, 3); }
+/**
+ * The live state of the world, set every frame by the stage: wind bends the palms and antennas, the wires ring,
+ * the sun and horizon breathe, the fog thickens with the low end, the city's windows twinkle, the warning lights blink.
+ * All of it comes from springs and damped oscillators driven by the music (and a calm breeze when there is none).
+ */
+export interface Env { t: number; palm: number[]; flut: number; wire: number[]; ant: number; sun: number; glow: number; fog: number; flick: number; blink: number }
+export const CALM: Env = { t: 0, palm: [0, 0, 0, 0], flut: 0, wire: [0, 0], ant: 0, sun: 0, glow: 0, fog: 0, flick: 0, blink: 0 };
+/** where the palms stand in the mid layer (x, ground y, scale), for the stage's wind springs */
+export const PALMS: [number, number, number][] = [[-330, -20, 1], [430, -30, 1.15], [-60, -40, 0.8], [980, -24, 1]];
+export const ANTENNA_X = (): number[] => WORLD.props.filter((p) => p.t === 'ant').map((p) => p.x);
+function sky(c: Cam, P: Pal, E: Env) { L(c, 0); const gr = ctx.createLinearGradient(0, -320, 0, 140); gr.addColorStop(0, P.st); gr.addColorStop(0.55, P.sm); gr.addColorStop(1, P.sl); ctx.fillStyle = gr; ctx.fillRect(-4000, -3000, 8000, 6000);
+  if (!P.ink) { const r = ctx.createRadialGradient(-10, 70, 0, -10, 70, 420 * (1 + E.glow * 0.12)); r.addColorStop(0, rgba(P.sl, clamp(0.8 + E.glow * 0.35, 0, 1))); r.addColorStop(1, rgba(P.sl, 0)); ctx.fillStyle = r; ctx.fillRect(-900, -500, 1800, 1000); } }
+function sun(c: Cam, P: Pal, sx: number, E: Env) { if (P.sun < 0.02) return; L(c, 0.03); const y = lerp(80, 0, P.sun), k = 1 + E.sun * 0.05;
+  if (!P.ink) { const r = ctx.createRadialGradient(sx, y, 0, sx, y, 150 * (1 + E.glow * 0.25)); r.addColorStop(0, rgba('#ffcf8f', (0.55 * P.sun + 0.2) * (1 + E.glow * 0.45))); r.addColorStop(1, rgba('#ffcf8f', 0)); ctx.fillStyle = r; ctx.fillRect(sx - 340, y - 340, 680, 680); }
+  ctx.fillStyle = rgba(P.sunc, P.ink ? 0.85 : 1); ctx.beginPath(); ctx.arc(sx, y, (P.ink ? 34 : 30) * k, 0, 7); ctx.fill(); }
+/** a warning light: a small red lamp; in the light realms it glows */
+function lamp(x: number, y: number, a: number, P: Pal, r = 1.3) { if (a < 0.03) return; if (!P.ink) { const g2 = ctx.createRadialGradient(x, y, 0, x, y, r * 7); g2.addColorStop(0, rgba('#ff4a3a', 0.6 * a)); g2.addColorStop(1, rgba('#ff4a3a', 0)); ctx.fillStyle = g2; ctx.fillRect(x - r * 7, y - r * 7, r * 14, r * 14); } ctx.fillStyle = rgba(P.ink ? P.ac : '#ff5a48', 0.35 + 0.65 * a); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function far(c: Cam, P: Pal, lit: number[], E: Env) { L(c, 0.22); ctx.fillStyle = P.far; for (const b of FAR) { ctx.fillRect(b.x, 150 - b.h, b.w, 600); if (b.ant) ctx.fillRect(b.x + b.w * 0.5, 150 - b.h - 26, 1.2, 26); }
+  /* the city's windows: steady, with some twinkling on the hats and a slow flicker of screens on the mids */
+  if (P.win > 0.02) { let i = 0; for (const b of FAR) for (const w of b.wins) if (w[2]) { i++; const tw = hash(i * 1.7), a = 0.75 * P.win * (tw > 0.7 ? 0.7 + 0.5 * E.flick * (0.5 + 0.5 * Math.sin(E.t * (5 + tw * 9) + i)) : tw > 0.55 ? 0.8 + 0.25 * E.flick : 1); ctx.fillStyle = rgba(tw > 0.85 ? '#a9c8ff' : '#ffcf8a', a); ctx.fillRect(b.x + 3 + w[0] * (b.w - 8), 150 - b.h + 6 + w[1] * (b.h - 10), 2, 3); } }
   /* today's progress turns on lights in the windows near him */
-  lit.forEach((a, i) => { const b = FAR[(Math.floor(hash(i * 7.3) * 30) + 40) % FAR.length], w = b.wins[i % Math.max(1, b.wins.length)] ?? [0.5, 0.5, true]; ctx.fillStyle = rgba(P.ink ? P.ac : '#ffd9a0', a); ctx.fillRect(b.x + 3 + w[0] * (b.w - 8), 150 - b.h + 6 + w[1] * (b.h - 10), 2.6, 3.6); });
-  const gr = ctx.createLinearGradient(0, -120, 0, 170); gr.addColorStop(0, rgba(P.fog, 0)); gr.addColorStop(1, rgba(P.fog, P.fogA)); ctx.fillStyle = gr; ctx.fillRect(-5000, -120, 10000, 900); }
-function palm(x: number, y: number, s: number) { ctx.lineWidth = 3.2 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 6 * s, y - 80 * s, x + 18 * s, y - 150 * s); ctx.stroke(); const cx = x + 18 * s, cy = y - 150 * s; for (let i = 0; i < 7; i++) { const a = (-160 + i * 45) * D, l = (34 + (i % 2) * 10) * s, ex = cx + Math.cos(a) * l, ey = cy + Math.sin(a) * l * 0.55 + Math.abs(Math.cos(a)) * 16 * s; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.quadraticCurveTo(cx + Math.cos(a) * l * 0.5, cy + Math.sin(a) * l * 0.5 - 8 * s, ex, ey); ctx.quadraticCurveTo(cx + Math.cos(a) * l * 0.5, cy + Math.sin(a) * l * 0.5 - s, cx, cy + 2 * s); ctx.fill(); } }
-function mid(c: Cam, P: Pal) { L(c, 0.55); ctx.fillStyle = P.mid; ctx.strokeStyle = P.mid; for (const b of MID) { ctx.fillRect(b.x, b.tp, b.w, 700); if (b.tank) { const tx = b.x + 8 + b.tx * (b.w - 30); ctx.fillRect(tx, b.tp - 22, 20, 22); ctx.beginPath(); ctx.ellipse(tx + 10, b.tp - 22, 10, 2.5, 0, 0, 7); ctx.fill(); } }
-  palm(-330, -20, 1); palm(430, -30, 1.15); palm(-60, -40, 0.8); palm(980, -24, 1); ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(-1400, -130); ctx.quadraticCurveTo(0, -60, 1400, -120); ctx.stroke();
-  const gr = ctx.createLinearGradient(0, -80, 0, 140); gr.addColorStop(0, rgba(P.fog, 0)); gr.addColorStop(1, rgba(P.fog, P.fogA * 0.55)); ctx.fillStyle = gr; ctx.fillRect(-5000, -80, 10000, 900); }
-function near(c: Cam, P: Pal) { L(c, 1); ctx.fillStyle = P.near; for (const r of WORLD.roofs) { ctx.fillRect(r.x0, r.y, r.x1 - r.x0, 1200); ctx.fillRect(r.x0 - 3, r.y - 3, r.x1 - r.x0 + 6, 3); }
-  for (const p of WORLD.props) { if (p.t === 'tank') { ctx.fillRect(p.x - 14, p.y - 26, 28, 26); ctx.beginPath(); ctx.ellipse(p.x, p.y - 26, 14, 3.5, 0, 0, 7); ctx.fill(); } else if (p.t === 'ant') { ctx.fillRect(p.x, p.y - 120, 1.8, 120); [[-98, 34], [-108, 26], [-116, 18]].forEach(([y, w]) => ctx.fillRect(p.x + 1 - w / 2, p.y + y, w, 1.4)); } } }
-export function world(c: Cam, P: Pal, lit: number[] = [], sunX = -10) { sky(c, P); sun(c, P, sunX); far(c, P, lit); mid(c, P); near(c, P); }
+  lit.forEach((a, i) => { const b = FAR[(Math.floor(hash(i * 7.3) * 30) + 40) % FAR.length], w = b.wins[i % Math.max(1, b.wins.length)] ?? [0.5, 0.5, true]; ctx.fillStyle = rgba(P.ink ? P.ac : '#ffd9a0', a * (0.9 + 0.15 * E.flick)); ctx.fillRect(b.x + 3 + w[0] * (b.w - 8), 150 - b.h + 6 + w[1] * (b.h - 10), 2.6, 3.6); });
+  /* rooftop warning lights blink with the downbeat */
+  for (const b of FAR) if (b.ant) lamp(b.x + b.w * 0.5 + 0.6, 150 - b.h - 26, E.blink * (P.realm === 'ink' ? 0.6 : 1), P, 1);
+  const gr = ctx.createLinearGradient(0, -120, 0, 170); gr.addColorStop(0, rgba(P.fog, 0)); gr.addColorStop(1, rgba(P.fog, P.fogA * (1 + E.fog * 0.3))); ctx.fillStyle = gr; ctx.fillRect(-5000, -120, 10000, 900); }
+/** a palm bent by the wind: the trunk curves, the crown leans and its fronds flutter */
+function palm(x: number, y: number, s: number, bend: number, flut: number, t: number, k: number) {
+  const tx = x + 18 * s + Math.sin(bend) * 150 * s, ty = y - 150 * s * Math.cos(bend * 0.6);
+  ctx.lineWidth = 3.2 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 6 * s + Math.sin(bend) * 40 * s, y - 80 * s, tx, ty); ctx.stroke();
+  for (let i = 0; i < 7; i++) {
+    const fl = Math.sin(t * (6 + i * 0.9) + i * 1.7 + k) * flut * (0.5 + 0.5 * Math.abs(Math.cos((-160 + i * 45) * D)));
+    const a = (-160 + i * 45) * D + bend * 0.9 + fl * 0.35, l = (34 + (i % 2) * 10) * s, ex = tx + Math.cos(a) * l, ey = ty + Math.sin(a) * l * 0.55 + Math.abs(Math.cos(a)) * 16 * s * (1 - Math.abs(bend) * 0.8);
+    ctx.beginPath(); ctx.moveTo(tx, ty); ctx.quadraticCurveTo(tx + Math.cos(a) * l * 0.5, ty + Math.sin(a) * l * 0.5 - 8 * s, ex, ey); ctx.quadraticCurveTo(tx + Math.cos(a) * l * 0.5, ty + Math.sin(a) * l * 0.5 - s, tx, ty + 2 * s); ctx.fill();
+  }
+}
+/** a power line between two poles: it sags, and rings like a string when the kick hits */
+function wire(x0: number, y0: number, x1: number, y1: number, sag: number, amp: number) { const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag + amp; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke(); }
+function mid(c: Cam, P: Pal, E: Env) { L(c, 0.55); ctx.fillStyle = P.mid; ctx.strokeStyle = P.mid; for (const b of MID) { ctx.fillRect(b.x, b.tp, b.w, 700); if (b.tank) { const tx = b.x + 8 + b.tx * (b.w - 30); ctx.fillRect(tx, b.tp - 22, 20, 22); ctx.beginPath(); ctx.ellipse(tx + 10, b.tp - 22, 10, 2.5, 0, 0, 7); ctx.fill(); } }
+  PALMS.forEach(([x, y, s], i) => palm(x, y, s, E.palm[i] ?? 0, E.flut, E.t, i * 2.3));
+  ctx.lineWidth = 0.9; wire(-1400, -130, 1400, -120, 65, E.wire[0] ?? 0); ctx.lineWidth = 0.7; wire(-1400, -122, 1400, -112, 58, (E.wire[1] ?? 0) * 0.8);
+  const gr = ctx.createLinearGradient(0, -80, 0, 140); gr.addColorStop(0, rgba(P.fog, 0)); gr.addColorStop(1, rgba(P.fog, P.fogA * 0.55 * (1 + E.fog * 0.3))); ctx.fillStyle = gr; ctx.fillRect(-5000, -80, 10000, 900); }
+function near(c: Cam, P: Pal, E: Env) { L(c, 1); ctx.fillStyle = P.near; for (const r of WORLD.roofs) { ctx.fillRect(r.x0, r.y, r.x1 - r.x0, 1200); ctx.fillRect(r.x0 - 3, r.y - 3, r.x1 - r.x0 + 6, 3); }
+  for (const p of WORLD.props) { if (p.t === 'tank') { ctx.fillRect(p.x - 14, p.y - 26, 28, 26); ctx.beginPath(); ctx.ellipse(p.x, p.y - 26, 14, 3.5, 0, 0, 7); ctx.fill(); }
+    else if (p.t === 'ant') { /* a thin mast flexes in the wind: its top moves most */ const lean = E.ant, top: V = [p.x + lean * 120, p.y - 120 + Math.abs(lean) * 8]; ctx.strokeStyle = P.near; ctx.lineWidth = 1.8; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(p.x + 0.9, p.y); ctx.quadraticCurveTo(p.x + 0.9, p.y - 70, top[0] + 0.9, top[1]); ctx.stroke();
+      ([[-98, 34], [-108, 26], [-116, 18]] as const).forEach(([y, w]) => { const u = -y / 120, xo = lean * 120 * u * u; ctx.fillRect(p.x + 1 - w / 2 + xo, p.y + y, w, 1.4); }); ctx.fillStyle = P.near; lamp(top[0] + 0.9, top[1] - 1, E.blink, P, 1.6); ctx.fillStyle = P.near; } } }
+export function world(c: Cam, P: Pal, lit: number[] = [], sunX = -10, E: Env = CALM) { sky(c, P, E); sun(c, P, sunX, E); far(c, P, lit, E); mid(c, P, E); near(c, P, E); }
 let GRAIN: CanvasPattern | null = null;
 function grainPat() { if (GRAIN) return GRAIN; const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d')!, d = x.createImageData(256, 256); let s = 7; for (let i = 0; i < d.data.length; i += 4) { s = (s * 16807) % 2147483647; const v = (s / 2147483647) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); GRAIN = ctx.createPattern(cv, 'repeat'); return GRAIN; }
 export function finish(P: Pal, t: number, o: { vig?: number; bars?: number; grain?: boolean } = {}) {
@@ -190,8 +221,8 @@ export function aura(sk: Sk, P: Pal, lvl: number, t: number, col = P.ac) {
     const gr = ctx.createRadialGradient(cx, cy + ry * 0.2, 0, cx, cy, ry * sc * 1.25 + 24 * lvl), A = al * lvl * (P.ink ? 0.7 : 1); gr.addColorStop(0, rgba(col, A * 1.4)); gr.addColorStop(0.55, rgba(col, A)); gr.addColorStop(1, rgba(col, 0)); ctx.fillStyle = gr; ctx.fill(); });
   ctx.restore();
 }
-export function motes(cx: number, base: number, t: number, lvl: number, col: string, n = 30, spread = 74, rise = 200, sz = 1, additive = true) {
-  ctx.save(); if (additive) ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < n; i++) { const sp = 20 + hash(i * 7.7) * 40, pr = ((t * sp) / rise + hash(i * 3.1)) % 1, x = cx + (hash(i * 5.3) - 0.5) * spread + Math.sin(t * 1.4 + i) * 7, y = base - pr * rise; ctx.fillStyle = rgba(col, lvl * (1 - pr) * 0.85); ctx.fillRect(x, y, sz, 2.8 * sz); } ctx.restore();
+export function motes(cx: number, base: number, t: number, lvl: number, col: string, n = 30, spread = 74, rise = 200, sz = 1, additive = true, drift = 0) {
+  ctx.save(); if (additive) ctx.globalCompositeOperation = 'lighter'; for (let i = 0; i < n; i++) { const sp = 20 + hash(i * 7.7) * 40, pr = ((t * sp) / rise + hash(i * 3.1)) % 1, x = cx + (hash(i * 5.3) - 0.5) * spread + Math.sin(t * 1.4 + i) * 7 + drift * pr * pr, y = base - pr * rise; ctx.fillStyle = rgba(col, lvl * (1 - pr) * 0.85); ctx.fillRect(x, y, sz, 2.8 * sz); } ctx.restore();
 }
 
 /* ---------- cloth: a verlet chain pinned at one end (the scarf) ---------- */
