@@ -20,7 +20,7 @@ export interface Local { rec: Rec; h: string; blobs?: Record<string, Blob>; row?
  */
 const SHARED = new Set(['name', 'identity', 'identityChosen', 'onboarded', 'feeling', 'targets', 'foodMust', 'dietTargetsSet', 'startedOn',
   'streakResetOn', 'dayOneName', 'savedMeals', 'foodLearn', 'perfectWeek', 'reminders', 'speed', 'playMode', 'wallMomentOn', 'wallBeat', 'routines', 'exercises', 'liftTemplates', 'waterTarget', 'weightGoal', 'cookieJar', 'mirror']);
-const SHARED_PREFIX = ['cine:', 'song:', 'reviewSeen:', 'dietLog:'];
+const SHARED_PREFIX = ['cine:', 'song:', 'reviewSeen:', 'dietLog:', 'story:'];
 export const sharedSetting = (k: string) => SHARED.has(k) || SHARED_PREFIX.some((p) => k.startsWith(p));
 
 export const hashOf = (r: Rec) => sha256(stable(r));

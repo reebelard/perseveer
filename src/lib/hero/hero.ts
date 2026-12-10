@@ -4,8 +4,9 @@
  * cinematic is a run, a low dash and a leap onto the next rooftop, landing on the beat.
  * Movement: key poses per step with locked feet (Move v2 in the lab).
  */
-import { CALM, PALMS, type Env, D, lerp, clamp, EZ, ez, dir, add, hash, n1, spring, rgba, mixc, setTarget, view, g, STRIKER as B, legLen, PO, EX, exMix, lp, skel, ik, pal, world, finish, figure, lit, aura, motes, chain, stepChain, scarf, collar, WORLD, ground, L, type V, type Pose, type Spr, type Realm, type Pal, type Cam, type Sk } from './engine';
+import { CALM, PALMS, ALT, drift, rain, type Drop, type Env, D, lerp, clamp, EZ, ez, dir, add, hash, n1, spring, rgba, mixc, setTarget, view, g, STRIKER as B, legLen, PO, EX, exMix, lp, skel, ik, pal, world, finish, figure, lit, aura, motes, chain, stepChain, scarf, collar, WORLD, ground, L, type V, type Pose, type Spr, type Realm, type Pal, type Cam, type Sk } from './engine';
 import type { AudioFrame } from '../audio/band';
+import { IDLES, pool, fall, ledgeSit, type IdleDef, type IdleFx, type Atmo, type CamMove } from './idles';
 import type { Script } from '../world/cinema';
 import type { DayLight, Mark, Phase } from '../world/world';
 
@@ -141,7 +142,15 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   layout();
   let realm: Realm = opts.realm ?? 'dusk', phase: Phase = 'dark', frameX = 1, paused = false, disposed = false, raf = 0, ready: (() => void) | null = null, readyDone = false;
   let light: Spr = { x: 0 }, lightT = 0, auraT = 0.1, react = 0.06, won = false, onTop = false, gradeK: 'gold' | 'dawn' | null = null, focusOn = false, fuel = 1;
-  let reacting: { at: number; f: React; s: number } | null = null, pulse = 0, burst = -9, kneel = -9;
+  let reacting: { at: number; f: React; s: number } | null = null, pulse = 0, burst = -9, fallAt = -9;
+  /* the story: streak (sets the Drift), days won, a hard day, battery saver */
+  let story = { streak: 0, wonTotal: 0, hard: false }, lowPower = false, homeX: number | null = null, facing = 1;
+  /* idles: after 8 s without a touch; the first touch ends them at once */
+  let lastTouch = 0, idleEnd = -9, idle: { def: IdleDef; t0: number; cam: CamMove; atmo: Atmo } | null = null, fx: IdleFx = {};
+  const recent: string[] = [];
+  let walker: { m: Mover; ox: number; oy: number; dir: 1 | -1; dist: number; stage: 'go' | 'stay' | 'back' | 'done'; ts: number; kind: 'ledge' | 'pace' } | null = null;
+  const drops: Drop[] = [], inks: { x: number; y: number; vx: number; vy: number; a: number }[] = [];
+  const altS: Spr = { x: ALT[opts.realm ?? 'dusk'] };
   const lights = new Map<string, { born: number; a: number }>();
   const sc = chain(7, 3.9), bodyAura: Spr = { x: 0.1 };
   const LEAP = simulateLeap(), topX = LEAP.fr[LEAP.fr.length - 1].x;
@@ -150,7 +159,47 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   const resize = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = Math.max(1, Math.round(host.clientWidth * dpr)); H = Math.max(1, Math.round(host.clientHeight * dpr)); canvas.width = W; canvas.height = H; };
   const ro = new ResizeObserver(resize); ro.observe(host); resize();
 
-  function homePos(): V { return onTop ? [topX, UP] : [0, 0]; }
+  function homePos(): V { return onTop ? [topX, UP] : [homeX ?? 0, 0]; }
+  const touched = () => { lastTouch = clock; if (idle) stopIdle(); };
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) addEventListener(ev, touched, { passive: true, capture: true });
+  function startIdle(t: number) {
+    const [hx] = homePos(), list = pool(story.streak, realm, !onTop && GAP0 - hx > 60, recent);
+    const def = list[Math.floor(hash(t * 7.13) * list.length)]; if (!def) return;
+    recent.push(def.id); if (recent.length > 3) recent.shift();
+    const cams = def.cams ?? ['still'], atmos = def.atmos ?? ['clear'];
+    idle = { def, t0: t, cam: cams[Math.floor(hash(t * 3.3) * cams.length)], atmo: atmos[Math.floor(hash(t * 5.9) * atmos.length)] };
+    if (def.walk) { const [x, gy] = homePos(); walker = { m: mover(0, () => 0), ox: x, oy: gy, dir: 1, dist: def.walk === 'ledge' ? GAP0 - 20 - x : 64, stage: 'go', ts: t, kind: def.walk }; }
+  }
+  // dev only: force an idle or the fall, for testing
+  if ((import.meta as unknown as { env: { DEV: boolean } }).env.DEV) (window as unknown as { __hero: unknown }).__hero = {
+    idle: (id: string) => { stopIdle(); lastTouch = clock - 20; const def = IDLES.find((d) => d.id === id)!; idle = { def, t0: clock, cam: def.cams?.[0] ?? 'still', atmo: def.atmos?.[0] ?? 'clear' };
+      if (def.walk) { const [x, gy] = homePos(); walker = { m: mover(0, () => 0), ox: x, oy: gy, dir: 1, dist: def.walk === 'ledge' ? GAP0 - 20 - x : 64, stage: 'go', ts: clock, kind: def.walk }; } },
+    fall: () => { stopIdle(); onTop = false; fallAt = clock; camInit = false; }
+  };
+  function stopIdle() { idle = null; walker = null; fx = {}; facing = 1; idleEnd = clock; }
+  /** walking idles: a separate mover on flat ground, placed and mirrored into the world */
+  const FLAT = [{ x0: -1e5, x1: 1e5, y: 0 }];
+  function stepWalker(t: number, dt: number): { pose: Pose; P: V } | null {
+    const w = walker; if (!w) return null;
+    const m = w.m, target = w.dist - 7;
+    m.vt = () => (w.stage === 'go' || w.stage === 'back' ? (m.x < target - 30 ? 88 : Math.max(0, (target - m.x) * 2.6)) : 0);
+    const saved = WORLD.roofs; WORLD.roofs = FLAT; try { stepMover(m, t - w.ts, dt); } finally { WORLD.roofs = saved; }
+    const arrived = m.x >= target - 1.5 && m.vx < 6;
+    if ((w.stage === 'go' || w.stage === 'back') && arrived) {
+      if (w.stage === 'back') { w.stage = 'done'; stopIdle(); return null; }
+      w.stage = 'stay'; w.ts = t;
+    }
+    const P: V = [w.ox + w.dir * m.x, w.oy + m.y]; let pose = m.pose;
+    if (w.stage === 'stay') {
+      const st = t - w.ts, hold = w.kind === 'ledge' ? 8 : 2.6;
+      if (w.kind === 'ledge') { const q = ledgeSit(w.ox + w.dir * (target + 7) + 2, w.oy, t), k = ez(EZ.io, 0, 1, st) * (1 - ez(EZ.io, hold - 1, hold, st)); pose = lp(pose, q.pose, k); P[0] = lerp(P[0], q.P[0], k); P[1] = lerp(P[1], q.P[1], k); fx = { ex: k > 0.7 && Math.sin(st * 0.4) > 0.6 ? 'closed' : 'calm' }; }
+      else { pose = { ...pose, hd: pose.hd + 16 * ez(EZ.io, 0.2, 0.8, st) * (1 - ez(EZ.io, 1.8, 2.4, st)) }; fx = { ex: 'calm' }; }
+      if (st > hold) { // turn around and walk back
+        const x = w.ox + w.dir * m.x; w.ox = x; w.dir = w.dir === 1 ? -1 : 1; w.dist = Math.abs(x - homePos()[0]); w.m = mover(0, () => 0); w.stage = 'back'; w.ts = t; facing = w.dir;
+      }
+    }
+    facing = w.dir; return { pose, P };
+  }
   /** standing with presence: breath, a slow weight shift, the reaction to a task, and Day One's kneel */
   function presence(t: number, x: number, gy: number): { pose: Pose; P: V } {
     const Lg = legLen(B), br = Math.sin(t * 1.75), sway = n1(t * 0.16 + 3) * 2.2 * ez(EZ.io, settledAt, settledAt + 2, t), P: V = [x + sway, gy - AH - Lg * 0.982 + br * 0.35];
@@ -159,8 +208,8 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     /* with the music: the head nods, the neck and knees take it, the arms follow a moment later */
     const nod = M.nod.x; p.hd += nod; p.nk += nod * 0.25; p.ua1 += nod * 0.3; p.ua2 -= nod * 0.2; P[1] += Math.max(0, nod) * 0.06;
     [p.th1, p.sh1] = ik(P, [x + 9, gy - AH], B); [p.th2, p.sh2] = ik(P, [x - 10, gy - AH], B); p.ft1 = 92; p.ft2 = 86;
-    const u = t - kneel, k = u < 0 || u > 2.8 ? 0 : u < 0.5 ? EZ.out(u / 0.5) : u < 1.7 ? 1 : 1 - EZ.heavy(clamp((u - 1.7) / 1.1, 0, 1));
-    if (k > 0) { Object.assign(p, lp(p, PO.kneel, k)); P[1] = lerp(P[1], gy - AH - 39, k); }
+    /* an idle, layered on top */
+    if (idle?.def.apply) { const d = idle.def, it = t - idle.t0; fx = d.apply!(clamp(it / d.dur, 0, 1), it, p, P, gy, x) || {}; }
     return { pose: p, P };
   }
   /** the cinematic's own clock: sim time runs slower around the landing (integrated frame by frame) */
@@ -238,7 +287,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     listen(f, t, dt, onTop ? topX : 0, !cine);
     const lvl = phase === 'dark' ? 0 : (auraT + pulse) * (focusOn ? 0.35 : 1) * (fuel < 1 ? 0.8 + 0.2 * Math.sin(t * 9) * (1 - fuel) + 0.2 * fuel : 1);
     spring(bodyAura, 10, lvl, dt);
-    const P = pal(realm, light.x, gradeK), cn = cine, cs = cineState(dt);
+    const P = pal(realm, light.x, gradeK, t), cn = cine, cs = cineState(dt);
     let pose: Pose, hp: V, ex = EX.calm, eyeGlow = 0, shake = 0, impact = 0, sk: Sk, dashW = 0;
     if (cs) {
       const C = cn!.C, tau = cs.tau; pose = cs.fr.pose; hp = [cs.fr.x, cs.fr.y]; dashW = cs.fr.dash;
@@ -247,10 +296,23 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       if (!reduce && tau > C && tau < C + 0.9) shake = 6 * Math.exp(-(tau - C) / 0.2);
       if (!reduce && tau >= C && tau < C + 0.14) impact = tau < C + 0.07 ? 1 : 2;
       if (tau > cn!.end) endCine();
+    } else if (t - fallAt < 5.3) {
+      // a broken streak: he drops past the edge, catches the ledge, pulls himself up
+      const f = fall(t - fallAt, [GAP0, 0]); pose = f.pose; hp = [2 * GAP0 - f.P[0], f.P[1]]; ex = EX[f.ex]; facing = -1;
+      if (f.done) { fallAt = -9; homeX = GAP0 - 22; facing = 1; }
     } else {
-      const [x, gy] = homePos(); const r = presence(t, x, gy); pose = r.pose; hp = r.P;
+      // idles: after 8 quiet seconds, never during focus, never on battery saver or with reduced motion
+      const canIdle = phase === 'day' && !reduce && !lowPower && !reacting && !focusOn;
+      if (!idle && canIdle && t - lastTouch > 8 && t - idleEnd > 2.5) startIdle(t);
+      if (idle && !canIdle) stopIdle();
+      if (idle && !idle.def.walk && t - idle.t0 > idle.def.dur) stopIdle();
+      const wr = idle?.def.walk ? stepWalker(t, dt) : null;
+      const [x, gy] = homePos(); const r = wr ?? presence(t, x, gy); pose = r.pose; hp = r.P;
+      if (!wr) facing = 1;
       ex = won ? EX.smirk : focusOn ? EX.focused : light.x > 0.5 ? EX.calm : EX.focused;
       if (reacting) ex = exMix(won ? 'smirk' : 'calm', 'determined', Math.sin(Math.PI * clamp((t - reacting.at) / 1.25, 0, 1)) * 0.6);
+      if (idle && fx.ex && EX[fx.ex]) ex = EX[fx.ex];
+      eyeGlow = idle ? fx.eyes ?? 0 : 0;
     }
     sk = skel(pose, hp, B);
     /* camera */
@@ -264,26 +326,58 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       spring(cam.x, 40, tx, dt); spring(cam.y, 40, ty, dt); spring(cam.h, 30, h, dt); spring(cam.r, 30, r, dt);
     } else {
       // phone: he stands on the roof's edge just above the day sheet (its top sits near the middle of the screen)
-      const h = (phone ? 400 : 260) * (1 - 0.05 * M.push), off = phone ? 0 : viewW(h) * (0.5 - 0.36) * frameX;
-      const tx = hp[0] + off, ty = hp[1] + (phone ? 90 : -62);
+      let h = (phone ? 400 : 260) * (1 - 0.05 * M.push), off = phone ? 0 : viewW(h) * (0.5 - 0.36) * frameX, yo = phone ? 90 : -62;
+      // an idle's camera move (it stops after 45 quiet seconds, to save the battery)
+      if (idle && t - lastTouch < 45) {
+        const u = clamp((t - idle.t0) / idle.def.dur, 0, 1), e = ez(EZ.io, 0, 0.35, u) * (1 - ez(EZ.io, 0.8, 1, u));
+        if (idle.cam === 'push') h *= 1 - 0.16 * e;
+        else if (idle.cam === 'low') { h *= 1 - 0.1 * e; yo -= 14 * e; }
+        else if (idle.cam === 'pan') off += Math.sin(u * Math.PI) * 22 * e;
+        else if (idle.cam === 'eyes') { h *= 1 - 0.4 * e; yo = lerp(yo, phone ? -10 : -95, e); off *= 1 - e * 0.6; }
+      }
+      if (t - fallAt < 5.3) { h = phone ? 300 : 230; off = phone ? 0 : off * 0.6; yo = phone ? 40 : -30; }
+      const tx = hp[0] + off, ty = hp[1] + yo;
       if (!camInit) { camInit = true; cam.x.x = tx; cam.y.x = ty; cam.h.x = h; cam.x.v = cam.y.v = cam.h.v = 0; }
       spring(cam.x, 6, tx, dt); spring(cam.y, 6, ty, dt); spring(cam.h, 6, h, dt); spring(cam.r, 6, 0, dt);
     }
-    const c: Cam = { x: cam.x.x + (reduce ? 0 : n1(t * 0.5) * 0.8) + n1(t * 38) * shake * cam.h.x / 200, y: cam.y.x + (reduce ? 0 : n1(t * 0.6 + 4) * 0.8) + n1(t * 41 + 3) * shake * cam.h.x / 200, h: cam.h.x, r: cam.r.x };
+    const hand = idle?.cam === 'hand' && t - lastTouch < 45 ? 3 : 1;
+    const c: Cam = { x: cam.x.x + (reduce ? 0 : n1(t * 0.5) * 0.8 * hand) + n1(t * 38) * shake * cam.h.x / 200, y: cam.y.x + (reduce ? 0 : n1(t * 0.6 + 4) * 0.8 * hand) + n1(t * 41 + 3) * shake * cam.h.x / 200, h: cam.h.x, r: cam.r.x };
     if (!cs) c.y += M.bump.x * cam.h.x / 400;
     /* the scarf follows the neck in the wind */
-    const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [M.w0 * 0.45 - (cs ? cs.fr.vx : 0) * 0.8 - dashW * 300, -40]);
+    const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [M.w0 * 0.45 * (1 + (fx.wind ?? 0)) * (1 - 0.7 * (fx.quiet ?? 0)) - (cs ? cs.fr.vx : 0) * 0.8 - dashW * 300, -40]);
     /* lights in the windows: one per finished task */
     const wins: number[] = []; for (const v of lights.values()) wins.push(v.a * ez(EZ.out, v.born, v.born + 1.6, t) * light.x);
     if (impact) { drawImpact(c, sk, P, impact === 1); return; }
+    /* the place: how high he stands, stars at night by your clock */
+    spring(altS, 3, ALT[realm], dt); env.alt = altS.x;
+    const hr = new Date().getHours(); env.stars = hr >= 19 || hr < 5 ? 1 - light.x * 0.6 : 0;
+    const quality = t - lastTouch > 45 ? 0.25 : 1, atmo = idle?.atmo ?? 'clear';
+    if (atmo === 'haze') env.fog = Math.max(env.fog, 0.8);
     world(c, P, wins, -10, env); L(c, 1); drawGrains(P);
-    aura(sk, P, bodyAura.x * (phase === 'dark' ? 0 : 1), t, P.ac);
+    /* the Drift: kept below by the streak, risen after a broken one */
+    drift(c, P, story.streak >= 21 ? 0 : clamp(1 - story.streak / 21, 0, 1) * 0.85 + (story.hard ? 0.15 : 0), t, quality); L(c, 1);
+    /* rain: streaks that lean with the wind and stop at the roof */
+    if (atmo === 'rain') {
+      const want = Math.round(140 * quality); while (drops.length < want) drops.push({ x: c.x + (Math.random() - 0.5) * c.h * 2, y: c.y - c.h * (0.5 + Math.random()), v: 420 + Math.random() * 120 });
+      drops.length = Math.min(drops.length, want);
+      for (const d of drops) { d.y += d.v * dt; d.x += M.w0 * 0.25 * dt; if (d.y > ground(d.x) - 1 || d.y > c.y + c.h) { d.x = c.x + (Math.random() - 0.5) * c.h * 2; d.y = c.y - c.h * 0.6 - Math.random() * 40; } }
+      rain(drops, P, M.w0, 1);
+    } else drops.length = 0;
+    const mirror = facing < 0;
+    if (mirror) { g().save(); g().translate(2 * hp[0], 0); g().scale(-1, 1); }
+    aura(sk, P, (bodyAura.x + (fx.aura ?? 0)) * (phase === 'dark' ? 0 : 1), t, P.ac);
     const o = { under: () => scarf(sc, P.fig), mid: () => collar(sk, P.fig), eyeGlow, lift: bodyAura.x * 0.4 + M.hair.x * 0.8, wind: clamp(M.w0 / 400, -2.5, 0.5) };
     if (phase === 'dark') figure(sk, B, ex, P, { ...o, flat: P.fig }); else lit(sk, B, ex, P, o, 0.75 + light.x * 0.2);
-    motes(sk.P[0], hp[1] + 75, t, Math.max(bodyAura.x - 0.25, 0) * 1.2 + M.high * 0.35 * react, P.ink ? P.ac : mixc(P.ac, '#ffffff', 0.35), 18, 70, 180, Math.max(0.3, c.h / 300), !P.ink, M.w0 * 0.12);
+    if (mirror) g().restore();
+    /* ink drifting off the scarf (Ink idles) */
+    if (atmo === 'ink' || inks.length) {
+      const tail = sc.p[sc.p.length - 1]; if (atmo === 'ink' && Math.random() < 0.35 * quality) inks.push({ x: mirror ? 2 * hp[0] - tail.x : tail.x, y: tail.y, vx: M.w0 * 0.05, vy: -6 - Math.random() * 8, a: 1 });
+      const c2 = g(); c2.fillStyle = P.fig; for (let i = inks.length - 1; i >= 0; i--) { const k = inks[i]; k.x += k.vx * dt; k.y += k.vy * dt; k.a -= dt * 0.35; if (k.a <= 0) { inks.splice(i, 1); continue; } c2.globalAlpha = k.a * 0.6; c2.fillRect(k.x, k.y, 2.4 * k.a + 0.6, 0.8); } c2.globalAlpha = 1;
+    }
+    motes(sk.P[0], hp[1] + 75, t, Math.max(bodyAura.x - 0.25, 0) * 1.2 + M.high * 0.35 * react + (atmo === 'embers' ? 0.8 : 0), P.ink ? P.ac : mixc(P.ac, '#ffffff', 0.35), Math.round((atmo === 'embers' ? 40 : 18) * quality), atmo === 'embers' ? 160 : 70, 180, Math.max(0.3, c.h / 300), !P.ink, M.w0 * 0.12);
     if (cs && cn) drawDust(cn.sim.dust, cs.s, P);
     if (t - burst < 1.6) emberBurst(sk, t - burst, P);
-    finish(P, t, { vig: P.ink ? 0.22 : 0.55, grain: !reduce });
+    finish(P, t, { vig: P.ink ? 0.22 : 0.55, grain: !reduce && (fx.quiet ?? 0) < 0.5 });
   }
   function drawDust(list: { x: number; y: number; t: number }[], s: number, P: Pal) {
     const c = g(); c.save(); for (const d of list) { const a = s - d.t; if (a < 0 || a > 0.6) continue; const u = a / 0.6; for (let i = 0; i < 5; i++) { const r = 1.5 + u * (4 + hash(i + d.x) * 4), x = d.x - u * (8 + i * 5) + hash(i * 3.3 + d.x) * 4, y = d.y - 1 - u * (2 + hash(i * 7 + d.x) * 5); c.fillStyle = rgba(P.ink ? '#6b6256' : '#c9926a', (1 - u) * 0.35); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } } c.restore();
@@ -300,7 +394,12 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   }
   /** the end of the cinematic: the camera eases back to the stage (a cut when skipped) */
   function endCine(cut = false) { if (!cine) return; const cb = cine.onEnd; cine = null; onTop = true; settledAt = clock; if (cut) camInit = false; cb?.(); }
-  function loop(ts: number) { raf = 0; if (disposed || paused) return; draw(ts / 1000); if (!readyDone) { readyDone = true; ready?.(); } raf = requestAnimationFrame(loop); }
+  let lastDraw = 0;
+  function loop(ts: number) {
+    raf = 0; if (disposed || paused) return;
+    const quiet = clock - lastTouch, minGap = quiet > 180 ? 1 / 10 : quiet > 45 ? 1 / 30 : 0;
+    if (minGap && ts / 1000 - lastDraw < minGap - 0.004) { raf = requestAnimationFrame(loop); return; }
+    lastDraw = ts / 1000; draw(ts / 1000); if (!readyDone) { readyDone = true; ready?.(); } raf = requestAnimationFrame(loop); }
   const start = () => { if (!raf && !paused && !disposed && !opts.manual) { last = performance.now() / 1000; raf = requestAnimationFrame(loop); } };
   const vis = () => { if (document.hidden) { cancelAnimationFrame(raf); raf = 0; } else start(); };
   document.addEventListener('visibilitychange', vis);
@@ -325,7 +424,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       lightT = Math.max(lightT, 0.9); auraT = 0.75;
       // reduced motion: no run, no shake; he is simply on the higher roof, the light comes up, the verdict lands
       if (reduce) { onTop = true; settledAt = clock; pulse = 0.4; burst = clock; setTimeout(() => onEnd?.(), 2600); return 0.6; }
-      onTop = false; const sim = LEAP, need = sim.land - 0.3 + 0.0875; let C = landing ?? Math.max(script.climax, need);
+      stopIdle(); homeX = null; onTop = false; const sim = LEAP, need = sim.land - 0.3 + 0.0875; let C = landing ?? Math.max(script.climax, need);
       if (C < need) C = period ? C + Math.ceil((need - C) / period) * period : need;
       // sim time at the climax is C - 0.0875 (the slow motion starts a quarter second before); a late landing waits standing
       cine = { tau: 0, s: sim.land - C + 0.0875, C, sim, onEnd, big: !!script.big, end: C + 3.4 }; camInit = false;
@@ -336,17 +435,28 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     focus(on: boolean) { focusOn = on; },
     grade(kind: 'gold' | 'dawn' | null) { gradeK = kind; },
     /** Day One: the light drops, he goes down on one knee, and rises */
-    dayOne() { if (phase !== 'day') return; kneel = clock; light.x = 0; pulse = 0; },
+    dayOne() { if (phase !== 'day') return; stopIdle(); onTop = false; light.x = 0; pulse = 0; if (reduce) { homeX = null; return; } fallAt = clock; camInit = false; },
+    /** the story's inputs: the streak keeps the Drift down; a hard day lets it rise; battery saver stops the idles */
+    setStory(st: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { story = { streak: st.streak, wonTotal: st.wonTotal, hard: st.hard }; lowPower = !!st.low; },
+    get idling() { return idle?.def.id ?? null; },
     seal() { pulse = Math.max(pulse, 0.45); burst = clock; },
     skipCinematic() { endCine(true); },
     snapshot(): Promise<Blob | null> { return new Promise((r) => canvas.toBlob((b) => r(b), 'image/webp', 0.92)); },
     /** perf mode: draw one frame at this time (milliseconds, like performance.now) */
     step(now: number) { draw(now / 1000); },
     pause(on: boolean) { paused = on; if (on) { cancelAnimationFrame(raf); raf = 0; } else start(); },
-    dispose() { disposed = true; cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener('visibilitychange', vis); canvas.remove(); }
+    dispose() { disposed = true; cancelAnimationFrame(raf); ro.disconnect(); for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) removeEventListener(ev, touched, { capture: true }); document.removeEventListener('visibilitychange', vis); canvas.remove(); }
   };
 }
 export type Hero = ReturnType<typeof createHero>;
-export const REALMS: { k: Realm; name: string; from: number }[] = [{ k: 'ink', name: 'Ink · the Streets', from: 0 }, { k: 'dusk', name: 'Dusk · the Rooftops', from: 30 }, { k: 'void', name: 'Void', from: 180 }];
+export const REALMS: { k: Realm; name: string; from: number }[] = [{ k: 'ink', name: 'The Streets', from: 0 }, { k: 'dusk', name: 'The Rooftops', from: 30 }, { k: 'spire', name: 'The Spire', from: 100 }, { k: 'void', name: 'The Void', from: 180 }, { k: 'aura', name: 'AURA', from: 365 }];
 /** the highest realm reached: chapters count total days won */
-export const realmFor = (wonTotal: number): Realm => (wonTotal >= 180 ? 'void' : wonTotal >= 30 ? 'dusk' : 'ink');
+export const realmFor = (wonTotal: number): Realm => (wonTotal >= 365 ? 'aura' : wonTotal >= 180 ? 'void' : wonTotal >= 100 ? 'spire' : wonTotal >= 30 ? 'dusk' : 'ink');
+/** The one line the story speaks at each chapter of days won (never more). */
+export const CHAPTER_LINES: [number, string, string][] = [
+  [7, 'The Streets', "The noise is louder down here. That's why you're leaving."],
+  [30, 'The Rooftops', 'Nobody built these roofs for you. You got here anyway.'],
+  [100, 'The Spire', 'Most people stop at a hundred. Keep climbing.'],
+  [180, 'The Void', "Up here, no one is watching. That's the point."],
+  [365, 'AURA', "You didn't find the light. You became it."]
+];

@@ -75,7 +75,11 @@ export function ik(P: V, A: V, B: Body): [number, number] {
 }
 
 /* ---------- realms and light ---------- */
-export type Realm = 'ink' | 'dusk' | 'void';
+/** The Climb's places: the Streets (Ink), the Rooftops (Dusk), the Spire, the Void, and AURA above everything. */
+export type Realm = 'ink' | 'dusk' | 'spire' | 'void' | 'aura';
+/** How high he stands in each place: the city towers over the Streets and falls away below the Spire and the Void. */
+export const ALT: Record<Realm, number> = { ink: -0.6, dusk: 0, spire: 1.5, void: 2.6, aura: 2.6 };
+const hsl = (h: number, s2: number, l: number) => { const f = (n: number) => { const k = (n + h / 30) % 12, a = s2 * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
 export interface Pal { realm: Realm; st: string; sm: string; sl: string; sun: number; sunc: string; far: string; mid: string; near: string; fog: string; fogA: number; rim: string | null; ac: string; fig: string; fig2: string; face: string; win: number; grain: GlobalCompositeOperation; ink: boolean }
 const DUSK = {
   night: { st: '#06060c', sm: '#141328', sl: '#3b2c50', sun: 0, far: '#15172a', mid: '#0b0c17', near: '#050508', fog: '#2f2648', rim: '#8a6fa8', ac: '#ff8a3d', win: 1 },
@@ -85,13 +89,17 @@ const DUSK = {
 type G = typeof DUSK.night;
 const mixG = (a: G, b: G, u: number): G => { const o = { ...a } as Record<string, string | number>; for (const k of Object.keys(a) as (keyof G)[]) { const x = a[k], y = b[k]; o[k] = typeof x === 'string' ? mixc(x, y as string, u) : lerp(x, y as number, u); } return o as G; };
 /** light is earned: the sky warms from night to dawn as the day fills (0..1) */
-export function pal(realm: Realm, light: number, grade: 'gold' | 'dawn' | null = null): Pal {
+export function pal(realm: Realm, light: number, grade: 'gold' | 'dawn' | null = null, t = 0): Pal {
   if (realm === 'ink') return { realm, st: '#ddd4c2', sm: '#e7dfcf', sl: '#efe8da', sun: 0.25 + 0.6 * light, sunc: grade === 'gold' ? '#c8902a' : '#c43d2a', far: '#cdc3b0', mid: '#aca291', near: '#2a2520', fog: '#ebe3d4', fogA: 0.55, rim: null, ac: '#c43d2a', fig: '#15120e', fig2: '#4a433a', face: '#efe8da', win: 0, grain: 'multiply', ink: true };
+  // AURA: the void, with an aura that cycles through every colour
+  if (realm === 'aura') { const v = pal('void', light, null); return { ...v, realm, ac: hsl((t * 40) % 360, 0.85, 0.62), sl: mixc('#0d0d10', hsl((t * 40 + 180) % 360, 0.5, 0.18), light) }; }
   if (realm === 'void') return { realm, st: '#050506', sm: '#08080a', sl: mixc('#0d0d10', '#2a0d10', light), sun: 0, sunc: '#e3323b', far: '#111114', mid: '#0d0d10', near: '#141418', fog: '#08080a', fogA: 0.5, rim: null, ac: grade === 'gold' ? '#ffc45a' : '#e3323b', fig: '#ece6da', fig2: '#8f8a82', face: '#0b0b0d', win: 0, grain: 'overlay', ink: false };
   let gr = light < 0.5 ? mixG(DUSK.night, DUSK.dusk, light * 2) : mixG(DUSK.dusk, DUSK.dawn, (light - 0.5) * 2);
   if (grade === 'dawn') gr = mixG(gr, DUSK.dawn, 0.6);
   if (grade === 'gold') gr = { ...gr, sl: mixc(gr.sl, '#f0a640', 0.5), rim: '#ffd27a', ac: '#ffc45a' };
-  return { realm, ...gr, sunc: '#ffd9a2', fogA: 0.6, fig: '#050507', fig2: mixc('#050507', gr.fog, 0.3), face: '#ece6da', grain: 'overlay', ink: false };
+  // the Spire: the same evening light, thinner and cooler up high, the haze thicker below
+  if (realm === 'spire') gr = { ...gr, st: mixc(gr.st, '#0c1022', 0.5), sm: mixc(gr.sm, '#2a2a48', 0.35), far: mixc(gr.far, gr.fog, 0.35), mid: mixc(gr.mid, gr.fog, 0.2) };
+  return { realm, ...gr, sunc: '#ffd9a2', fogA: realm === 'spire' ? 0.75 : 0.6, fig: '#050507', fig2: mixc('#050507', gr.fog, 0.3), face: '#ece6da', grain: 'overlay', ink: false };
 }
 
 /* ---------- the city ---------- */
@@ -111,8 +119,8 @@ export function L(c: Cam, p: number) { const k = VP.h / c.h, k0 = VP.h / 300, s 
  * the sun and horizon breathe, the fog thickens with the low end, the city's windows twinkle, the warning lights blink.
  * All of it comes from springs and damped oscillators driven by the music (and a calm breeze when there is none).
  */
-export interface Env { t: number; palm: number[]; flut: number; wire: number[]; ant: number; sun: number; glow: number; fog: number; flick: number; blink: number }
-export const CALM: Env = { t: 0, palm: [0, 0, 0, 0], flut: 0, wire: [0, 0], ant: 0, sun: 0, glow: 0, fog: 0, flick: 0, blink: 0 };
+export interface Env { t: number; palm: number[]; flut: number; wire: number[]; ant: number; sun: number; glow: number; fog: number; flick: number; blink: number; alt: number; stars: number }
+export const CALM: Env = { t: 0, palm: [0, 0, 0, 0], flut: 0, wire: [0, 0], ant: 0, sun: 0, glow: 0, fog: 0, flick: 0, blink: 0, alt: 0, stars: 0 };
 /** where the palms stand in the mid layer (x, ground y, scale), for the stage's wind springs */
 export const PALMS: [number, number, number][] = [[-330, -20, 1], [430, -30, 1.15], [-60, -40, 0.8], [980, -24, 1]];
 export const ANTENNA_X = (): number[] => WORLD.props.filter((p) => p.t === 'ant').map((p) => p.x);
@@ -123,7 +131,9 @@ function sun(c: Cam, P: Pal, sx: number, E: Env) { if (P.sun < 0.02) return; L(c
   ctx.fillStyle = rgba(P.sunc, P.ink ? 0.85 : 1); ctx.beginPath(); ctx.arc(sx, y, (P.ink ? 34 : 30) * k, 0, 7); ctx.fill(); }
 /** a warning light: a small red lamp; in the light realms it glows */
 function lamp(x: number, y: number, a: number, P: Pal, r = 1.3) { if (a < 0.03) return; if (!P.ink) { const g2 = ctx.createRadialGradient(x, y, 0, x, y, r * 7); g2.addColorStop(0, rgba('#ff4a3a', 0.6 * a)); g2.addColorStop(1, rgba('#ff4a3a', 0)); ctx.fillStyle = g2; ctx.fillRect(x - r * 7, y - r * 7, r * 14, r * 14); } ctx.fillStyle = rgba(P.ink ? P.ac : '#ff5a48', 0.35 + 0.65 * a); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
-function far(c: Cam, P: Pal, lit: number[], E: Env) { L(c, 0.22); ctx.fillStyle = P.far; for (const b of FAR) { ctx.fillRect(b.x, 150 - b.h, b.w, 600); if (b.ant) ctx.fillRect(b.x + b.w * 0.5, 150 - b.h - 26, 1.2, 26); }
+/** Stars at night (by your clock): faint, twinkling on the hats, gone in the light realms */
+function stars(c: Cam, P: Pal, E: Env) { if (E.stars < 0.02 || P.ink) return; L(c, 0.05); for (let i = 0; i < 70; i++) { const x = (hash(i * 3.7) - 0.5) * 1400, y = -60 - hash(i * 9.1) * 260, a = E.stars * (0.25 + 0.5 * hash(i)) * (0.7 + 0.3 * Math.sin(E.t * (1 + hash(i * 2) * 3) + i)) * (1 + E.flick * 0.4); ctx.fillStyle = rgba('#ece6da', a); ctx.fillRect(x, y, 1.1, 1.1); } }
+function far(c: Cam, P: Pal, lit: number[], E: Env) { L(c, 0.22); ctx.translate(0, E.alt * 70); ctx.fillStyle = P.far; for (const b of FAR) { ctx.fillRect(b.x, 150 - b.h, b.w, 600); if (b.ant) ctx.fillRect(b.x + b.w * 0.5, 150 - b.h - 26, 1.2, 26); }
   /* the city's windows: steady, with some twinkling on the hats and a slow flicker of screens on the mids */
   if (P.win > 0.02) { let i = 0; for (const b of FAR) for (const w of b.wins) if (w[2]) { i++; const tw = hash(i * 1.7), a = 0.75 * P.win * (tw > 0.7 ? 0.7 + 0.5 * E.flick * (0.5 + 0.5 * Math.sin(E.t * (5 + tw * 9) + i)) : tw > 0.55 ? 0.8 + 0.25 * E.flick : 1); ctx.fillStyle = rgba(tw > 0.85 ? '#a9c8ff' : '#ffcf8a', a); ctx.fillRect(b.x + 3 + w[0] * (b.w - 8), 150 - b.h + 6 + w[1] * (b.h - 10), 2, 3); } }
   /* today's progress turns on lights in the windows near him */
@@ -143,7 +153,7 @@ function palm(x: number, y: number, s: number, bend: number, flut: number, t: nu
 }
 /** a power line between two poles: it sags, and rings like a string when the kick hits */
 function wire(x0: number, y0: number, x1: number, y1: number, sag: number, amp: number) { const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + sag + amp; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke(); }
-function mid(c: Cam, P: Pal, E: Env) { L(c, 0.55); ctx.fillStyle = P.mid; ctx.strokeStyle = P.mid; for (const b of MID) { ctx.fillRect(b.x, b.tp, b.w, 700); if (b.tank) { const tx = b.x + 8 + b.tx * (b.w - 30); ctx.fillRect(tx, b.tp - 22, 20, 22); ctx.beginPath(); ctx.ellipse(tx + 10, b.tp - 22, 10, 2.5, 0, 0, 7); ctx.fill(); } }
+function mid(c: Cam, P: Pal, E: Env) { L(c, 0.55); ctx.translate(0, E.alt * 130); ctx.fillStyle = P.mid; ctx.strokeStyle = P.mid; for (const b of MID) { ctx.fillRect(b.x, b.tp, b.w, 700); if (b.tank) { const tx = b.x + 8 + b.tx * (b.w - 30); ctx.fillRect(tx, b.tp - 22, 20, 22); ctx.beginPath(); ctx.ellipse(tx + 10, b.tp - 22, 10, 2.5, 0, 0, 7); ctx.fill(); } }
   PALMS.forEach(([x, y, s], i) => palm(x, y, s, E.palm[i] ?? 0, E.flut, E.t, i * 2.3));
   ctx.lineWidth = 0.9; wire(-1400, -130, 1400, -120, 65, E.wire[0] ?? 0); ctx.lineWidth = 0.7; wire(-1400, -122, 1400, -112, 58, (E.wire[1] ?? 0) * 0.8);
   const gr = ctx.createLinearGradient(0, -80, 0, 140); gr.addColorStop(0, rgba(P.fog, 0)); gr.addColorStop(1, rgba(P.fog, P.fogA * 0.55 * (1 + E.fog * 0.3))); ctx.fillStyle = gr; ctx.fillRect(-5000, -80, 10000, 900); }
@@ -151,7 +161,29 @@ function near(c: Cam, P: Pal, E: Env) { L(c, 1); ctx.fillStyle = P.near; for (co
   for (const p of WORLD.props) { if (p.t === 'tank') { ctx.fillRect(p.x - 14, p.y - 26, 28, 26); ctx.beginPath(); ctx.ellipse(p.x, p.y - 26, 14, 3.5, 0, 0, 7); ctx.fill(); }
     else if (p.t === 'ant') { /* a thin mast flexes in the wind: its top moves most */ const lean = E.ant, top: V = [p.x + lean * 120, p.y - 120 + Math.abs(lean) * 8]; ctx.strokeStyle = P.near; ctx.lineWidth = 1.8; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(p.x + 0.9, p.y); ctx.quadraticCurveTo(p.x + 0.9, p.y - 70, top[0] + 0.9, top[1]); ctx.stroke();
       ([[-98, 34], [-108, 26], [-116, 18]] as const).forEach(([y, w]) => { const u = -y / 120, xo = lean * 120 * u * u; ctx.fillRect(p.x + 1 - w / 2 + xo, p.y + y, w, 1.4); }); ctx.fillStyle = P.near; lamp(top[0] + 0.9, top[1] - 1, E.blink, P, 1.6); ctx.fillStyle = P.near; } } }
-export function world(c: Cam, P: Pal, lit: number[] = [], sunX = -10, E: Env = CALM) { sky(c, P, E); sun(c, P, sunX, E); far(c, P, lit, E); mid(c, P, E); near(c, P, E); }
+export function world(c: Cam, P: Pal, lit: number[] = [], sunX = -10, E: Env = CALM) { sky(c, P, E); stars(c, P, E); sun(c, P, sunX, E); far(c, P, lit, E); mid(c, P, E); near(c, P, E); }
+
+/**
+ * The Drift: the pull of the easy way, a haze rising from the streets. Your streak keeps it below (level 0); a broken
+ * one lets it rise to the roof's edge (level 1). Ink: wet smudges. Dusk and the Spire: a warm haze that glows like a
+ * screen at 1 am. Void and AURA: static.
+ */
+export function drift(c: Cam, P: Pal, level: number, t: number, quality = 1) {
+  if (level < 0.02) return;
+  L(c, 1); const top = 8 + (1 - level) * 150, h = 260, x0 = c.x - 500, w = 1000;
+  const base = P.ink ? '#1c1814' : P.realm === 'void' || P.realm === 'aura' ? '#9aa0b8' : '#c9b6ff';
+  const g2 = ctx.createLinearGradient(0, top, 0, top + h * 0.6); g2.addColorStop(0, rgba(base, 0)); g2.addColorStop(1, rgba(base, (P.ink ? 0.55 : 0.28) * level)); ctx.fillStyle = g2; ctx.fillRect(x0, top, w, h);
+  const n = Math.round(14 * quality);
+  if (P.ink) { for (let i = 0; i < n; i++) { const x = x0 + ((hash(i * 4.1) * w + t * (6 + hash(i) * 8)) % w), y = top + 20 + hash(i * 7.7) * 90 - Math.sin(t * 0.4 + i) * 6, r = 14 + hash(i * 2.2) * 30; const gr = ctx.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, rgba(base, 0.45 * level)); gr.addColorStop(1, rgba(base, 0)); ctx.fillStyle = gr; ctx.fillRect(x - r, y - r, r * 2, r * 2); } }
+  else if (P.realm === 'void' || P.realm === 'aura') { for (let i = 0; i < n * 3; i++) { const f = Math.floor(t * 12); if (hash(i * 3.3 + f) > 0.55) continue; const y = top + hash(i * 5.1 + f) * h * 0.7, x = x0 + hash(i * 1.9 + f) * w; ctx.fillStyle = rgba(base, (0.08 + 0.25 * hash(i + f)) * level); ctx.fillRect(x, y, 20 + hash(i * 8.3 + f) * 120, 0.8); } }
+  else { for (let i = 0; i < n; i++) { const y = top + 10 + i * 9 + Math.sin(t * 0.3 + i * 1.7) * 5, a = 0.06 * level * (0.6 + 0.4 * Math.sin(t * 0.5 + i)); ctx.fillStyle = rgba(base, a); ctx.beginPath(); ctx.ellipse(x0 + w / 2 + Math.sin(t * 0.07 + i) * 120, y, w * 0.6, 5 + hash(i) * 6, 0, 0, 7); ctx.fill(); } }
+}
+/** Rain: streaks that lean with the wind and splash on the roof */
+export interface Drop { x: number; y: number; v: number }
+export function rain(drops: Drop[], P: Pal, wind: number, a: number) {
+  if (a < 0.02) return; ctx.strokeStyle = rgba(P.ink ? '#4a433a' : P.rim ?? '#b8c0d0', 0.35 * a); ctx.lineWidth = 0.6; ctx.beginPath();
+  for (const d of drops) { const dx = wind * 0.012; ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - dx * 6, d.y - 9); } ctx.stroke();
+}
 let GRAIN: CanvasPattern | null = null;
 function grainPat() { if (GRAIN) return GRAIN; const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d')!, d = x.createImageData(256, 256); let s = 7; for (let i = 0; i < d.data.length; i += 4) { s = (s * 16807) % 2147483647; const v = (s / 2147483647) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; } x.putImageData(d, 0, 0); GRAIN = ctx.createPattern(cv, 'repeat'); return GRAIN; }
 export function finish(P: Pal, t: number, o: { vig?: number; bars?: number; grain?: boolean } = {}) {

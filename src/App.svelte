@@ -3,7 +3,7 @@
   import { fly, fade, slide } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
-  import { createHero, realmFor, type Hero } from './lib/hero/hero';
+  import { createHero, realmFor, CHAPTER_LINES, REALMS, type Hero } from './lib/hero/hero';
   import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
   import CommandBar from './lib/ui/CommandBar.svelte';
   import { reduced } from './lib/motion';
@@ -203,6 +203,7 @@
       cine = null; verdict = false; clearTimeout(cineTimer);
       // the won moment belongs to the celebration and the seal, nothing else (no wall pictures)
       if (!replay && !app.tomorrowSealed) sealNudge = true;
+      if (!replay) void chapterLine();
     }) ?? script.climax;
     // the last task's moment: the music closes for a bar and opens on the beat the climax lands on
     if (!replay && land) band.dropAt(at);
@@ -363,8 +364,19 @@
   });
   $effect(() => { if (reselect && world && !stick) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
   /* the stickman's realm: the highest chapter reached by total days won (Ink, then Dusk at 30, Void at 180), or one chosen */
-  const realmNow = () => (app.realm === 'auto' ? realmFor(app.wonTotal) : app.realm);
+  const realmNow = () => { const r = app.realm, reached = REALMS.find((x) => x.k === r); return r === 'auto' || !reached || app.wonTotal < reached.from ? realmFor(app.wonTotal) : r; };
   $effect(() => { const r = realmNow(); if (world && 'setRealm' in world) world.setRealm(r); });
+  $effect(() => { const st = { streak: app.streak, wonTotal: app.wonTotal, hard: app.hardDay, low: lowBattery }; if (world && 'setStory' in world) world.setStory(st); });
+  /* the story's one line per chapter, once, after the day that reaches it */
+  let chapter = $state<{ name: string; line: string } | null>(null);
+  async function chapterLine() {
+    if (!stick) return;
+    const due = CHAPTER_LINES.filter(([n]) => app.wonTotal >= n); if (!due.length) return;
+    const seen = await Promise.all(due.map(([n]) => getSetting('story:' + n, false))), open = due.filter((_, i) => !seen[i]);
+    if (!open.length) return;
+    for (const [n] of open) await setSetting('story:' + n, true);
+    const [, name, line] = open[open.length - 1]; chapter = { name, line }; setTimeout(() => (chapter = null), 9000);
+  }
   $effect(() => { world?.pause(wallOpen); });
   /* interface sounds for the moments that aren't a single button */
   let lastSheet: string | null = null, lastTab = 'day', lastWall = false;
@@ -651,6 +663,11 @@
 {#if reviewOpen}<WeeklyReview week={reviewWeek} onclose={() => (reviewOpen = false)} />{/if}
 {#if cmdOpen}<CommandBar {run} {describe} onclose={() => (cmdOpen = false)} />{/if}
 {#if (app.focus || focusPick) && intro === 'done' && !cine}<FocusCard onstart={startFocus} onend={endFocus} oncancel={() => (focusPick = false)} />{/if}
+{#if chapter}
+  <button class="chapter" onclick={() => (chapter = null)} in:fade={{ duration: dur(900) }} out:fade={{ duration: dur(600) }} aria-label="Close">
+    <span class="label">{chapter.name}</span><span class="cl">{chapter.line}</span>
+  </button>
+{/if}
 {#if app.undo && !cine}
   {#key app.undo.id}
     <div class="undo" role="status" in:fly={{ y: 10, duration: dur(260), easing: attack }} out:fade={{ duration: dur(160) }}>
@@ -749,6 +766,9 @@
   .jar { display: flex; align-items: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-left: 2px solid var(--id); border-radius: var(--radius-sm); background: rgba(13,12,11,.6); }
   .jar p { flex: 1; margin: 0; font-size: 14px; color: var(--text); } .jar .label { display: block; margin-bottom: 2px; }
   .jar button { min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
+  .chapter { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 10vw; border: 0; cursor: pointer;
+    background: radial-gradient(ellipse at 50% 55%, rgba(8,7,10,.55), rgba(8,7,10,.9)); color: var(--text-bright, #ece6da); text-align: center; }
+  .chapter .cl { font: 600 clamp(26px, 4.6vw, 46px)/1.15 var(--display); max-width: 22ch; letter-spacing: .01em; }
   /* the last log, for 10 seconds, with a way back; a hairline runs out with the time */
   .undo { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 92px); transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px;
     max-width: min(440px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border-radius: var(--radius-sm); background: rgba(26,23,20,.96); border: 1px solid var(--line); overflow: hidden; font-size: 13px; color: var(--text-secondary); }

@@ -15,6 +15,7 @@
   import PinPad from './PinPad.svelte';
   import HoldRing from './HoldRing.svelte';
   import { lock } from '../lock.svelte';
+  import { REALMS } from '../hero/hero';
   import { exportCsv, deleteEverything } from '../datatools';
   import { saveAs } from '../platform';
   import { dayKey } from '../time';
@@ -96,10 +97,11 @@
     </div>
     {#if app.look === 'stickman'}
       <div class="field">
-        <span class="lbl" id="rl">World <small>Auto follows your chapter: Ink, then Dusk at 30 days won, Void at 180</small></span>
-        <div class="seg four" role="radiogroup" aria-labelledby="rl">
-          {#each [['auto', 'Auto'], ['ink', 'Ink'], ['dusk', 'Dusk'], ['void', 'Void']] as const as [k, label] (k)}
-            <button role="radio" aria-checked={app.realm === k} onclick={() => app.setRealm(k)}>{label}</button>
+        <span class="lbl" id="rl">World <small>Auto follows your chapter by days won. Any place you've reached can be your home.</small></span>
+        <div class="seg three" role="radiogroup" aria-labelledby="rl">
+          <button role="radio" aria-checked={app.realm === 'auto'} onclick={() => app.setRealm('auto')}>Auto</button>
+          {#each REALMS as r (r.k)}
+            <button role="radio" aria-checked={app.realm === r.k} disabled={app.wonTotal < r.from} title={app.wonTotal < r.from ? `At ${r.from} days won` : r.name} onclick={() => app.setRealm(r.k)}>{app.wonTotal < r.from ? `${r.name.replace('The ', '')} · ${r.from}` : r.name.replace('The ', '')}</button>
           {/each}
         </div>
       </div>

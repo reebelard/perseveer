@@ -38,7 +38,7 @@ class App {
   /** who stands in the world: the stickman hero (2D, from 10 Dec) or the classic 3D characters */
   look = $state<'stickman' | 'classic'>('stickman');
   /** the stickman's world: by chapter (total days won), or one chosen */
-  realm = $state<'auto' | 'ink' | 'dusk' | 'void'>('auto');
+  realm = $state<'auto' | 'ink' | 'dusk' | 'spire' | 'void' | 'aura'>('auto');
   /** every day won since the start; chapters count these and never lose them */
   wonTotal = $state(0);
   feeling = $state('');
@@ -135,7 +135,7 @@ class App {
     this.liftTemplates = await getSetting<{ name: string; ex: string[] }[]>('liftTemplates', []);
     this.cookieJar = await getSetting<Note[]>('cookieJar', []);
     this.mirror = await getSetting<Note[]>('mirror', []);
-    this.realm = await getSetting<'auto' | 'ink' | 'dusk' | 'void'>('realm', 'auto');
+    this.realm = await getSetting<'auto' | 'ink' | 'dusk' | 'spire' | 'void' | 'aura'>('realm', 'auto');
     this.feeling = await getSetting('feeling', '');
     this.speed = await getSetting('speed', 1);
     this.muted = await getSetting('muted', false);
@@ -703,7 +703,7 @@ class App {
   async finishOnboarding() { this.onboarded = true; await setSetting('onboarded', true); }
   async setName(n: string) { this.name = n.trim().slice(0, 40); await setSetting('name', this.name); }
   async setLook(v: 'stickman' | 'classic') { this.look = v; await setSetting('look', v); }
-  async setRealm(v: 'auto' | 'ink' | 'dusk' | 'void') { this.realm = v; await setSetting('realm', v); }
+  async setRealm(v: 'auto' | 'ink' | 'dusk' | 'spire' | 'void' | 'aura') { this.realm = v; await setSetting('realm', v); }
   async setMotionBlur(v: boolean | null) { this.motionBlur = v; await setSetting('motionBlur', v); }
   async setQuality(v: typeof this.quality) { this.quality = v; await setSetting('quality', v); }
   async setPixels(v: 'fine' | 'classic') { this.pixels = v; await setSetting('pixels', v); }
