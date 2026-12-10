@@ -79,7 +79,7 @@ export function ik(P: V, A: V, B: Body): [number, number] {
 export type Realm = 'ink' | 'dusk' | 'spire' | 'void' | 'aura';
 /** How high he stands in each place: the city towers over the Streets and falls away below the Spire and the Void. */
 export const ALT: Record<Realm, number> = { ink: -0.6, dusk: 0, spire: 1.5, void: 2.6, aura: 2.6 };
-const hsl = (h: number, s2: number, l: number) => { const f = (n: number) => { const k = (n + h / 30) % 12, a = s2 * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+export const hsl = (h: number, s2: number, l: number) => { const f = (n: number) => { const k = (n + h / 30) % 12, a = s2 * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
 export interface Pal { realm: Realm; st: string; sm: string; sl: string; sun: number; sunc: string; far: string; mid: string; near: string; fog: string; fogA: number; rim: string | null; ac: string; fig: string; fig2: string; face: string; win: number; grain: GlobalCompositeOperation; ink: boolean }
 const DUSK = {
   night: { st: '#06060c', sm: '#141328', sl: '#3b2c50', sun: 0, far: '#15172a', mid: '#0b0c17', near: '#050508', fog: '#2f2648', rim: '#8a6fa8', ac: '#ff8a3d', win: 1 },
@@ -265,10 +265,11 @@ export function stepChain(ch: Chain, pin: V, dt: number, wind: V, grav = 760, it
   for (let i = 1; i < p.length; i++) { const q = p[i], vx = (q.x - q.px) * 0.985, vy = (q.y - q.py) * 0.985; q.px = q.x; q.py = q.y; q.x += vx + wind[0] * dt * dt * (1 + i * 0.12); q.y += vy + (grav + wind[1] + fm * Math.sin(ch.t * 11 - i * 0.85)) * dt * dt; }
   for (let k = 0; k < iters; k++) for (let i = 1; i < p.length; i++) { const a = p[i - 1], b = p[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-4, f = (d - ch.seg) / d; if (i === 1) { b.x -= dx * f; b.y -= dy * f; } else { a.x += dx * f * 0.5; a.y += dy * f * 0.5; b.x -= dx * f * 0.5; b.y -= dy * f * 0.5; } }
 }
-export function scarf(ch: Chain, col: string) {
+export function scarf(ch: Chain, col: string, burn?: string) {
   const p = ch.p, n = p.length, Lft: V[] = [], R: V[] = [];
   for (let i = 0; i < n; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, w = lerp(5.2, 1.1, i / (n - 1)) / 2; Lft.push([p[i].x - (dy / d) * w, p[i].y + (dx / d) * w]); R.push([p[i].x + (dy / d) * w, p[i].y - (dx / d) * w]); }
-  ctx.fillStyle = col; ctx.beginPath(); Lft.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); for (let i = n - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]); ctx.closePath(); ctx.fill();
+  if (burn) { const gr = ctx.createLinearGradient(p[0].x, p[0].y, p[n - 1].x, p[n - 1].y); gr.addColorStop(0, col); gr.addColorStop(0.55, col); gr.addColorStop(1, burn); ctx.fillStyle = gr; } else ctx.fillStyle = col;
+  ctx.beginPath(); Lft.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]))); for (let i = n - 1; i >= 0; i--) ctx.lineTo(R[i][0], R[i][1]); ctx.closePath(); ctx.fill();
   const h = Math.floor(n / 2); ctx.beginPath(); for (let i = h; i < n; i++) { const k = (i - n / 2) / (n / 2); if (i === h) ctx.moveTo(p[i].x, p[i].y); else ctx.lineTo(p[i].x + k * 2.5, p[i].y + k * 4.5); } for (let i = n - 1; i >= h; i--) { const k = (i - n / 2) / (n / 2); ctx.lineTo(p[i].x + k * 2.5 + 1.6 * (1 - k), p[i].y + k * 4.5 + 1.4 * (1 - k)); } ctx.fill();
 }
 export function collar(sk: Sk, col: string) { ctx.fillStyle = col; const m: V = [lerp(sk.C[0], sk.N[0], 0.55), lerp(sk.C[1], sk.N[1], 0.55)]; limb([lerp(sk.C[0], sk.N[0], 0.1), lerp(sk.C[1], sk.N[1], 0.1)], m, 10.5, 10, 8.6); }

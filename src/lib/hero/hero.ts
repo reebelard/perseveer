@@ -4,8 +4,9 @@
  * cinematic is a run, a low dash and a leap onto the next rooftop, landing on the beat.
  * Movement: key poses per step with locked feet (Move v2 in the lab).
  */
-import { CALM, PALMS, ALT, drift, rain, type Drop, type Env, D, lerp, clamp, EZ, ez, dir, add, hash, n1, spring, rgba, mixc, setTarget, view, g, STRIKER as B, legLen, PO, EX, exMix, lp, skel, ik, pal, world, finish, figure, lit, aura, motes, chain, stepChain, scarf, collar, WORLD, ground, L, type V, type Pose, type Spr, type Realm, type Pal, type Cam, type Sk } from './engine';
+import { CALM, PALMS, ALT, drift, rain, hsl, type Drop, type Env, D, lerp, clamp, EZ, ez, dir, add, hash, n1, spring, rgba, mixc, setTarget, view, g, STRIKER as B, legLen, PO, EX, exMix, lp, skel, ik, pal, world, finish, figure, lit, aura, motes, chain, stepChain, scarf, collar, WORLD, ground, L, type V, type Pose, type Spr, type Realm, type Pal, type Cam, type Sk } from './engine';
 import type { AudioFrame } from '../audio/band';
+import { gear, stepGear, drawBehind, drawOver, drawSparks, scarfStyle, sigil, rays, cracks, prop as drawProp, step as trailStep, topTier, type Look } from './gear';
 import { IDLES, pool, fall, ledgeSit, type IdleDef, type IdleFx, type Atmo, type CamMove } from './idles';
 import type { Script } from '../world/cinema';
 import type { DayLight, Mark, Phase } from '../world/world';
@@ -149,6 +150,8 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   let lastTouch = 0, idleEnd = -9, idle: { def: IdleDef; t0: number; cam: CamMove; atmo: Atmo } | null = null, fx: IdleFx = {};
   const recent: string[] = [];
   let walker: { m: Mover; ox: number; oy: number; dir: 1 | -1; dist: number; stage: 'go' | 'stay' | 'back' | 'done'; ts: number; kind: 'ledge' | 'pace' } | null = null;
+  /* what he wears (Phase D) */
+  const G = gear(); let look: Look = {};
   const drops: Drop[] = [], inks: { x: number; y: number; vx: number; vy: number; a: number }[] = [];
   const altS: Spr = { x: ALT[opts.realm ?? 'dusk'] };
   const lights = new Map<string, { born: number; a: number }>();
@@ -223,7 +226,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
   /* ---------- the music, as physics: every element answers the song through springs, never by jumping ---------- */
   const GN = 240, gust = new Float32Array(GN); let gi = 0, gAcc = 0, gNow = 0;
   const osc = (): Osc => ({ x: 0, v: 0 });
-  const M = { bass: 0, high: 0, level: 0, glow: 0, fog: 0, flick: 0, blink: 0, flash: 0, push: 0, kicks: 0, lastBlink: -9, w0: -200, lk: -9, lkv: 0,
+  const M = { bass: 0, high: 0, level: 0, glow: 0, fog: 0, flick: 0, blink: 0, flash: 0, push: 0, kicks: 0, lastBlink: -9, w0: -200, lk: -9, lkv: 0, kick: 0,
     palms: PALMS.map(osc), wires: [osc(), osc()], ant: osc(), sun: osc(), nod: osc(), hair: osc(), bump: osc(), grains: [] as Grain[] };
   const env: Env = { ...CALM, palm: PALMS.map(() => 0), wire: [0, 0] };
   /** a calm sea breeze from the right that never quite settles */
@@ -237,7 +240,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     // one hit is heard once: the beat grid and the drum detector can both report the same kick a few frames apart
     let k = f.kick ?? beat; if (k) { if (t - M.lk < 0.12) { const more = Math.max(0, k - M.lkv); M.lkv = Math.max(M.lkv, k); k = more; } else { M.lk = t; M.lkv = k; } }
     // physical pushes go with the hit's energy (squared): a soft grid beat barely plucks, a real kick drum does
-    const kick = k * k;
+    const kick = k * k; M.kick = kick;
     M.bass = follow(M.bass, f.bass, 0.03, 0.22, dt); M.high = follow(M.high, f.high, 0.02, 0.15, dt); M.level = follow(M.level, f.level, 0.15, 0.9, dt);
     // the air: the low end pushes, each kick sends a pressure gust, a drop a wall of it
     gNow = gNow * Math.exp(-dt / 0.35) - (kick * 120 + drop * 500) * phys;
@@ -345,6 +348,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     if (!cs) c.y += M.bump.x * cam.h.x / 400;
     /* the scarf follows the neck in the wind */
     const steps = Math.max(1, Math.round(dt * 120)); for (let i = 0; i < steps; i++) stepChain(sc, [sk.N[0] - 2.4, sk.N[1] + 2.6], dt / steps, [M.w0 * 0.45 * (1 + (fx.wind ?? 0)) * (1 - 0.7 * (fx.quiet ?? 0)) - (cs ? cs.fr.vx : 0) * 0.8 - dashW * 300, -40]);
+    stepGear(G, sk, look, dt, M.w0 * 0.5 * (1 + (fx.wind ?? 0)) - (cs ? cs.fr.vx : 0) * 0.8, facing);
     /* lights in the windows: one per finished task */
     const wins: number[] = []; for (const v of lights.values()) wins.push(v.a * ez(EZ.out, v.born, v.born + 1.6, t) * light.x);
     if (impact) { drawImpact(c, sk, P, impact === 1); return; }
@@ -354,6 +358,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     const quality = t - lastTouch > 45 ? 0.25 : 1, atmo = idle?.atmo ?? 'clear';
     if (atmo === 'haze') env.fog = Math.max(env.fog, 0.8);
     world(c, P, wins, -10, env); L(c, 1); drawGrains(P);
+    if (look.prop) { const px = onTop ? topX + 62 : (homeX ?? 0) - 72, py = onTop ? UP : 0; drawProp(G, look.prop, px, py, P, t, { bass: M.bass, kick: M.kick, flick: env.flick, streak: story.streak }, dt); }
     /* the Drift: kept below by the streak, risen after a broken one */
     drift(c, P, story.streak >= 21 ? 0 : clamp(1 - story.streak / 21, 0, 1) * 0.85 + (story.hard ? 0.15 : 0), t, quality); L(c, 1);
     /* rain: streaks that lean with the wind and stop at the roof */
@@ -363,12 +368,29 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
       for (const d of drops) { d.y += d.v * dt; d.x += M.w0 * 0.25 * dt; if (d.y > ground(d.x) - 1 || d.y > c.y + c.h) { d.x = c.x + (Math.random() - 0.5) * c.h * 2; d.y = c.y - c.h * 0.6 - Math.random() * 40; } }
       rain(drops, P, M.w0, 1);
     } else drops.length = 0;
-    const mirror = facing < 0;
+    const mirror = facing < 0, top = topTier(look), topItem = Object.values(look).reduce<(typeof look)[keyof typeof look]>((a, b) => (!a || (b && b.tier > a.tier) ? b : a), undefined);
     if (mirror) { g().save(); g().translate(2 * hp[0], 0); g().scale(-1, 1); }
-    aura(sk, P, (bodyAura.x + (fx.aura ?? 0)) * (phase === 'dark' ? 0 : 1), t, P.ac);
-    const o = { under: () => scarf(sc, P.fig), mid: () => collar(sk, P.fig), eyeGlow, lift: bodyAura.x * 0.4 + M.hair.x * 0.8, wind: clamp(M.w0 / 400, -2.5, 0.5) };
-    if (phase === 'dark') figure(sk, B, ex, P, { ...o, flat: P.fig }); else lit(sk, B, ex, P, o, 0.75 + light.x * 0.2);
+    /* the aura: its style comes from the equipped aura item; Legendary and up keep it burning steady */
+    const auraMode = look.aura?.id, auraCol = top >= 7 ? hsl((t * 40) % 360, 0.85, 0.62) : look.aura?.color ?? P.ac;
+    let auraLvl = bodyAura.x + (fx.aura ?? 0);
+    if (auraMode === 'aura-bass') auraLvl += M.bass * 0.45 * react; else if (auraMode === 'aura-kick') auraLvl += pulse * 1.5; else if (auraMode === 'aura-drop') auraLvl = auraLvl * 0.35 + M.flash * 0.9;
+    if (top >= 4) auraLvl = Math.max(auraLvl, 0.3);
+    if (top >= 6 && phase !== 'dark') rays(sk, t, '#ffe1a6', P);
+    aura(sk, P, auraLvl * (phase === 'dark' ? 0 : 1), t, auraCol);
+    if (top >= 7 && !cs) cracks(hp[0], hp[1] + legLen(B) * 0.982 + AH, t, P.ac);
+    if (top >= 5 && !cs && t - fallAt > 5.3) sigil(hp[0], hp[1] + legLen(B) * 0.982 + AH, t, topItem?.color ?? '#ff3d55', P);
+    drawBehind(G, sk, look, P, t);
+    const sst = scarfStyle(look, P);
+    const o: { under: () => void; mid: () => void; eyeGlow: number; lift: number; wind: number } = { under: () => scarf(sc, sst.col, sst.burn), mid: () => collar(sk, sst.col), eyeGlow, lift: bodyAura.x * 0.4 + M.hair.x * 0.8, wind: clamp(M.w0 / 400, -2.5, 0.5) };
+    // Rare and up: the rim light takes the item's colour; Mythic and up: the eyes glow
+    const PL = top >= 2 && topItem ? { ...P, rim: mixc(P.rim ?? topItem.color, topItem.color, 0.5) } : P;
+    if (top >= 5 && phase !== 'dark') o.eyeGlow = Math.max(o.eyeGlow, 0.45);
+    if (phase === 'dark') figure(sk, B, ex, P, { ...o, flat: P.fig }); else lit(sk, B, ex, PL, o, 0.75 + light.x * 0.2);
+    if (phase !== 'dark') drawOver(G, sk, look, P);
+    if (sst.burn) { const tail = sc.p[sc.p.length - 1]; if (G.sparks.length < 60 && hash(t * 91) < 0.5) G.sparks.push({ x: tail.x, y: tail.y, vx: (hash(t * 3) - 0.5) * 10, vy: -10 - hash(t * 5) * 10, a: 1, c: sst.burn }); }
+    if (top >= 3 && look.scarf && hash(t * 53) < 0.25 && G.sparks.length < 60) { const tail = sc.p[sc.p.length - 2]; G.sparks.push({ x: tail.x, y: tail.y, vx: M.w0 * 0.04, vy: -6, a: 0.8, c: look.scarf.color }); }
     if (mirror) g().restore();
+    drawSparks(G, P);
     /* ink drifting off the scarf (Ink idles) */
     if (atmo === 'ink' || inks.length) {
       const tail = sc.p[sc.p.length - 1]; if (atmo === 'ink' && Math.random() < 0.35 * quality) inks.push({ x: mirror ? 2 * hp[0] - tail.x : tail.x, y: tail.y, vx: M.w0 * 0.05, vy: -6 - Math.random() * 8, a: 1 });
@@ -380,6 +402,7 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     finish(P, t, { vig: P.ink ? 0.22 : 0.55, grain: !reduce && (fx.quiet ?? 0) < 0.5 });
   }
   function drawDust(list: { x: number; y: number; t: number }[], s: number, P: Pal) {
+    if (look.trail) { for (const d of list) { const a = s - d.t; if (a >= 0 && a < 6) trailStep(look.trail, d.x, d.y, a, P); } if (look.trail.id !== 'trail-chalk') return; }
     const c = g(); c.save(); for (const d of list) { const a = s - d.t; if (a < 0 || a > 0.6) continue; const u = a / 0.6; for (let i = 0; i < 5; i++) { const r = 1.5 + u * (4 + hash(i + d.x) * 4), x = d.x - u * (8 + i * 5) + hash(i * 3.3 + d.x) * 4, y = d.y - 1 - u * (2 + hash(i * 7 + d.x) * 5); c.fillStyle = rgba(P.ink ? '#6b6256' : '#c9926a', (1 - u) * 0.35); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); } } c.restore();
   }
   function emberBurst(sk: Sk, a: number, P: Pal) {
@@ -439,6 +462,8 @@ export function createHero(host: HTMLElement, opts: HeroOptions) {
     /** the story's inputs: the streak keeps the Drift down; a hard day lets it rise; battery saver stops the idles */
     setStory(st: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { story = { streak: st.streak, wonTotal: st.wonTotal, hard: st.hard }; lowPower = !!st.low; },
     get idling() { return idle?.def.id ?? null; },
+    /** what he wears: one item per slot (or an item being tried on) */
+    setLook(l: Look) { look = l; },
     seal() { pulse = Math.max(pulse, 0.45); burst = clock; },
     skipCinematic() { endCine(true); },
     snapshot(): Promise<Blob | null> { return new Promise((r) => canvas.toBlob((b) => r(b), 'image/webp', 0.92)); },

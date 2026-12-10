@@ -45,6 +45,10 @@
   import BodyPanel from './lib/ui/BodyPanel.svelte';
   import NotesSheet from './lib/ui/NotesSheet.svelte';
   import LensView from './lib/ui/LensView.svelte';
+  import ShopPanel from './lib/ui/ShopPanel.svelte';
+  import PackOpen from './lib/ui/PackOpen.svelte';
+  import { econ } from './lib/econ/store.svelte';
+  import type { Pack, Got } from './lib/econ/econ';
   import PinPad from './lib/ui/PinPad.svelte';
   import { lock } from './lib/lock.svelte';
   import { onTaskAction } from './lib/reminders';
@@ -53,8 +57,10 @@
 
   let host: HTMLDivElement;
   let world: World | Hero | null = null, worldOf = '';
+  /** bumps when a new world is built, so the effects that feed it run again */
+  let worldVersion = $state(0);
   const band = library.band;
-  let tab = $state<'day' | 'food' | 'body' | 'days'>('day'), foodDay = $state(app.today);
+  let tab = $state<'day' | 'food' | 'body' | 'days' | 'shop'>('day'), foodDay = $state(app.today);
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | 'jar' | 'mirror' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
@@ -354,7 +360,7 @@
     const w = stick
       ? createHero(host, { colour: app.colour, music: () => band.analyse(), realm: realmNow(), reduce: renderPrefs.reduce })
       : createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
-    world = w;
+    world = w; worldVersion++;
     w.frame(1.1);
     w.onReady(() => {
       if (world !== w) return;
@@ -365,10 +371,17 @@
   $effect(() => { if (reselect && world && !stick) { world.dispose(); world = null; worldOf = ''; worldReady = false; } });
   /* the stickman's realm: the highest chapter reached by total days won (Ink, then Dusk at 30, Void at 180), or one chosen */
   const realmNow = () => { const r = app.realm, reached = REALMS.find((x) => x.k === r); return r === 'auto' || !reached || app.wonTotal < reached.from ? realmFor(app.wonTotal) : r; };
-  $effect(() => { const r = realmNow(); if (world && 'setRealm' in world) world.setRealm(r); });
-  $effect(() => { const st = { streak: app.streak, wonTotal: app.wonTotal, hard: app.hardDay, low: lowBattery }; if (world && 'setStory' in world) world.setStory(st); });
+  $effect(() => { void worldVersion; const r = realmNow(); if (world && 'setRealm' in world) world.setRealm(r); });
+  $effect(() => { void worldVersion; const st = { streak: app.streak, wonTotal: app.wonTotal, hard: app.hardDay, low: lowBattery }; if (world && 'setStory' in world) world.setStory(st); });
   /* the story's one line per chapter, once, after the day that reaches it */
   let chapter = $state<{ name: string; line: string } | null>(null);
+  /* rewards: earned from your history; what he wears follows the shop (and anything being tried on) */
+  let opening = $state<{ got: Got[]; embers: number; pack: Pack } | null>(null);
+  async function openPack(pack: Pack, key?: string) { const r = await econ.open(pack, key); if (r) opening = r; }
+  $effect(() => { if (app.ready) void econ.load(); });
+  $effect(() => { void app.streak; void app.wonToday; if (app.ready) void econ.refresh(); });
+  $effect(() => { void worldVersion; const l = econ.look(); if (world && 'setLook' in world) world.setLook(l); });
+  $effect(() => { if (tab !== 'shop') econ.trying = null; });
   async function chapterLine() {
     if (!stick) return;
     const due = CHAPTER_LINES.filter(([n]) => app.wonTotal >= n); if (!due.length) return;
@@ -405,7 +418,7 @@
 
   if (perfMode) (window as unknown as Record<string, unknown>).__auraApp = {
     intro: () => { introShort = false; needsTap = false; intro = 'on'; },
-    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'body' | 'days') => (tab = t), song: onSong
+    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'body' | 'days' | 'shop') => (tab = t), song: onSong
   };
 
   /* a wiped database on Windows: offer the latest automatic backup before starting over */
@@ -589,6 +602,7 @@
         <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
         <button role="tab" aria-selected={tab === 'food'} onclick={() => { foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
         <button role="tab" aria-selected={tab === 'body'} onclick={() => (tab = 'body')}>Body</button>
+        <button role="tab" aria-selected={tab === 'shop'} onclick={() => (tab = 'shop')}>Shop{#if econ.wallet.dailyLeft + econ.wallet.chestsLeft + econ.wallet.gifts.length}<small> · {econ.wallet.dailyLeft + econ.wallet.chestsLeft + econ.wallet.gifts.length}</small>{/if}</button>
         <button role="tab" aria-selected={tab === 'days'} onclick={() => (tab = 'days')}>Days{#if app.streak}<small> · {app.streak}</small>{/if}</button>
       </div>
       {#key tab}
@@ -609,6 +623,8 @@
             </div>
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
+          {:else if tab === 'shop'}
+            <ShopPanel onopen={openPack} />
           {:else if tab === 'body'}
             <BodyPanel onlens={openLens} />
           {:else}
@@ -681,6 +697,7 @@
 {#if sheet === 'jar' || sheet === 'mirror'}<NotesSheet start={sheet === 'jar' ? 'cookieJar' : 'mirror'} onclose={() => (sheet = null)} />{/if}
 {#if pinOpen}<PinPad onok={() => { pinOpen = false; if (pinFor === 'lens') lensOpen = true; else wallOpen = true; }} oncancel={() => (pinOpen = false)} />{/if}
 {#if lensOpen}<LensView onclose={() => (lensOpen = false)} />{/if}
+{#if opening}<PackOpen result={opening} onclose={() => (opening = null)} />{/if}
 {#if app.perfOverlay}<PerfOverlay />{/if}
 {#if intro === 'on' || intro === 'opening'}
   <Intro name={app.name} label={introLabel} colour={app.colour} short={introShort} ready={worldReadyP} {needsTap} onopen={introOpen} ondone={() => (intro = 'done')} />

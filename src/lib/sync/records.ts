@@ -19,7 +19,7 @@ export interface Local { rec: Rec; h: string; blobs?: Record<string, Blob>; row?
  * and anything else not listed here stays on each device.
  */
 const SHARED = new Set(['name', 'identity', 'identityChosen', 'onboarded', 'feeling', 'targets', 'foodMust', 'dietTargetsSet', 'startedOn',
-  'streakResetOn', 'dayOneName', 'savedMeals', 'foodLearn', 'perfectWeek', 'reminders', 'speed', 'playMode', 'wallMomentOn', 'wallBeat', 'routines', 'exercises', 'liftTemplates', 'waterTarget', 'weightGoal', 'cookieJar', 'mirror']);
+  'streakResetOn', 'dayOneName', 'savedMeals', 'foodLearn', 'perfectWeek', 'reminders', 'speed', 'playMode', 'wallMomentOn', 'wallBeat', 'routines', 'exercises', 'liftTemplates', 'waterTarget', 'weightGoal', 'cookieJar', 'mirror', 'econ:log', 'econ:equip']);
 const SHARED_PREFIX = ['cine:', 'song:', 'reviewSeen:', 'dietLog:', 'story:'];
 export const sharedSetting = (k: string) => SHARED.has(k) || SHARED_PREFIX.some((p) => k.startsWith(p));
 

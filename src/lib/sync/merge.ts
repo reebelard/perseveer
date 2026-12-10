@@ -40,7 +40,7 @@ function setting(key: string, m: unknown, t: unknown): unknown {
   if (key === 'onboarded' || key === 'identityChosen' || key === 'dietTargetsSet' || key.startsWith('reviewSeen:')) return !!m || !!t;
   if (key === 'foodLearn' && m && t && typeof m === 'object' && typeof t === 'object') return { ...(t as V), ...(m as V) };
   // the Cookie Jar and the Mirror: notes written on either device are all kept
-  if ((key === 'cookieJar' || key === 'mirror') && Array.isArray(m) && Array.isArray(t)) {
+  if ((key === 'cookieJar' || key === 'mirror' || key === 'econ:log') && Array.isArray(m) && Array.isArray(t)) {
     const ids = new Set(m.map((x: { id?: string }) => x?.id));
     return [...m, ...t.filter((x: { id?: string }) => !ids.has(x?.id))];
   }
