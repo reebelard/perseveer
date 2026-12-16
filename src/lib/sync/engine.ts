@@ -119,7 +119,7 @@ export async function runSync(k: Keys, server: string, o: Opts = {}): Promise<Re
     // changed here, deleted there: this device's version stays and goes back up below
     next.set(pk, { k: pk, h: rh, s: r.s, x: r.x });
   }
-  todo.sort((a, b) => ORDER[kindOf(a.k)] - ORDER[kindOf(b.k)]);
+  todo.sort((a, b) => (ORDER[kindOf(a.k)] ?? 99) - (ORDER[kindOf(b.k)] ?? 99));
   const getBlob = (r: BlobRef) => download(api, k, r);
   let applied = 0, failed = false;
   const kinds = new Set<Kind>();

@@ -1,7 +1,7 @@
 import './lib/world/compat';
 import './app.css';
 import { mount } from 'svelte';
-import App from './Root.svelte';
+import { beforeUpgrade } from './lib/premigrate';
 import { perfMode, table } from './lib/perf';
 
 if (perfMode) void (async () => {
@@ -24,4 +24,9 @@ if (perfMode) void (async () => {
 
 if (location.search.includes('posetest')) import('./lib/world/posetest').then((m) => m.run());
 else if (location.search.includes('cinetest')) import('./lib/world/cinetest').then((m) => m.run());
-else mount(App, { target: document.getElementById('app')! });
+else {
+  // a copy of every table is kept before the database upgrades; the app (and the database) load after it
+  await beforeUpgrade();
+  const { default: App } = await import('./Root.svelte');
+  mount(App, { target: document.getElementById('app')! });
+}

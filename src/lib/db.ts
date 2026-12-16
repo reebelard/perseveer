@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import { perfMode } from './perf';
 import type { Lift } from './body';
+import { fromGoals, type Star, type Expedition } from './goals';
+import { dayKey } from './time';
 
 /** Everything lives on this device first. Sync (lib/sync) is opt-in and end-to-end encrypted. */
 export type Kind = 'must' | 'extra';
@@ -12,7 +14,9 @@ export interface Task { id?: number; date: string; title: string; kind: Kind; do
   /** changed after its day was over (past-day edits are allowed and shown as edited) */
   edited?: number;
   /** a note, and a time to be reminded ("07:00") while it's still open */
-  note?: string; at?: string; }
+  note?: string; at?: string;
+  /** the Expedition this one-off action serves (repeat rules carry their own) */
+  exp?: string; }
 export interface Day {
   date: string;
   sealedAt?: number;      // plan for this day was sealed the night before
@@ -56,12 +60,14 @@ export interface Targets { kcal: number; p: number; c?: number; f?: number; }
 /** Sync's own bookkeeping, on this device only (never in a backup, never synced): what the server last had for
  * each record (k = the record's plain key, h = hash of its content, s = server version, x = server key). */
 export interface Synced { k: string; h: string | null; s: number; x: string }
+/** A synced record of a kind this build doesn't know yet: kept as it came and sent back unchanged, never taken as a deletion. */
+export interface Parked { k: string; rec: unknown }
 export interface SyncMeta { k: string; v: unknown }
 export interface BlobHash { k: string; h: string }
 /** Tables that are sync's own state: left out of backups and never synced. */
-export const SYNC_TABLES = new Set(['synced', 'syncmeta', 'blobhash']);
+export const SYNC_TABLES = new Set(['synced', 'syncmeta', 'blobhash', 'parked']);
 /** Tables whose writes sync watches. */
-export const SYNCED_TABLES = new Set(['tasks', 'days', 'entries', 'foods', 'settings', 'songs', 'pictures', 'frames']);
+export const SYNCED_TABLES = new Set(['tasks', 'days', 'entries', 'foods', 'settings', 'songs', 'pictures', 'frames', 'stars', 'expeditions']);
 type WriteListener = (table: string) => void;
 const writeListeners = new Set<WriteListener>();
 /** Hear about every write to a synced table (sync uses it to send changes soon after they happen). */
@@ -81,6 +87,9 @@ class PerseveerDB extends Dexie {
   synced!: Table<Synced, string>;
   syncmeta!: Table<SyncMeta, string>;
   blobhash!: Table<BlobHash, string>;
+  stars!: Table<Star, string>;
+  expeditions!: Table<Expedition, string>;
+  parked!: Table<Parked, string>;
   constructor() {
     super(perfMode ? 'perseveer-perf' : 'perseveer'); // ?perf runs never touch real data
     this.version(1).stores({
@@ -101,6 +110,17 @@ class PerseveerDB extends Dexie {
     this.version(5).stores({ frames: '&date' });
     // v6: sync's bookkeeping (device-only)
     this.version(6).stores({ synced: '&k', syncmeta: '&k', blobhash: '&k' });
+    // v7 (Phase 5): North Stars and Expeditions. Only adds: the old goals table stays readable for a release.
+    // Each monthly goal becomes an Expedition under "Unsorted"; tasks that pointed at a goal now name its Expedition.
+    this.version(7).stores({ tasks: '++id, date, [date+kind], goalId, exp', stars: '&id, order', expeditions: '&id, star, status', parked: '&k' }).upgrade(async (tx) => {
+      const goals = await tx.table('goals').toArray() as Goal[];
+      const { star, exps, byGoal } = fromGoals(goals, dayKey());
+      if (star) await tx.table('stars').put(star);
+      if (exps.length) await tx.table('expeditions').bulkPut(exps);
+      if (byGoal.size) await tx.table('tasks').filter((t: Task) => t.goalId != null && byGoal.has(t.goalId) && !t.exp).modify((t: Task) => { t.exp = byGoal.get(t.goalId!); });
+      // the first launch offers to sort them into North Stars; skipping leaves them under Unsorted
+      if (exps.length) await tx.table('settings').put({ key: 'sortGoalsOffer', value: exps.length });
+    });
     // every successful write to a synced table is announced, after it lands
     this.use({ stack: 'dbcore', name: 'sync-notify', create: (down) => ({ ...down, table: (name) => {
       const t = down.table(name);

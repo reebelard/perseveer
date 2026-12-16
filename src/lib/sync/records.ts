@@ -4,11 +4,12 @@
  * Applying a record writes it back so that collecting it again gives the same record: that round trip is what
  * lets sync tell a local change from a record it just received.
  */
-import { db, type Task, type Day, type Entry, type OwnFood, type Song, type Picture, type Frame } from '../db';
+import { db, getSetting, setSetting, type Task, type Day, type Entry, type OwnFood, type Song, type Picture, type Frame } from '../db';
+import type { Star, Expedition } from '../goals';
 import { mirrorSong, unmirrorSong, mirrorPicture, unmirrorPicture } from '../backup';
 import { sha256, stable } from './crypto';
 
-export type Kind = 'task' | 'day' | 'entry' | 'food' | 'set' | 'song' | 'pic' | 'frame';
+export type Kind = 'task' | 'day' | 'entry' | 'food' | 'set' | 'song' | 'pic' | 'frame' | 'star' | 'exp';
 /** A blob a record carries: its content hash, size and type. Its bytes travel separately, encrypted, in chunks. */
 export interface BlobRef { h: string; size: number; type: string }
 export interface Rec { t: Kind; v: Record<string, unknown>; b?: Record<string, BlobRef> }
@@ -24,6 +25,23 @@ const SHARED_PREFIX = ['cine:', 'song:', 'reviewSeen:', 'dietLog:', 'story:'];
 export const sharedSetting = (k: string) => SHARED.has(k) || SHARED_PREFIX.some((p) => k.startsWith(p));
 
 export const hashOf = (r: Rec) => sha256(stable(r));
+
+/**
+ * North Stars and Expeditions sync only once another device runs a build that knows them. An older build would take
+ * a record kind it doesn't know as something deleted here and remove it from the server. Every build from version 7
+ * leaves a marker in a shared setting under "story:", which older builds already carry back unchanged; seeing
+ * another device's marker (or receiving a North Star) opens the gate. Until then the new records stay on this device.
+ */
+export async function v7Gate(): Promise<boolean> {
+  let me = await getSetting<string | null>('deviceId', null);
+  if (!me) { me = Math.random().toString(36).slice(2, 10) + Date.now().toString(36); await setSetting('deviceId', me); }
+  const mine = 'story:v7:' + me;
+  if (!(await db.settings.get(mine))) await setSetting(mine, Date.now());
+  if (await getSetting('syncV7', false)) return true;
+  const others = await db.settings.where('key').startsWith('story:v7:').filter((s) => s.key !== mine).count();
+  if (others) { await setSetting('syncV7', true); return true; }
+  return false;
+}
 const strip = <T extends object>(o: T, ...drop: string[]) => Object.fromEntries(Object.entries(o).filter(([k, v]) => v !== undefined && !drop.includes(k)));
 
 /**
@@ -68,6 +86,12 @@ export async function collect(): Promise<Map<string, Local>> {
     await put('entry:' + e.uid, { t: 'entry', v }, undefined, e.id);
   }
   for (const d of await db.days.toArray()) await put('day:' + d.date, { t: 'day', v: strip(d, 'date') });
+  if (await v7Gate()) {
+    for (const st of await db.stars.toArray()) await put('star:' + st.id, { t: 'star', v: strip(st, 'id') });
+    for (const e of await db.expeditions.toArray()) await put('exp:' + e.id, { t: 'exp', v: strip(e, 'id') });
+  }
+  // records of kinds this build doesn't know yet go back exactly as they came
+  for (const p of await db.parked.toArray()) await put(p.k, p.rec as Rec);
   for (const s of await db.settings.toArray()) if (sharedSetting(s.key) && s.value !== undefined) await put('set:' + s.key, { t: 'set', v: { v: s.value } });
   // the same file added twice is two songs: the second copy is keyed "#2", and so on (row order is stable)
   const once = (key: string) => { if (!out.has(key)) return key; let n = 2; while (out.has(key + '#' + n)) n++; return key + '#' + n; };
@@ -87,7 +111,8 @@ export async function collect(): Promise<Map<string, Local>> {
 }
 
 /** Order records are applied in: own foods before the entries that point at them. */
-export const ORDER: Record<Kind, number> = { food: 0, set: 1, day: 2, task: 3, entry: 4, song: 5, pic: 6, frame: 7 };
+export const ORDER: Record<Kind, number> = { food: 0, set: 1, star: 2, exp: 3, day: 4, task: 5, entry: 6, song: 7, pic: 8, frame: 9 };
+const KNOWN = new Set(Object.keys(ORDER));
 
 /**
  * Write a received record (or a deletion, rec = null) to this device. `blob` fetches a blob's bytes; `local` is
@@ -95,6 +120,8 @@ export const ORDER: Record<Kind, number> = { food: 0, set: 1, day: 2, task: 3, e
  */
 export async function apply(key: string, rec: Rec | null, local: Local | undefined, blob: (r: BlobRef) => Promise<Blob>) {
   const kind = key.slice(0, key.indexOf(':')) as Kind, id = key.slice(key.indexOf(':') + 1), row = local?.row;
+  if (!KNOWN.has(kind)) { if (rec) await db.parked.put({ k: key, rec }); else await db.parked.delete(key); return; }
+  if (kind === 'star' || kind === 'exp') await setSetting('syncV7', true);
   if (!rec) {
     switch (kind) {
       case 'food': if (row != null) await db.foods.delete(row); return;
@@ -105,6 +132,8 @@ export async function apply(key: string, rec: Rec | null, local: Local | undefin
       case 'song': if (row != null) { await db.songs.delete(row); void unmirrorSong(row); } return;
       case 'pic': if (row != null) { await db.pictures.delete(row); void unmirrorPicture(row); } return;
       case 'frame': await db.frames.delete(id); return;
+      case 'star': await db.stars.delete(id); return;
+      case 'exp': await db.expeditions.delete(id); return;
     }
     return;
   }
@@ -120,6 +149,8 @@ export async function apply(key: string, rec: Rec | null, local: Local | undefin
       if (row != null) e.id = row; await db.entries.put(e); return;
     }
     case 'day': await db.days.put({ ...(v as unknown as Day), date: id }); return;
+    case 'star': await db.stars.put({ ...(v as unknown as Star), id }); return;
+    case 'exp': await db.expeditions.put({ ...(v as unknown as Expedition), id }); return;
     case 'set': await db.settings.put({ key: id, value: v.v }); return;
     case 'song': {
       if (row != null) { const s = await db.songs.get(row); if (s) { await db.songs.put({ ...(v as unknown as Song), id: row, blob: s.blob }); return; } }

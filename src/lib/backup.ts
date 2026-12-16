@@ -144,6 +144,15 @@ export async function restoreAuto(date: string) {
     return bytes ? new Blob([bytes as BlobPart]) : null;
   });
 }
+/**
+ * Go back to the copy taken just before a database upgrade (lib/premigrate). Songs, pictures and frames aren't in
+ * it and stay as they are; North Stars and Expeditions made by the upgrade are cleared, so the state is as it was.
+ */
+export async function restoreSnapshot(snap: { tables: Record<string, unknown[]> }) {
+  await safetyCopy();
+  const tables = { stars: [], expeditions: [], ...snap.tables } as Record<string, Row[]>;
+  await writeAll(tables, () => null);
+}
 /** Before a restore replaces anything: today's state goes to its own snapshot. */
 async function safetyCopy() {
   if (!isTauri() || !(await db.settings.count())) return; // nothing worth keeping (a wiped database)

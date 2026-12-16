@@ -6,7 +6,7 @@
 import type { Kind, Task } from './db';
 import { addDays } from './time';
 
-export type Rule = { t: 'daily' } | { t: 'days'; days: number[] } | { t: 'every'; n: number } | { t: 'weekly'; times: number };
+export type Rule = { t: 'daily' } | { t: 'days'; days: number[] } | { t: 'every'; n: number } | { t: 'weekly'; times: number } | { t: 'once'; on: string };
 /** yes/no, an amount (count or time), or something to stay away from (ticked when kept) */
 export type HabitType = 'yes' | 'count' | 'time' | 'avoid';
 export interface Routine {
@@ -21,6 +21,8 @@ export interface Routine {
   pauses?: [string, string][];
   /** remind at this time ("07:00") while the day's task is open */
   at?: string;
+  /** the Expedition it serves (Phase 5) */
+  exp?: string;
 }
 
 const parts = (key: string) => key.split('-').map(Number) as [number, number, number];
@@ -41,6 +43,7 @@ export function due(r: Routine, date: string): boolean {
     case 'days': return r.rule.days.includes(wd);
     case 'every': return daysBetween(r.from, date) % Math.max(1, r.rule.n) === 0;
     case 'weekly': return true;
+    case 'once': return date === r.rule.on;
   }
 }
 
@@ -62,6 +65,7 @@ export function weekly(r: Routine, date: string, tasks: Task[]) {
 /** The task a routine makes on a day. Its uid is fixed, so two devices making the same one sync as one task. */
 export function makeTask(r: Routine, date: string, order: number, kind: Kind = r.kind): Task {
   const t: Task = { date, title: r.title, kind, done: false, order, routine: r.id, uid: `rt-${r.id}-${date}` };
+  if (r.exp) t.exp = r.exp;
   if (r.target != null) { t.target = r.target; t.unit = r.unit; t.got = 0; }
   if (r.at) t.at = r.at;
   return t;
@@ -101,6 +105,7 @@ export function describe(r: Routine): string {
       return (k === WEEKDAYS.join() ? 'Weekdays' : k === WEEKEND.join() ? 'Weekends' : d.map((x) => DAY[x]).join(', ')) + rest; }
     case 'every': return (r.rule.n === 2 ? 'Every other day' : `Every ${r.rule.n} days`) + rest;
     case 'weekly': return `${r.rule.times} times a week` + rest;
+    case 'once': return 'Once, ' + r.rule.on;
   }
 }
 
