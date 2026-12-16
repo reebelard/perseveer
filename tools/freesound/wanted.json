@@ -1,0 +1,21 @@
+{
+  "note": "What the world and the hero need from Freesound. Only Creative Commons 0 (no attribution needed, fine for a public app). Each role gets up to `take` candidates to listen to; you pick one or more per role.",
+  "license": "Creative Commons 0",
+  "roles": [
+    { "id": "breath-calm", "query": "male breathing calm", "seconds": [2, 15], "take": 8, "for": "idle breathing at rest" },
+    { "id": "breath-heavy", "query": "heavy breathing after running", "seconds": [2, 20], "take": 8, "for": "hands on hips after a hard session" },
+    { "id": "exhale-effort", "query": "male exhale effort", "seconds": [0.3, 3], "take": 10, "for": "the flip's take-off and getting up off the knee" },
+    { "id": "land-thud", "query": "body landing thud", "seconds": [0.2, 2], "take": 10, "for": "landings: roll, flip, focus end" },
+    { "id": "steps-run", "query": "running footsteps concrete", "seconds": [2, 20], "take": 8, "for": "his run, cut into single steps" },
+    { "id": "cloth", "query": "cloth movement rustle", "seconds": [0.3, 4], "take": 8, "for": "the roll and the headband" },
+    { "id": "city-dusk", "query": "india city evening ambience traffic distant", "seconds": [30, 600], "take": 8, "for": "the rooftop at dusk" },
+    { "id": "city-night", "query": "city night ambience distant", "seconds": [30, 600], "take": 8, "for": "the rooftop at night" },
+    { "id": "birds-dusk", "query": "birds evening myna crow india", "seconds": [10, 300], "take": 8, "for": "dusk birds" },
+    { "id": "crickets", "query": "crickets night", "seconds": [10, 300], "take": 6, "for": "night" },
+    { "id": "wind-roof", "query": "wind rooftop gentle", "seconds": [10, 300], "take": 8, "for": "wind on the roof, the last-task stillness drops it" },
+    { "id": "rain-light", "query": "light rain on concrete", "seconds": [10, 300], "take": 8, "for": "drizzle" },
+    { "id": "rain-monsoon", "query": "heavy rain monsoon", "seconds": [10, 300], "take": 8, "for": "monsoon season" },
+    { "id": "thunder-far", "query": "distant thunder rumble", "seconds": [3, 60], "take": 6, "for": "monsoon" },
+    { "id": "festive-far", "query": "distant fireworks diwali", "seconds": [10, 300], "take": 6, "for": "the festive season, far away and soft" }
+  ]
+}

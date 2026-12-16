@@ -6,10 +6,15 @@
 import { type C2, type V, lerp, clamp, smooth01, smooth, setSeed, rr } from './paint';
 import { Spring, noise, G } from './physics';
 
-export interface Pose { px: number; py: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; th1: number; sh1: number; ft1: number; th2: number; sh2: number; ft2: number; rot: number }
-/** what the body's soft parts are doing this frame */
-export interface Soft { curl: V; cloth: number }
-const ANG: (keyof Pose)[] = ['sp', 'nk', 'look', 'ua1', 'fa1', 'ua2', 'fa2', 'th1', 'sh1', 'ft1', 'th2', 'sh2', 'ft2'];
+/** `bd`: the chest's bend from the lower back (degrees, + toward his front); absent = a straight spine */
+/** optional finer bones: bd chest bend; s1/s2 shoulder lift and c1/c2 shoulder reach (the clavicles); h1/h2 wrist bend; g1/g2 finger curl (0 open, 1 fist) */
+export interface Pose { bd?: number; s1?: number; s2?: number; c1?: number; c2?: number; h1?: number; h2?: number; g1?: number; g2?: number; px: number; py: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; th1: number; sh1: number; ft1: number; th2: number; sh2: number; ft2: number; rot: number }
+/** what the body's soft parts and face are doing this frame: eye light, open jaw and set brow, each 0 to 1 */
+export interface Soft { curl: V; cloth: number; eye?: number; jaw?: number; brow?: number }
+type Fine = 'bd' | 's1' | 's2' | 'c1' | 'c2' | 'h1' | 'h2' | 'g1' | 'g2';
+const FINE: Fine[] = ['bd', 's1', 's2', 'c1', 'c2', 'h1', 'h2', 'g1', 'g2'];
+type AngKey = Exclude<keyof Pose, Fine | 'px' | 'py' | 'rot'>;
+const ANG: AngKey[] = ['sp', 'nk', 'look', 'ua1', 'fa1', 'ua2', 'fa2', 'th1', 'sh1', 'ft1', 'th2', 'sh2', 'ft2'];
 export const B = { spine: 37, neck: 6.5, ua: 27, fa: 25, th: 39.5, sl: 38, sole: 6.2 };
 export const FIG = '#0e080c', FIG2 = '#1b1018';
 
@@ -19,11 +24,12 @@ const vadd = (a: V, b: V, k = 1): V => [a[0] + b[0] * k, a[1] + b[1] * k];
 const ang = (dx: number, dy: number) => Math.atan2(dx, dy) / D;
 const wrap = (a: number) => ((a % 360) + 540) % 360 - 180;
 
+const DEF: Record<Fine, number> = { bd: 0, s1: 0, s2: 0, c1: 0, c2: 0, h1: 0, h2: 0, g1: 1, g2: 1 };
 /** blend two poses: angles take the short way round, so nothing ever spins the long way */
 export function mix(a: Pose, b: Pose, u: number): Pose {
   const o = { ...a };
   for (const k of ANG) { const d = ((b[k] - a[k] + 540) % 360) - 180; o[k] = a[k] + d * u; }
-  o.px = lerp(a.px, b.px, u); o.py = lerp(a.py, b.py, u); o.rot = lerp(a.rot, b.rot, u); return o;
+  o.px = lerp(a.px, b.px, u); o.py = lerp(a.py, b.py, u); o.rot = lerp(a.rot, b.rot, u); for (const k of FINE) if (a[k] !== undefined || b[k] !== undefined) o[k] = lerp(a[k] ?? DEF[k], b[k] ?? DEF[k], u); return o;
 }
 /** two bones reaching a target; bend 1 puts the middle joint forward (knees), -1 backward (elbows) */
 export function ik2(root: V, T: V, l1: number, l2: number, bend: number): [number, number] {
@@ -33,12 +39,13 @@ export function ik2(root: V, T: V, l1: number, l2: number, bend: number): [numbe
 }
 export const ik = (Hp: V, A: V) => ik2(Hp, A, B.th, B.sl, 1);
 export function joints(p: Pose) {
-  const P: V = [p.px, p.py], u = at([0, 0], p.sp, 1), n: V = [-u[1], u[0]];
-  const C = vadd(P, u, B.spine), S0 = vadd(C, u, -3.5), N = vadd(C, at([0, 0], p.nk, 1), B.neck);
-  const SF = vadd(S0, n, 9.5), SB = vadd(S0, n, -10.5), HF: V = [P[0] + 2.8, P[1]], HB: V = [P[0] - 3.2, P[1]];
+  // two-part spine: the lower back follows sp, the chest bends from its middle by bd
+  const P: V = [p.px, p.py], u = at([0, 0], p.sp, 1), n: V = [-u[1], u[0]], u2 = at([0, 0], p.sp + (p.bd ?? 0), 1), n2: V = [-u2[1], u2[0]];
+  const M = vadd(P, u, B.spine * 0.45), C = vadd(M, u2, B.spine * 0.55), S0 = vadd(C, u2, -3.5), N = vadd(C, at([0, 0], p.nk, 1), B.neck);
+  const SF = vadd(vadd(S0, n2, 6.8 + (p.c1 ?? 0)), u2, p.s1 ?? 0), SB = vadd(vadd(S0, n2, -7.4 + (p.c2 ?? 0)), u2, p.s2 ?? 0), HF: V = [P[0] + 2.8, P[1]], HB: V = [P[0] - 3.2, P[1]];
   const E1 = at(SF, p.ua1, B.ua), W1 = at(E1, p.fa1, B.fa), E2 = at(SB, p.ua2, B.ua), W2 = at(E2, p.fa2, B.fa);
   const K1 = at(HF, p.th1, B.th), A1 = at(K1, p.sh1, B.sl), K2 = at(HB, p.th2, B.th), A2 = at(K2, p.sh2, B.sl);
-  return { P, u, n, C, S0, N, SF, SB, HF, HB, E1, W1, E2, W2, K1, A1, K2, A2 };
+  return { P, u, n, u2, n2, M, C, S0, N, SF, SB, HF, HB, E1, W1, E2, W2, K1, A1, K2, A2 };
 }
 export function grounded(p: Pose): Pose { const j = joints({ ...p, px: 0, py: 0 }); return { ...p, py: -(Math.max(j.A1[1], j.A2[1]) + B.sole) }; }
 export const headCenter = (p: Pose, j = joints(p)) => at(j.N, p.nk - p.look, 9.2);
@@ -52,7 +59,7 @@ function limb(x: C2, a: V, b: V, w0: number, w1: number, w2: number, front = 0, 
 const SHOE: V[] = [[-4.6, -2.5], [-1, -4.2], [5, -2.6], [10.5, 1.2], [12.6, 4.4], [11, 6.2], [-4.8, 6.2], [-5.8, 2.5]];
 /** draw him with the context in his space (units, root on the ground at 0,0); returns key points in device px for the cloth */
 export function drawHero(x: C2, p: Pose, soft: Soft) {
-  const k = joints(p), { P, u, n, C, S0, N } = k, cl = soft.cloth;
+  const k = joints(p), { P, u, n, u2, n2, C, S0, N } = k, cl = soft.cloth;
   x.save();
   if (p.rot) { const piv = vadd(P, u, 15); x.translate(piv[0], piv[1]); x.rotate(p.rot * D); x.translate(-piv[0], -piv[1]); }
   const shoe = (A: V, ft: number) => { x.save(); x.translate(A[0], A[1]); x.rotate(-ft * D); x.beginPath(); smooth(x, SHOE); x.fill(); x.restore(); };
@@ -62,24 +69,37 @@ export function drawHero(x: C2, p: Pose, soft: Soft) {
     x.beginPath(); x.arc(-4.6 - cl * 1.4, -8.5, 1.8 + cl * 0.5, 0, 7); x.fill(); x.restore();
     const kd = (ang(K[0] - Hp[0], K[1] - Hp[1]) + sd) / 2; x.save(); x.translate(K[0], K[1]); x.rotate(-kd * D); x.beginPath(); x.arc(-5.4 - cl, 3.5, 2.1 + cl * 0.4, 0, 7); x.fill(); x.restore();
     shoe(A, ft); };
-  const arm = (Sh: V, E: V, W: V, col: string) => { x.fillStyle = col;
-    limb(x, Sh, E, 10.6, 9.6, 7.4, 1.6, 1.0, 0.4); limb(x, E, W, 7.8, 7.6, 4.8, 0.8, 0.3, 0.3);
-    const L = Math.hypot(W[0] - E[0], W[1] - E[1]) || 1; x.save(); x.translate(W[0], W[1]); x.rotate(Math.atan2((W[1] - E[1]) / L, (W[0] - E[0]) / L)); x.beginPath(); smooth(x, [[-1, -2.6], [3.5, -3.2], [7.4, -1.6], [8.2, 1.4], [5.6, 3.2], [1, 2.8]]); x.fill(); x.restore(); };
-  leg(k.HB, k.K2, k.A2, p.ft2, FIG2); arm(k.SB, k.E2, k.W2, FIG2);
-  x.fillStyle = FIG; const pt = (o: V, up: number, fw: number): V => vadd(vadd(o, u, up), n, fw);
+  /**
+   * The hand as one smooth outline that morphs between a relaxed open hand (fingers gently curled, thumb along the
+   * front, small notches where the fingertips separate) and a closed fist (knuckles, thumb folded over). One shape
+   * reads cleanly at every size, from the phone's small hero to a close-up. g: 0 open, 0.6 a runner's loose fist, 1 fist.
+   */
+  const hand = (W: V, a: number, g: number, col: string) => {
+    x.save(); x.translate(W[0], W[1]); x.rotate(Math.atan2(Math.cos(a * D), Math.sin(a * D))); x.fillStyle = col;
+    const u = smooth01(g), pts = HAND_OPEN.map((q, i): V => [lerp(q[0], HAND_FIST[i][0], u), lerp(q[1], HAND_FIST[i][1], u)]);
+    x.beginPath(); smooth(x, pts); x.fill(); x.restore(); };
+  const arm = (Sh: V, E: V, W: V, col: string, ha: number, g: number) => { x.fillStyle = col;
+    limb(x, Sh, E, 10.6, 9.6, 7.4, 1.6, 1.0, 0.4); limb(x, E, W, 7.8, 7.6, 4.8, 0.8, 0.3, 0.3); hand(W, ha, g, col); };
+  leg(k.HB, k.K2, k.A2, p.ft2, FIG2); arm(k.SB, k.E2, k.W2, FIG2, p.fa2 + (p.h2 ?? 0), p.g2 ?? 1);
+  x.fillStyle = FIG; const pt = (o: V, up: number, fw: number): V => (o === P ? vadd(vadd(o, u, up), n, fw) : vadd(vadd(o, u2, up), n2, fw));
   x.beginPath(); smooth(x, [pt(C, 4, -4.2), pt(S0, 1.6, -10.5), pt(S0, -1.8, -15.6), pt(S0, -8, -15.4), pt(S0, -15, -12.6), pt(P, 13, -8.4), pt(P, 6, -8.6), pt(P, -1, -9.4), pt(P, -7, -7.4), pt(P, -7, 7.4), pt(P, -1, 9), pt(P, 6, 8.2), pt(P, 13, 8.6), pt(S0, -10, 12.6), pt(S0, -3, 14), pt(S0, 1.8, 9.5), pt(C, 4, 4.6)]); x.fill();
-  leg(k.HF, k.K1, k.A1, p.ft1, FIG); arm(k.SF, k.E1, k.W1, FIG);
-  limb(x, vadd(C, u, -1), N, 9.6, 8.4, 8, 0.4, 0.4, 0.5);
+  leg(k.HF, k.K1, k.A1, p.ft1, FIG); arm(k.SF, k.E1, k.W1, FIG, p.fa1 + (p.h1 ?? 0), p.g1 ?? 1);
+  limb(x, vadd(C, u2, -1), N, 9.6, 8.4, 8, 0.4, 0.4, 0.5);
   const Cd = x.getTransform().transformPoint(new DOMPoint(C[0], C[1])), Pd = x.getTransform().transformPoint(new DOMPoint(P[0], P[1]));
   x.translate(N[0], N[1]); x.rotate((180 - p.nk + p.look) * D); x.translate(0.8, -9.2); x.fillStyle = FIG;
-  x.beginPath(); smooth(x, [[-8.2, -1.5], [-6.2, -7.8], [0, -9.8], [6.4, -7.2], [8.6, -2.2], [9.6, 0.4], [10.6, 2.2], [9.2, 3.4], [9.4, 5.2], [7.6, 7.4], [4.4, 9.3], [-1.6, 8.6], [-6.2, 5.4]]); x.fill();
+  const jw = soft.jaw ?? 0, jr = jw * 20 * D, hinge: V = [-2.6, 2.6], jaw = (q: V): V => { const dx = q[0] - hinge[0], dy = q[1] - hinge[1]; return [hinge[0] + dx * Math.cos(jr) - dy * Math.sin(jr), hinge[1] + dx * Math.sin(jr) + dy * Math.cos(jr)]; };
+  // a real profile, so a close-up reads as a face: brow, the dip of the eye, the nose, lips, chin and jaw
+  const face: V[] = [[-8.2, -1.5], [-6.2, -7.8], [0, -9.8], [5.6, -8.2], [8.0, -5.2], [8.9, -2.6], [8.2, -1.2], [8.9, -0.2], [10.9, 2.1], [10.1, 2.8], [9.0, 3.0], [9.5, 3.8]];
+  if (jw > 0.04) face.push([lerp(9.1, 5.0, jw), 4.3]);
+  face.push(...([[9.1, 4.6], [9.4, 5.3], [8.6, 6.1], [9.1, 7.1], [7.8, 8.5], [4.6, 9.3], [0.4, 8.5], [-1.6, 8.6]] as V[]).map(jaw), [-6.2, 5.4]);
+  x.beginPath(); smooth(x, face); x.fill();
   // curls: the outer ones carry more of the hair's lag
   const [cx, cy] = soft.curl;
   setSeed(12); for (let i = 0; i < 34; i++) { const a = rr(-3.35, -0.35), r = rr(7.6, 10.4), s = rr(2.1, 3.3), lag = (r - 7) / 4; x.beginPath(); x.arc(Math.cos(a) * r * 0.98 - 1.2 + cx * lag, Math.sin(a) * r - 0.6 + cy * lag, s, 0, 7); x.fill(); }
   for (let i = 0; i < 7; i++) { const a = rr(-3.1, -0.9), r = rr(10.2, 11.6); x.beginPath(); x.arc(Math.cos(a) * r - 1.2 + cx * 1.3, Math.sin(a) * r - 0.6 + cy * 1.3, rr(1.1, 1.7), 0, 7); x.fill(); }
   x.beginPath(); x.ellipse(-8.4, -2.8, 2.6, 2.1, 0.4, 0, 7); x.fill();
-  const T = x.getTransform(), knot = T.transformPoint(new DOMPoint(-8.4, -2.8)), head = T.transformPoint(new DOMPoint(0, 0));
-  x.restore(); return { knot, head, C: Cd, P: Pd };
+  const T = x.getTransform(), knot = T.transformPoint(new DOMPoint(-8.4, -2.8)), head = T.transformPoint(new DOMPoint(0, 0)), eye = T.transformPoint(new DOMPoint(6.5, -1.5)), eyeTip = T.transformPoint(new DOMPoint(8.7, -1.1)), cheek = T.transformPoint(new DOMPoint(5.2, 2.4));
+  x.restore(); return { knot, head, C: Cd, P: Pd, eye, eyeTip, cheek };
 }
 
 /* ---------- the stance ---------- */
@@ -93,10 +113,12 @@ function plant(p: Pose) {   // legs reach for the planted feet; a raised pelvis 
   p.ft1 = -clamp(reach(j.HF, FEET[0]) * 1.5, 0, 26); p.ft2 = -clamp(reach(j.HB, FEET[1]) * 1.5, 0, 26); return p;
 }
 function stance(o: Stance): Pose {
-  const p = plant({ ...POSE_B, px: P0[0] + o.px, py: P0[1] + o.drop, sp: o.sp, nk: o.nk, look: o.look, ua1: o.ua1, fa1: o.fa1, ua2: o.ua2, fa2: o.fa2 });
-  if (o.hips > 0.001) {   // hands on hips: wrists to the waist, elbows back
-    const j = joints(p), w1: V = [p.px + 5, p.py - 9], w2: V = [p.px - 7, p.py - 10];
-    const [a1, b1] = ik2(j.SF, w1, B.ua, B.fa, -1), [a2, b2] = ik2(j.SB, w2, B.ua, B.fa, -1), h = smooth01(o.hips);
+  // blown after a hard effort: bent forward, hands braced on the knees (reads clearly from the side, unlike hands on hips)
+  const h = smooth01(o.hips);
+  const p = plant({ ...POSE_B, px: P0[0] + o.px + 3 * h, py: P0[1] + o.drop + 9 * h, sp: o.sp - 34 * h, nk: o.nk - 30 * h, look: o.look + 4 * h, ua1: o.ua1, fa1: o.fa1, ua2: o.ua2, fa2: o.fa2 });
+  if (h > 0.001) {
+    const j = joints(p), w1: V = [j.K1[0] + 2.5, j.K1[1] - 4.5], w2: V = [j.K2[0] + 3, j.K2[1] - 5];
+    const [a1, b1] = ik2(j.SF, w1, B.ua, B.fa, -1), [a2, b2] = ik2(j.SB, w2, B.ua, B.fa, -1);
     const m = (a: number, b: number) => a + wrap(b - a) * h;
     p.ua1 = m(p.ua1, a1); p.fa1 = m(p.fa1, b1); p.ua2 = m(p.ua2, a2); p.fa2 = m(p.fa2, b2);
   }
@@ -131,12 +153,17 @@ function foot(psi: number): { A: V; ft: number } {
   const u = (psi - STANCE) / (1 - STANCE), e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u), w = lerp(u, e, 0.35);
   return { A: cr(SWING, w), ft: cr(SWFT, w)[0] };
 }
-export function jogPose(phi: number, swing = 1): Pose {
+export function jogPose(phi: number, swing = 1, flow = true): Pose {
   const step = (phi * 2) % 1, py = -pelvisHeight(phi), px = 0.8 * Math.sin(2 * Math.PI * step);
   const base: Pose = { px, py, sp: 176 + 1.2 * Math.sin(4 * Math.PI * phi + 1), nk: 174, look: -2 + 1.5 * Math.sin(4 * Math.PI * phi), ua1: 0, fa1: 0, ua2: 0, fa2: 0, th1: 0, sh1: 0, ft1: 0, th2: 0, sh2: 0, ft2: 0, rot: 0 };
   const j = joints(base), f1 = foot(phi % 1), f2 = foot((phi + 0.5) % 1);
   [base.th1, base.sh1] = ik(j.HF, f1.A); [base.th2, base.sh2] = ik(j.HB, f2.A); base.ft1 = f1.ft; base.ft2 = f2.ft;
-  const sw = Math.cos(2 * Math.PI * phi), amp = 36 * swing; base.ua1 = 4 - amp * sw; base.fa1 = base.ua1 + 76 + 8 * Math.sin(2 * Math.PI * phi); base.ua2 = 4 + amp * sw; base.fa2 = base.ua2 + 76 - 8 * Math.sin(2 * Math.PI * phi);
+  const sw = Math.cos(2 * Math.PI * phi), amp = 36 * swing;
+  if (!flow) { base.ua1 = 4 - amp * sw; base.fa1 = base.ua1 + 76 + 8 * Math.sin(2 * Math.PI * phi); base.ua2 = 4 + amp * sw; base.fa2 = base.ua2 + 76 - 8 * Math.sin(2 * Math.PI * phi); return base; }
+  // a runner's arms: the swing goes further behind than in front, the elbow closes as the hand comes forward and
+  // opens behind, and the hand travels a small loop rather than a line
+  const loop = (5 + 3 * FLOW.k) * swing, arm = (f: number, ph: number): [number, number] => { const ua = 2 + amp * f * (f > 0 ? 0.78 : 1.08); return [ua, ua + 88 + 18 * f + loop * Math.sin(2 * Math.PI * phi + ph)]; };
+  [base.ua1, base.fa1] = arm(-sw, 0.5); [base.ua2, base.fa2] = arm(sw, 0.5 + Math.PI);
   return base;
 }
 
@@ -191,10 +218,29 @@ export function floatPose(t: number): Pose {
 }
 
 export type Mode = 'idle' | 'jog' | 'roll' | 'float';
-export interface Ev { kind: 'step' | 'land' | 'dust' | 'thud'; x: number; power: number }
+export interface Ev { kind: 'step' | 'land' | 'dust' | 'thud' | 'burst'; x: number; power: number }
 const LOOKS = [-26, -10, -30, 8, -18, -4];
 /** everything that moves him: speed and acceleration, stride phase, springs for the loose parts, the roll and the float */
+/** how strongly the chest answers the pelvis's bounce (ky) and his forward acceleration (ka); tuned by eye */
+export const FLOW = { ky: 0.3, ka: 4, k: 1 };   // k scales the whole pass (the flow test page has a control for it)
+/** the won-day moment's timeline (seconds of his time; the release is on a beat, 1.5 s after the moment starts) */
+export const P_CHARGE = 0.9, P_FIRE = 1.5, P_SETTLE = 3.6, P_END = 1.1;
+/** the relaxed hand and the fist, point for point (14 each) so one blends into the other */
+const HAND_OPEN: V[] = [[-0.6, -2.3], [2.0, -3.1], [4.2, -4.3], [5.4, -4.0], [5.6, -3.0], [8.4, -2.6], [11.2, -2.1], [12.6, -0.9], [12.2, 0.4], [11.4, 0.6], [11.6, 1.4], [10.2, 2.5], [5.4, 2.9], [-0.6, 2.3]];
+const HAND_FIST: V[] = [[-0.6, -2.4], [1.8, -3.2], [3.8, -3.8], [5.8, -3.8], [6.6, -3.3], [7.8, -2.9], [8.7, -1.8], [8.9, 0.2], [8.5, 1.8], [7.9, 2.6], [7.0, 3.2], [5.8, 3.4], [3.0, 3.1], [-0.6, 2.4]];
+/** a small seeded random source, so two runs with the same seed move identically */
+function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export class Mover {
+  /** the flow pass (16 Dec): chest bend, head lag, hand lag, stride-to-stride variation. Off = the 16 Dec package 4 motion */
+  flow = true; rand: () => number;
+  chest = new Spring(0, 2.6, 0.32); neck = new Spring(175, 3.2, 0.5); hand = [new Spring(0, 3.6, 0.45), new Spring(0, 3.6, 0.45)];
+  elbow = [new Spring(11, 3.6, 0.55), new Spring(10, 3.6, 0.55)];
+  prevPy = 0; prevVy = 0; strideVar = 1; strideVarT = 1; nodT = 0;
+  /** the won-day moment: gather, charge, release on the beat, the aura, settle */
+  power: { t: number; fired: boolean } | null = null;
+  /** what the view needs from the moment: how charged he is, the aura's strength, the camera's push-in and the world's dimming */
+  cel = { charge: 0, aura: 0, zoom: 0, dim: 0 }; face = { eye: 0, jaw: 0, brow: 0 };
+  constructor(seed = 7) { this.rand = rng(seed); }
   mode: Mode = 'idle'; t = 0; v = 0; a = 0; phi = 0; ground = 0; e = 0; breath = 0; wantJog = false; pendingRoll = false; reduced = false;
   lean = new Spring(0, 2.4, 0.75); arms = [new Spring(13, 4.2, 0.5), new Spring(24, 5.4, 0.42), new Spring(-16, 4.2, 0.5), new Spring(-6, 5.4, 0.42)];
   look = new Spring(-26, 2.0, 0.78); lookT = -26; nextGlance = 5; shift = new Spring(0, 0.6, 0.9); shiftT = 0; nextShift = 7;
@@ -209,8 +255,10 @@ export class Mover {
   /* ---------- what the home asks for: each real moment, one call ---------- */
   /** an action toward a North Star: run toward its landmark for a few seconds */
   run(seconds: number) { if (this.fl || this.down || this.flip) return; this.wantJog = true; this.mode = 'jog'; this.runUntil = this.t + seconds; }
-  /** a won day rolls; a kept week flips */
-  celebrate(kind: 'day' | 'week') { if (this.down || this.fl) return; if (kind === 'week') this.startFlip(); else { this.set('roll'); this.runUntil = this.t + 2.6; } }
+  /** a won day is the power moment (no jump); a kept week flips */
+  celebrate(kind: 'day' | 'week') { if (this.down || this.fl || this.power) return; if (kind === 'week') this.startFlip(); else { this.wantJog = false; this.runUntil = 0; this.power = { t: 0, fired: false }; } }
+  /** a tap during the moment skips to its end */
+  skip() { if (this.power && this.power.t < P_SETTLE) { this.power.t = P_SETTLE; this.slowT = 0; if (!this.power.fired) this.power.fired = true; } }
   /** a landmark reached a stage: he looks up at it */
   lookUp(seconds = 2.8) { this.lookUntil = this.t + seconds; this.nextGlance = this.lookUntil + 2; }
   /** a logged run or hard session: he's breathing hard for a while */
@@ -237,7 +285,7 @@ export class Mover {
     // speed: a runner accelerates at about a third of g and brakes a little harder; jerk is limited, so starts and stops are smooth
     if (this.runUntil && this.t > this.runUntil && !this.roll && !this.pendingRoll) { this.wantJog = false; this.mode = 'idle'; this.runUntil = 0; }
     this.slowT = Math.max(0, this.slowT - dt);
-    const target = this.wantJog && !this.fl && !this.down && !this.flip ? JOG_V : 0;
+    const target = this.wantJog && !this.fl && !this.down && !this.flip && !this.power ? JOG_V : 0;
     if (!this.roll || this.roll.st === 'dive' || this.roll.st === 'rise') {
       const aT = clamp((target - this.v) * 3.4, -0.42 * G, 0.36 * G); this.a += (aT - this.a) * (1 - Math.exp(-dt * 9));
       this.v = clamp(this.v + this.a * dt, 0, JOG_V * 1.2); if (Math.abs(target - this.v) < 1.5 && Math.abs(this.a) < 8) { this.v = target; this.a = 0; }
@@ -248,9 +296,9 @@ export class Mover {
     this.breath += 2 * Math.PI * (0.27 + 0.36 * this.e) * dt;
 
     // standing: weight shifts now and then, he glances around, breath deepens after effort, hands go to hips when he's blown
-    if (t > this.nextShift) { this.shiftT = this.shiftT > 0 ? -1.6 : 2.2; this.nextShift = t + 5 + Math.random() * 5; }
+    if (t > this.nextShift) { this.shiftT = this.shiftT > 0 ? -1.6 : 2.2; this.nextShift = t + 5 + this.rand() * 5; }
     if (t < this.lookUntil) this.lookT = -36;
-    else if (t > this.nextGlance) { this.lookT = LOOKS[Math.floor(Math.random() * LOOKS.length)]; this.nextGlance = t + 3.5 + Math.random() * 5; }
+    else if (t > this.nextGlance) { this.lookT = LOOKS[Math.floor(this.rand() * LOOKS.length)]; this.nextGlance = t + 3.5 + this.rand() * 5; }
     this.shift.step(this.shiftT, dt); this.look.step(this.lookT, dt); this.hips.step(this.e > 0.45 && this.v < 10 && !this.fl ? 1 : 0, dt);
     const bAmp = 0.5 + 1.7 * this.e, br = Math.sin(this.breath);
     this.drop.step(0, dt);
@@ -258,27 +306,109 @@ export class Mover {
       look: this.look.x + noise(t * 0.4, 3) * 2 + this.e * 10, ua1: 13 + br * bAmp, fa1: 24 + br * bAmp * 1.2, ua2: -16 - br * bAmp * 0.7, fa2: -6 - br * bAmp * 0.7, hips: this.hips.x });
 
     // the jog, blended in by speed; arms swing harder while he accelerates
-    const w = smooth01(this.v / JOG_V), swing = 1 + 0.6 * clamp(this.a / (0.36 * G), 0, 1);
-    let p = w <= 0.001 ? idle : w >= 0.999 ? jogPose(this.phi, swing) : mix(idle, jogPose(this.phi, swing), w);
+    const w = smooth01(this.v / JOG_V); this.strideVar += (this.strideVarT - this.strideVar) * (1 - Math.exp(-dt * 4));
+    const swing = (1 + 0.6 * clamp(this.a / (0.36 * G), 0, 1)) * (this.flow ? this.strideVar : 1);
+    let p = w <= 0.001 ? idle : w >= 0.999 ? jogPose(this.phi, swing, this.flow) : mix(idle, jogPose(this.phi, swing, this.flow), w);
     if (w > 0.6 && !this.roll && (this.phi < phi0 || (phi0 < 0.5 && this.phi >= 0.5))) this.strike(w);
     // lean into acceleration and back against braking, as a body must to stay over its feet
-    const leanT = this.roll || this.fl || this.flip || this.down ? 0 : Math.atan2(this.a, G) / D * 0.75; this.lean.step(leanT, dt);
+    const leanT = this.roll || this.fl || this.flip || this.down || this.power ? 0 : Math.atan2(this.a, G) / D * 0.75; this.lean.step(leanT, dt);
     if (!this.roll) p = { ...p, sp: p.sp - this.lean.x, nk: p.nk - this.lean.x * 0.6 };
 
     p = this.doRoll(p, dt);
     p = this.doFlip(p, idle, dt);
     p = this.doDown(p, idle, dt);
     p = this.doFloat(p, idle, dt);
+    p = this.doPower(p, idle, dt, br, bAmp);
 
-    // loose parts lag behind: arms and forearms on springs
+    if (this.flow) p = this.doFlow(p, dt, br, bAmp);
+    // the arm as a chain of bones (shoulder, elbow, wrist), each joint a spring. When a bone speeds up or stops, the
+    // bone below lags, then swings through (overlap); an open hand hangs a little under its own weight.
     const keys = ['ua1', 'fa1', 'ua2', 'fa2'] as const;
-    if (this.reduced) keys.forEach((k, i) => (this.arms[i].x = p[k])); else keys.forEach((k, i) => { p[k] = this.arms[i].stepAngle(p[k], dt); });
+    if (this.reduced) keys.forEach((k, i) => (this.arms[i].x = p[k]));
+    else if (!this.flow) keys.forEach((k, i) => { p[k] = this.arms[i].stepAngle(p[k], dt); });
+    else for (const i of [0, 1]) {
+      const U = this.arms[2 * i], F = this.arms[2 * i + 1], W = this.hand[i], ua = keys[2 * i], fa = keys[2 * i + 1], hk = i ? 'h2' : 'h1', gk = i ? 'g2' : 'g1';
+      // the elbow holds its own angle (muscles do), so its spring works on the bend, not on where the forearm points
+      const E = this.elbow[i], relT = clamp(wrap(p[fa] - p[ua]), 3, 150), uv = U.v;
+      p[ua] = U.stepAngle(p[ua], dt);
+      // a shoulder only reaches so far back
+      const uw = wrap(p[ua]); if (uw < -62) { p[ua] += -62 - uw; U.x = p[ua]; U.v *= 0.3; }
+      E.v -= 0.12 * (U.v - uv); const ev = E.v;
+      // an elbow never bends backwards and never folds past about 150°
+      const rel = clamp(E.step(relT, dt), 3, 150); if (rel !== E.x) { E.x = rel; E.v = 0; } p[fa] = p[ua] + rel; F.x = p[fa]; F.v = U.v + E.v;
+      W.v -= 0.5 * (E.v - ev);
+      const g = p[gk] ?? 0.4, hang = clamp(wrap(-(p[fa] + W.x)), -40, 40) * 0.45 * (1 - g);
+      p[hk] = clamp(W.step((p[hk] ?? 0) + hang, dt), -55, 55);
+    }
     // hair trails the head; the joggers swell with speed and ripple on each footstrike
     const hd = headCenter(p); this.hairX.step(hd[0], dt); this.hairY.step(hd[1], dt); this.wob.step(0, dt);
-    this.soft = { curl: [clamp(this.hairX.x - hd[0], -2.2, 2.2) - 0.6 * this.v / JOG_V, clamp(this.hairY.x - hd[1], -2.2, 2.2)], cloth: 0.9 * this.v / JOG_V + this.wob.x };
+    this.soft = { curl: [clamp(this.hairX.x - hd[0], -2.2, 2.2) - 0.6 * this.v / JOG_V, clamp(this.hairY.x - hd[1], -2.2, 2.2)], cloth: 0.9 * this.v / JOG_V + this.wob.x, ...this.face };
     this.last = p; return p;
   }
-  private strike(w: number) { this.events.push({ kind: 'step', x: XS + 4, power: w }); this.wob.v += 9; }
+  private strike(w: number) { this.events.push({ kind: 'step', x: XS + 4, power: w }); this.wob.v += 9; this.strideVarT = 1 + (this.rand() - 0.5) * 0.16 * FLOW.k; this.nodT = (this.rand() - 0.5) * 3 * FLOW.k; }
+
+  /**
+   * The flow pass. The chest is a mass on a spring above the lower back: the pelvis's vertical acceleration (each
+   * footstrike and push-off) and his forward acceleration make it fold and open a little, and it overshoots on stops.
+   * The head follows the chest a beat late. Each stride swings a little differently (set at the footstrike).
+   */
+  private doFlow(p: Pose, dt: number, br: number, bAmp: number): Pose {
+    if (this.reduced || dt <= 0) { this.chest.x = 0; this.chest.v = 0; this.neck.x = p.nk; return p; }
+    const vy = (p.py - this.prevPy) / dt, ay = (vy - this.prevVy) / dt; this.prevPy = p.py; this.prevVy = vy;
+    const busy = !!(this.roll || this.flip || (this.down && this.down.st !== 'hold') || (this.power && this.power.t > P_FIRE - 0.05 && this.power.t < P_SETTLE));
+    if (!busy) this.chest.v += -(clamp(ay, -6000, 6000) * FLOW.ky + this.a * FLOW.ka) * FLOW.k * dt;
+    const run = smooth01(this.v / JOG_V), target = busy ? 0 : br * bAmp * 0.9 + run * 2.2 - this.e * 2;
+    this.chest.step(target, dt); const bd = clamp(this.chest.x, -9, 9);
+    // the head: in a roll or flip it rides with the body; otherwise it trails the chest and nods a touch per stride
+    if (busy) this.neck.x = p.nk; else this.neck.stepAngle(p.nk + bd * 0.8 + this.nodT * run, dt);
+    // the shoulders ride with the arms: each lifts a little as its arm swings forward and up, and with each breath
+    const lift = (ua: number) => (clamp(ua / 40, -1, 1.4) * 1.7 * run + br * bAmp * 0.35) * FLOW.k, reach = (ua: number) => clamp(ua / 40, -1, 1.2) * 1.4 * run * FLOW.k;
+    // hands: loose at rest, loosely curled when running, unless a move asks for more
+    const g0 = lerp(0.22, 0.7, run);
+    return { ...p, bd: bd + (p.bd ?? 0), nk: this.neck.x, s1: lift(p.ua1) + (p.s1 ?? 0), s2: lift(p.ua2) + (p.s2 ?? 0), c1: reach(p.ua1) + (p.c1 ?? 0), c2: reach(p.ua2) + (p.c2 ?? 0), g1: p.g1 ?? g0, g2: p.g2 ?? g0 };
+  }
+
+  /**
+   * The won-day moment, in place, no jump. Gather: knees bend, fists close at the chest, head down, the world dims.
+   * Charge: he trembles as the aura pulls in. Release (on the beat): chest thrown open, head back, fists driven down,
+   * eyes lit, a roar; the city answers. Then he breathes it out and settles, looking up.
+   */
+  private doPower(p: Pose, idle: Pose, dt: number, br: number, bAmp: number): Pose {
+    const W = this.power, c = this.cel, f = this.face;
+    const ease = (k: number) => 1 - Math.exp(-dt * k);
+    if (!W) { c.charge += (0 - c.charge) * ease(3); c.aura += (0 - c.aura) * ease(1.2); c.zoom += (0 - c.zoom) * ease(2); c.dim += (0 - c.dim) * ease(4); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
+    W.t += dt; const t = W.t, T = this.t;
+    const base = (o: Partial<Pose>, drop: number): Pose => plant({ ...idle, ...o, py: idle.py + drop });
+    const GATHER = base({ sp: 172, bd: 8, nk: 160, look: 30, ua1: -6, fa1: 138, ua2: -14, fa2: 128, c1: 2, c2: 2, s1: -1.2, s2: -1.2, g1: 1, g2: 1, h1: -10, h2: -10 }, 10);
+    const ROAR = base({ sp: 189, bd: -10, nk: 198, look: -44, ua1: -32, fa1: -22, ua2: -40, fa2: -30, c1: -3, c2: -3, s1: 2.4, s2: 2.4, g1: 1, g2: 1, h1: 8, h2: 8 }, -1);
+    const HOLD = base({ sp: 185, bd: -5 + br * bAmp * 2.4, nk: 186, look: -22, ua1: -8, fa1: 6, ua2: -12, fa2: 0, c1: -1.2, c2: -1.2, s1: 1.2 + br * 1.4, s2: 1.2 + br * 1.4, g1: 0.85, g2: 0.85 }, 0);
+    let q: Pose;
+    if (t < P_CHARGE) {   // gather
+      const u = smooth01(t / P_CHARGE); q = mix(p, GATHER, u);
+      c.charge = 0.35 * u; c.zoom = 0.5 * smooth01(t / P_FIRE); c.dim = 0.4 * u; f.brow = u * 0.6;
+    } else if (t < P_FIRE) {   // charge: deeper, trembling, the aura pulled in
+      const u = (t - P_CHARGE) / (P_FIRE - P_CHARGE), tr = (this.reduced ? 0 : 1.8) * u * u;
+      q = base({ ...GATHER, sp: (GATHER.sp - 2 * u) + tr * noise(T * 22, 31), bd: 9 + tr * noise(T * 19, 32), nk: GATHER.nk + tr * noise(T * 24, 33), ua1: GATHER.ua1 + tr * 1.5 * noise(T * 21, 34), ua2: GATHER.ua2 + tr * 1.5 * noise(T * 23, 35) }, 10 + 4 * u);
+      c.charge = 0.35 + 0.65 * u; c.zoom = 0.5 * smooth01(t / P_FIRE) + 0.12 * u; c.dim = 0.4 + 0.15 * u; f.brow = 0.6 + 0.4 * u; f.eye = 0.25 * u;
+    } else {
+      if (!W.fired) {   // release: the impulse throws the arms and chest past the pose, and the world answers
+        W.fired = true; this.events.push({ kind: 'burst', x: 4, power: 1 }); if (!this.reduced) this.slowT = 1.25;
+        this.arms[0].v -= 160; this.arms[2].v -= 160; this.chest.v -= 60; this.drop.v -= 18;
+      }
+      const s = t - P_FIRE;
+      if (t < P_SETTLE) {
+        q = mix(ROAR, HOLD, smooth01((s - 0.55) / 1.1));
+        c.charge = Math.max(0, 1 - s * 3); c.aura = Math.min(1, s * 12) * (1 - 0.35 * smooth01((s - 0.8) / 1.2)); c.zoom = 0.62 + 0.1 * Math.exp(-s * 6) - 0.12 * smooth01((s - 0.6) / 1.2); c.dim = 0.55 * Math.exp(-s * 14);
+        f.eye = 1; f.jaw = 1 - smooth01((s - 0.45) / 0.5); f.brow = 1 - 0.5 * smooth01((s - 0.8) / 0.8);
+      } else {   // settle: breathe it out, hands open, look up
+        const u = smooth01((t - P_SETTLE) / P_END); q = mix(HOLD, { ...idle, g1: 0.35, g2: 0.35 }, u);
+        c.aura = 0.42 * (1 - u); c.zoom = 0.5 * (1 - u); c.dim = 0; f.eye = 1 - u; f.jaw = 0; f.brow = 0.5 * (1 - u);
+        if (u >= 1) { this.power = null; this.e = Math.max(this.e, 0.4); this.lookUp(2.5); }
+      }
+    }
+    if (this.reduced) c.zoom = 0;
+    return q;
+  }
 
   private doRoll(p: Pose, dt: number): Pose {
     const R = this.roll; if (!R) return p; R.t += dt;

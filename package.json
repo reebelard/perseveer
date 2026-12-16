@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "sounds:fetch": "node tools/freesound/fetch.mjs",
+    "sounds:process": "node tools/freesound/process.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.1.1",

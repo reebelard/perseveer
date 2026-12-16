@@ -42,3 +42,39 @@ describe('hero moves', () => {
     const m = new Mover(); m.reduced = true; m.celebrate('week'); sim(m, 1.2); expect(m.timeScale).toBe(1);
   });
 });
+
+describe('the flow pass', () => {
+  const run = (flow: boolean, seed = 7) => { const m = new Mover(seed); m.flow = flow; sim(m, 0.5); m.run(7); const out: Pose[] = []; sim(m, 6, (p) => out.push(p)); return { m, out }; };
+  it('the chest bends with each stride and the same seed moves identically', () => {
+    const a = run(true).out, b = run(true).out, bd = a.slice(240).map((p) => p.bd ?? 0);
+    expect(Math.max(...bd) - Math.min(...bd)).toBeGreaterThan(1.5);
+    expect(a.map((p) => p.ua1)).toEqual(b.map((p) => p.ua1));
+  });
+  it('no two strides swing their arms alike', () => {
+    const { out } = run(true), peaks: number[] = [];
+    for (let i = 241; i < out.length - 1; i++) if (out[i].ua1 > out[i - 1].ua1 && out[i].ua1 >= out[i + 1].ua1) peaks.push(+out[i].ua1.toFixed(2));
+    expect(peaks.length).toBeGreaterThan(3); expect(new Set(peaks).size).toBe(peaks.length);
+  });
+  it('with flow off the spine stays straight, as in package 4', () => {
+    expect(run(false).out.every((p) => !p.bd)).toBe(true);
+  });
+});
+
+describe('the won-day moment', () => {
+  it('stays on the ground, releases once on time, and settles back', () => {
+    const m = new Mover(); sim(m, 0.5); m.celebrate('day');
+    let bursts = 0, at = -1, worstLift = 0, t = 0;
+    sim(m, 8, (p, mv) => { t += DT; for (const e of mv.events) if (e.kind === 'burst') { bursts++; at = t; } worstLift = Math.max(worstLift, Math.min(...soles(p).map((s) => s.h))); });
+    expect(bursts).toBe(1); expect(at).toBeGreaterThan(1.45); expect(at).toBeLessThan(1.56);
+    expect(worstLift).toBeLessThan(2);   // no jump: a foot is always on the roof (a heel may rise a touch)
+    expect(m.power).toBeNull(); expect(m.cel.zoom).toBeLessThan(0.05);
+  });
+  it('fists close for the moment and the eyes light, then open and go out', () => {
+    const m = new Mover(); sim(m, 0.5); m.celebrate('day'); const p = sim(m, 1.7);
+    expect(p.g1).toBeGreaterThan(0.9); expect(m.face.eye).toBe(1);
+    const end = sim(m, 8); expect(end.g1!).toBeLessThan(0.6); expect(m.face.eye).toBeLessThan(0.05);
+  });
+  it('a tap skips to the end', () => {
+    const m = new Mover(); sim(m, 0.5); m.celebrate('day'); sim(m, 0.6); m.skip(); sim(m, 1.6); expect(m.power).toBeNull();
+  });
+});

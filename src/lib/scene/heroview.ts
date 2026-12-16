@@ -5,10 +5,13 @@
  */
 import { type V, LEDGE, clamp, lerp, smooth01, canvas } from './paint';
 import { Spring, noise, G } from './physics';
-import { Mover, drawHero, joints, type Pose } from './hero';
+import { Mover, drawHero, joints, headCenter, type Pose } from './hero';
+/** the celebration's beat, in seconds (120 a minute); the app will take it from your song */
+export const BEAT = 0.5;
 import type { Scene, HeroHook } from './scene';
+import type { AudioFrame } from '../audio/band';
 
-const HS = 1.18;                                   // the hero's scale on screen
+export const HS = 1.18;                                   // the hero's scale on screen
 const HC = { w: 300, h: 270, rx: 175, ry: 225 };   // his canvas in body units, and where his root sits in it
 
 interface Pt { x: number; y: number; px: number; py: number }
@@ -42,10 +45,22 @@ function strip(x: CanvasRenderingContext2D, p: Pt[], w0: number, w1: number) {
   x.closePath(); x.fill();
 }
 interface Mote { x: number; y: number; vx: number; vy: number; life: number; age: number; r: number }
+/** a spark of the aura: 'in' is pulled toward him while he charges, 'burst' flies out at the release, 'flame' rises off his body */
+interface Spark extends Mote { kind: 'in' | 'burst' | 'flame'; seed: number }
 
 export class HeroView implements HeroHook {
   mover = new Mover(); pose: Pose; tails = [{ ch: mkChain(7, 3.1), w: 4.4 }, { ch: mkChain(6, 3.0), w: 3.8 }]; tailsInit = false;
   dust: Mote[] = []; camX = new Spring(0, 1.1, 0.92); shake = new Spring(0, 7, 0.3); heroX = 0;
+  sparks: Spark[] = []; shock = -1; beam = 0; glowPulse = 0; beatT = -1; beats = 0; eye = 0; private zcap = 1.12;
+  /**
+   * A won day: after the moment, the aura stays on him for the rest of the day and plays with the music. Set by
+   * the release, or by the app when the day is already won. `music` is the band's analysis for this frame.
+   */
+  dayWon = false; music: AudioFrame | null = null;
+  private env = { bass: 0, level: 0, mid: 0, high: 0, beat: 0 }; private wonW = 0;
+  /** called at the moment of release, for the words and anything else the page wants on the beat */
+  onBurst?: () => void;
+  private g3!: HTMLCanvasElement; private g3x!: CanvasRenderingContext2D; private eyePt: [number, number, number, number] = [0, 0, 0, 0];
   private hc!: HTMLCanvasElement; private hx!: CanvasRenderingContext2D; private r1!: HTMLCanvasElement; private r1x!: CanvasRenderingContext2D; private r2!: HTMLCanvasElement; private r2x!: CanvasRenderingContext2D; private S = 0;
   motes = Array.from({ length: 26 }, (_, i) => ({ a: (i / 26) * Math.PI * 2, r: 30 + (i * 37) % 50, y: (i * 53) % 120, s: 6 + (i * 13) % 9, z: 0.6 + ((i * 7) % 10) / 20 }));
 
@@ -58,10 +73,21 @@ export class HeroView implements HeroHook {
     const heroW = m.ground * HS;
     if (sc.reduced) this.camX.x = heroW; else this.camX.step(heroW + 0.2 * m.v * HS, d);
     sc.cam.x = this.camX.x; this.heroX = sc.heroX + clamp(heroW - sc.cam.x, -70, 90);
-    for (const ev of m.events) { const wx = heroW + ev.x * HS; if (ev.kind === 'step') this.kick(wx, 0.55 * ev.power, 6); else if (ev.kind === 'dust') this.kick(wx, ev.power, 14); else { this.kick(wx, ev.power * 1.3, 26); if (!sc.reduced) this.shake.v += 22 * ev.power; } }
-    this.dustStep(d); this.shake.step(0, d);
-    const fz = m.floatW; sc.cam.zoom += ((sc.reduced ? 0 : 0.075 * smooth01(fz)) - sc.cam.zoom) * (1 - Math.exp(-d * 2.2));
-    sc.cam.focus = [this.heroX + 10, LEDGE - 100]; sc.cam.dim = smooth01(fz); sc.cam.y = sc.reduced ? 0 : this.shake.x * 0.6;
+    for (const ev of m.events) { const wx = heroW + ev.x * HS;
+      if (ev.kind === 'step') this.kick(wx, 0.55 * ev.power, 6); else if (ev.kind === 'dust') this.kick(wx, ev.power, 14);
+      else if (ev.kind === 'burst') this.release(heroW);
+      else { this.kick(wx, ev.power * 1.3, 26); if (!sc.reduced) this.shake.v += 22 * ev.power; } }
+    this.dustStep(d); this.shake.step(0, d); this.sparkStep(d, heroW);
+    // the beat after the release, in real time (the music doesn't slow down with the picture)
+    if (this.beatT >= 0) { this.beatT += dt; while (this.beatT >= (this.beats + 1) * BEAT && this.beats < 8) { this.beats++; const k = 1 - this.beats / 10; sc.world.beat(0.85 * k); this.glowPulse = k; this.puff(heroW, 10 * k); } if (this.beats >= 8) this.beatT = -1; }
+    this.shock = this.shock >= 0 ? this.shock + d : -1; if (this.shock > 1.2) this.shock = -1;
+    this.beam *= Math.exp(-d / 0.5); this.glowPulse *= Math.exp(-dt / 0.18);
+    this.feel(dt, heroW);
+    const c = m.cel; this.eye += ((m.face.eye) - this.eye) * (1 - Math.exp(-dt * 14));   // never snaps on: about 70 ms to full
+    const fz = m.floatW, zT = sc.reduced ? 0 : Math.max(0.075 * smooth01(fz), c.zoom);
+    sc.cam.zoom += (zT - sc.cam.zoom) * (1 - Math.exp(-dt * (c.zoom > 0.01 ? 5 : 2.2)));
+    sc.cam.focus = c.zoom > 0.01 || sc.cam.zoom > 0.1 ? [this.heroX + 8, LEDGE - 74] : [this.heroX + 10, LEDGE - 100];
+    sc.cam.dim = Math.max(smooth01(fz), c.dim); sc.cam.y = sc.reduced ? 0 : this.shake.x * 0.6;
     return ts;
   }
   /** his shadow on the floor, from his feet, fading as he leaves the ground */
@@ -79,10 +105,19 @@ export class HeroView implements HeroHook {
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(5,2,4,${a})`); g.addColorStop(1, 'rgba(5,2,4,0)');
       ctx.save(); ctx.translate(heroX + (A[0] + 4) * HS, LEDGE + 0.4); ctx.scale(10 * HS * (1 + Math.max(0, hgt) / 16), 2.2); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 7); ctx.fill(); ctx.restore(); }
     const fz = this.mover.floatW; if (fz > 0.01) this.aura(ctx, p, fz);
-    const zH = 1 + sc.cam.zoom, side = heroX < P.light[0] + sc.view.ox ? 1 : -1, { rx, ry } = this.render(p, zH, dt, side, P.rim.hero, P.rim.wrap, P.sun ? 1 : 0.6);
+    const zH = 1 + sc.cam.zoom; if (zH > this.zcap - 0.02 || (zH < 1.1 && this.zcap > 1.2)) { this.zcap = zH > 1.1 ? 1.95 : 1.12; this.S = 0; this.alloc(S); }
+    const side = heroX < P.light[0] + sc.view.ox ? 1 : -1, { rx, ry } = this.render(p, zH, dt, side, P.rim.hero, P.rim.wrap, P.sun ? 1 : 0.6);
+    const c = this.mover.cel, glow = Math.min(1.4, Math.max(c.aura * 0.95 + c.charge * 0.45, this.wonGlow()) + this.glowPulse * 0.35);
+    if (glow > 0.01 || this.beam > 0.01 || this.shock >= 0) this.light(ctx, p, glow);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const [fx, fy] = sc.cam.focus; ctx.drawImage(this.hc, S * (fx + (heroX - fx) * zH) - rx, S * (fy + (LEDGE - fy) * zH + sc.cam.y) - ry);
+    const [fx, fy] = sc.cam.focus, dx = S * (fx + (heroX - fx) * zH) - rx, dy = S * (fy + (LEDGE - fy) * zH + sc.cam.y) - ry;
+    if (glow > 0.01) this.silhouetteGlow(ctx, dx, dy, glow, zH);
+    // the aura's flames and the first rush of the burst come from behind him; his body hides what's in front
+    if (this.sparks.length) { w.layerT(ctx, sc.cam, 1); this.sparkDraw(ctx, sc, true); ctx.setTransform(1, 0, 0, 1, 0, 0); }
+    ctx.drawImage(this.hc, dx, dy);
+    if (this.eye > 0.01) this.eyeLight(ctx, dx, dy, zH);
     w.layerT(ctx, sc.cam, 1);
+    if (this.sparks.length) this.sparkDraw(ctx, sc, false);
     if (this.dust.length) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; const tint = P.sun ? '255,186,132' : '170,170,220';
       for (const d of this.dust) { const k = d.age / d.life, a = (P.sun ? 0.42 : 0.25) * Math.sin(Math.PI * Math.min(1, k * 1.6)) * (1 - k), x = sc.heroX + d.x - sc.cam.x;
         ctx.fillStyle = `rgba(${tint},${a})`; ctx.beginPath(); ctx.arc(x, d.y, d.r * (1 + k * 1.5), 0, 7); ctx.fill(); } ctx.restore(); }
@@ -90,14 +125,119 @@ export class HeroView implements HeroHook {
   }
 
   private alloc(S: number) {
-    this.S = S; [this.hc, this.hx] = canvas(HC.w * S * HS * 1.12, HC.h * S * HS * 1.12);
-    [this.r1, this.r1x] = canvas(this.hc.width, this.hc.height); [this.r2, this.r2x] = canvas(this.hc.width / 2, this.hc.height / 2);
+    this.S = S; [this.hc, this.hx] = canvas(HC.w * S * HS * this.zcap, HC.h * S * HS * this.zcap);
+    [this.r1, this.r1x] = canvas(this.hc.width, this.hc.height); [this.r2, this.r2x] = canvas(this.hc.width / 2, this.hc.height / 2); [this.g3, this.g3x] = canvas(this.hc.width / 3, this.hc.height / 3);
+  }
+
+  /* ---------- the won day's aura: it plays with the music ---------- */
+  /**
+   * Envelopes follow the music without flashing: at least 70 ms to rise and 300 ms to fall (the concept's rule).
+   * Reduced motion: light only, slower and at half strength. Silence: a slow, calm breath of light.
+   */
+  private feel(dt: number, heroW: number) {
+    const red = this.scene.reduced, fr = this.music, e = this.env, k = red ? 0.5 : 1;
+    const follow = (key: keyof typeof e, v: number, att: number, rel: number) => { const tau = v > e[key] ? att : rel; e[key] += (v - e[key]) * (1 - Math.exp(-dt / tau)); };
+    follow('bass', (fr?.bass ?? 0) * k, red ? 0.2 : 0.07, red ? 0.6 : 0.32); follow('level', (fr?.level ?? 0) * k, 0.12, 0.5);
+    follow('mid', (fr?.mid ?? 0) * k, 0.08, 0.35); follow('high', (fr?.high ?? 0) * k, 0.07, 0.3);
+    this.wonW += ((this.dayWon && !this.mover.power ? 1 : 0) - this.wonW) * (1 - Math.exp(-dt / 1.6));
+    if (this.wonW < 0.02 || !fr) return;
+    const beat = fr.beat ?? 0;
+    if (beat > 0.2) {   // a beat: a pulse of light, a breath of flame off his shoulders, the city's windows answer softly
+      this.glowPulse = Math.max(this.glowPulse, beat * 0.8 * k * this.wonW); this.scene.world.beat(0.32 * beat * k * this.wonW);
+      if (!red) this.puff(heroW, Math.round(4 + 8 * beat * this.wonW));
+    }
+    if ((fr.downbeat ?? 0) > 0 && !red && this.shock < 0) this.shock = 0.55;   // a soft ring on the roof each bar
+    // highs: fine bright motes lift off him
+    if (!red && this.sparks.length < 300) { let n = e.high * this.wonW * 50 * dt; const j = joints(this.pose); while (n > Math.random()) { n -= 1; const q = Math.random() < 0.5 ? headCenter(this.pose, j) : j.S0;
+      this.sparks.push({ kind: 'flame', x: heroW + (q[0] + (Math.random() - 0.5) * 16) * HS, y: LEDGE + (q[1] + (Math.random() - 0.5) * 8) * HS, vx: (Math.random() - 0.5) * 20, vy: -90 - 120 * e.high, life: 0.5 + Math.random() * 0.6, age: 0, r: 0.5 + Math.random() * 0.5, seed: Math.random() * 100 }); } }
+  }
+  /** how strongly the won aura burns this frame */
+  private wonGlow() { const e = this.env; return this.wonW * (0.42 + 0.75 * e.bass + 0.22 * e.level + 0.08 * Math.sin(this.mover.t * 1.3)); }
+
+  /* ---------- the won-day moment ---------- */
+  private release(heroW: number) {
+    const sc = this.scene, j = joints(this.pose), cx = heroW + j.C[0] * HS, cy = LEDGE + j.C[1] * HS, n = sc.reduced ? 30 : 150;
+    sc.world.burst(this.heroX); this.shock = 0; this.beam = 1; this.beatT = 0; this.beats = 0; this.glowPulse = 1;
+    if (!sc.reduced) this.shake.v += 48;
+    for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.9, v = 140 + Math.random() * 330;
+      this.sparks.push({ kind: 'burst', x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.85, life: 1.2 + Math.random() * 1.8, age: 0, r: 0.6 + Math.random() * 1.6, seed: Math.random() * 100 }); }
+    if (this.sparks.length > 420) this.sparks.splice(0, this.sparks.length - 420);
+    this.kick(heroW, 2.2, 60); this.dayWon = true; this.onBurst?.();
+  }
+  /** a small breath of sparks on each beat */
+  private puff(heroW: number, n: number) {
+    const j = joints(this.pose); for (let i = 0; i < n; i++) this.sparks.push({ kind: 'flame', x: heroW + (j.C[0] + (Math.random() - 0.5) * 30) * HS, y: LEDGE + (j.C[1] + Math.random() * 20) * HS, vx: (Math.random() - 0.5) * 40, vy: -60 - Math.random() * 80, life: 0.6 + Math.random() * 0.6, age: 0, r: 0.8 + Math.random(), seed: Math.random() * 100 });
+  }
+  private sparkStep(d: number, heroW: number) {
+    const m = this.mover, c = m.cel, j = joints(this.pose), cx = heroW + j.C[0] * HS, cy = LEDGE + (j.C[1] + 6) * HS, lim = this.scene.reduced ? 60 : 420;
+    if (d > 0 && this.sparks.length < lim) {
+      // charging: specks drawn in from the air around him
+      let k = c.charge * (m.power && !m.power.fired ? 70 : 0) * d; while (k > Math.random()) { k -= 1; const a = Math.random() * Math.PI * 2, r = 110 + Math.random() * 90;
+        this.sparks.push({ kind: 'in', x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.8, vx: 0, vy: 0, life: 2, age: 0, r: 0.5 + Math.random() * 0.9, seed: Math.random() * 100 }); }
+      // the aura: flames lifting off his body
+      const pts = [j.C, j.S0, j.E1, j.E2, j.W1, j.W2, j.P, j.K1, j.K2, headCenter(this.pose, j)];
+      k = (c.aura * 110 + this.wonW * (34 + 90 * this.env.mid) * (this.scene.reduced ? 0 : 1)) * d; while (k > Math.random()) { k -= 1; const q = pts[Math.floor(Math.random() * pts.length)];
+        this.sparks.push({ kind: 'flame', x: heroW + (q[0] + (Math.random() - 0.5) * 10) * HS, y: LEDGE + (q[1] + (Math.random() - 0.5) * 10) * HS, vx: (Math.random() - 0.5) * 30, vy: -40 - Math.random() * 70, life: 0.45 + Math.random() * 0.7, age: 0, r: 0.9 + Math.random() * 1.5, seed: Math.random() * 100 }); }
+    }
+    for (let i = this.sparks.length - 1; i >= 0; i--) { const s = this.sparks[i]; s.age += d; if (s.age > s.life) { this.sparks.splice(i, 1); continue; }
+      if (s.kind === 'in') {   // pulled in harder the closer it gets; gone when it reaches him
+        const dx = cx - s.x, dy = cy - s.y, r = Math.hypot(dx, dy) || 1, a = 900 / Math.max(0.35, r / 60); s.vx += (dx / r * a - s.vx * 1.5) * d; s.vy += (dy / r * a - s.vy * 1.5) * d; if (r < 12) { this.sparks.splice(i, 1); continue; }
+      } else {   // air drag, then rising warm air and a little turbulence
+        const drag = Math.exp(-d * (s.kind === 'burst' ? 2.1 : 1.2)); s.vx = s.vx * drag + noise(s.seed + s.age * 1.3, 7) * 90 * d; s.vy = s.vy * drag - (s.kind === 'burst' ? 70 : 40) * d;
+      }
+      s.x += s.vx * d; s.y = Math.min(LEDGE + 2, s.y + s.vy * d);
+    }
+  }
+  private sparkDraw(ctx: CanvasRenderingContext2D, sc: Scene, behind: boolean) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    for (const s of this.sparks) { if ((s.kind === 'flame' || (s.kind === 'burst' && s.age < 0.22)) !== behind) continue; const k = s.age / s.life, x = sc.heroX + s.x - sc.cam.x, y = s.y;
+      const a = s.kind === 'in' ? Math.min(1, s.age * 3) * 0.8 : (1 - k) * (s.kind === 'burst' ? 0.95 : 0.7) * (0.75 + 0.25 * Math.sin(s.seed + s.age * 30));
+      const hot = s.kind === 'flame' ? 1 - k : 1 - k * 0.7, col = `${255},${Math.round(150 + 90 * hot)},${Math.round(70 + 120 * hot * hot)}`;
+      const r = s.r * (s.kind === 'flame' ? 1.4 - k * 0.8 : 1);
+      if (s.kind === 'burst' && k < 0.5) { ctx.strokeStyle = `rgba(${col},${a * 0.6})`; ctx.lineWidth = r * 0.9; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - s.vx * 0.022, y - s.vy * 0.022); ctx.stroke(); }
+      ctx.fillStyle = `rgba(${col},${a})`; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+    ctx.restore();
+  }
+  /** light the moment throws: a warm bloom around him, a pillar of light, a pool on the roof, and the shockwave along it */
+  private light(ctx: CanvasRenderingContext2D, p: Pose, glow: number) {
+    const j = joints(p), cx = this.heroX + j.C[0] * HS, cy = LEDGE + (j.C[1] + 4) * HS;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    let g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 120 + 120 * glow); g.addColorStop(0, `rgba(255,214,160,${0.38 * glow})`); g.addColorStop(0.4, `rgba(255,140,80,${0.16 * glow})`); g.addColorStop(1, 'rgba(255,110,70,0)');
+    ctx.fillStyle = g; ctx.fillRect(cx - 260, cy - 260, 520, 520);
+    if (this.beam > 0.01) { const bw = 26 + 40 * (1 - this.beam); g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0); g.addColorStop(0, 'rgba(255,200,140,0)'); g.addColorStop(0.5, `rgba(255,226,180,${0.42 * this.beam})`); g.addColorStop(1, 'rgba(255,200,140,0)'); ctx.fillStyle = g; ctx.fillRect(cx - bw, -200, bw * 2, cy + 200); }
+    g = ctx.createRadialGradient(cx, LEDGE, 0, cx, LEDGE, 110); g.addColorStop(0, `rgba(255,190,120,${0.42 * glow})`); g.addColorStop(1, 'rgba(255,170,110,0)'); ctx.save(); ctx.translate(cx, LEDGE); ctx.scale(1, 0.16); ctx.translate(-cx, -LEDGE); ctx.fillStyle = g; ctx.fillRect(cx - 120, LEDGE - 120, 240, 240); ctx.restore();
+    if (this.shock >= 0) { const u = this.shock / 1.2, r = 20 + 300 * (1 - (1 - u) ** 3), a = (1 - u) ** 2;
+      ctx.strokeStyle = `rgba(255,214,170,${0.75 * a})`; ctx.lineWidth = 3 * (1 - u) + 0.6; ctx.beginPath(); ctx.ellipse(cx, LEDGE + 2, r, r * 0.11, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,170,110,${0.3 * a})`; ctx.lineWidth = 9 * (1 - u); ctx.beginPath(); ctx.ellipse(cx, LEDGE + 2, r * 0.92, r * 0.1, 0, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.restore();
+  }
+  /** the aura hugging his outline: his own silhouette, tinted, blurred and slightly larger, added behind him */
+  private silhouetteGlow(ctx: CanvasRenderingContext2D, dx: number, dy: number, glow: number, z: number) {
+    const g = this.g3x, w = this.g3.width, h = this.g3.height;
+    g.globalCompositeOperation = 'copy'; g.drawImage(this.hc, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgb(255,170,90)'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; const W = this.hc.width, Hh = this.hc.height;
+    const swell = this.env.bass * this.wonW * 0.06; for (const [s0, a] of [[1.06, 0.9], [1.16, 0.45], [1.34, 0.22]] as const) { const s = s0 + swell; ctx.globalAlpha = Math.min(1, glow * a); ctx.drawImage(this.g3, dx - (W * (s - 1)) / 2, dy - (Hh * (s - 1)) / 2 - Hh * (s - 1) * 0.2, W * s, Hh * s); }
+    ctx.restore();
+  }
+  /** the eye: a slit of light that cuts the dark head, with a small halo */
+  private eyeLight(ctx: CanvasRenderingContext2D, dx: number, dy: number, z: number) {
+    const [ex, ey, tx, ty] = this.eyePt, x = dx + ex, y = dy + ey, a = Math.atan2(ty - ey, tx - ex), S = this.S * z * HS, br = this.mover.face.brow;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x, y, 0, x, y, 9 * S); g.addColorStop(0, `rgba(255,214,160,${0.55 * this.eye})`); g.addColorStop(1, 'rgba(255,160,90,0)'); ctx.fillStyle = g; ctx.fillRect(x - 9 * S, y - 9 * S, 18 * S, 18 * S);
+    ctx.translate(x, y); ctx.rotate(a - 0.18 * br); ctx.fillStyle = `rgba(255,244,222,${this.eye})`; ctx.beginPath(); ctx.ellipse(0.4 * S, 0, 1.9 * S, (0.75 - 0.3 * br) * S, 0, 0, 7); ctx.fill();
+    ctx.restore();
   }
   /** him on his own canvas: the silhouette, the cloth, sky on his upper planes, a crisp rim and a soft wrap of light */
-  private render(p: Pose, z: number, dt: number, side: number, rimCol: string, wrapCol: string, rimA: number) {
-    const k = this.S * HS * z, rx = HC.rx * k, ry = HC.ry * k, toU = (d: DOMPoint): V => [(d.x - rx) / k, (d.y - ry) / k], hx = this.hx, hc = this.hc, m = this.mover;
+  /**
+   * opts.center: a point on him (his own units, feet at 0,0) to put in the middle of the canvas, for close-ups where
+   * the whole body won't fit at that size. opts.face: how much warm light falls on his face (0 to 1): a broad band on
+   * the edges that face forward, strongest at the head, so the profile, brow, nose, lips and jaw read.
+   */
+  private render(p: Pose, z: number, dt: number, side: number, rimCol: string, wrapCol: string, rimA: number, opts: { center?: V; face?: number } = {}) {
+    const k = this.S * HS * z, rx = opts.center ? this.hc.width / 2 - opts.center[0] * k : HC.rx * k, ry = opts.center ? this.hc.height * 0.5 - opts.center[1] * k : HC.ry * k, toU = (d: DOMPoint): V => [(d.x - rx) / k, (d.y - ry) / k], hx = this.hx, hc = this.hc, m = this.mover;
     hx.setTransform(1, 0, 0, 1, 0, 0); hx.clearRect(0, 0, hc.width, hc.height); hx.setTransform(k, 0, 0, k, rx, ry);
-    const pts = drawHero(hx, p, m.soft), pin = toU(pts.knot), head = toU(pts.head), C = toU(pts.C), P = toU(pts.P);
+    const pts = drawHero(hx, p, m.soft); this.eyePt = [pts.eye.x, pts.eye.y, pts.eyeTip.x, pts.eyeTip.y]; const pin = toU(pts.knot), head = toU(pts.head), C = toU(pts.C), P = toU(pts.P);
     if (!this.tailsInit) { for (const t of this.tails) t.ch.p.forEach((q, i) => { q.x = q.px = pin[0] - i * 2.6; q.y = q.py = pin[1] + i * 1.6; }); this.tailsInit = true; }
     const tt = m.t, air: V = [-95 - 90 * Math.max(0, noise(tt * 0.45, 9)) - 30 * noise(tt * 1.7, 10) - m.v, -12 * noise(tt * 0.9, 11) - 10];
     const n = Math.max(1, Math.ceil(dt * 240)), h = Math.max(1e-4, dt / n);
@@ -110,9 +250,22 @@ export class HeroView implements HeroHook {
     hx.globalAlpha = rimA; hx.drawImage(r1, 0, 0);
     r2x.globalCompositeOperation = 'copy'; r2x.drawImage(hc, 0, 0, w2, h2); r2x.globalCompositeOperation = 'source-in'; r2x.fillStyle = wrapCol; r2x.fillRect(0, 0, w2, h2);
     r2x.globalCompositeOperation = 'destination-out'; r2x.drawImage(hc, -side * d2 / 2, 0.35 * d2 / 2, w2, h2);
-    r2x.filter = `blur(${0.8 * this.S * z}px)`; r2x.globalCompositeOperation = 'copy'; r2x.drawImage(r2, 0, 0); r2x.filter = 'none';
     r2x.globalCompositeOperation = 'destination-in'; r2x.drawImage(hc, 0, 0, w2, h2);
     hx.globalAlpha = 0.22 * rimA; hx.drawImage(r2, 0, 0, hc.width, hc.height); hx.globalAlpha = 1; hx.globalCompositeOperation = 'source-over';
+    const fl = opts.face ?? 0;
+    if (fl > 0.01) {   // light on the face: a wide forward-facing band, softened, kept to the head and neck
+      const dF = 3.4 * this.S * z;
+      r2x.globalCompositeOperation = 'copy'; r2x.drawImage(hc, 0, 0, w2, h2); r2x.globalCompositeOperation = 'source-in'; r2x.fillStyle = 'rgb(255,196,150)'; r2x.fillRect(0, 0, w2, h2);
+      r2x.globalCompositeOperation = 'destination-out'; r2x.drawImage(hc, -dF / 2, -0.15 * dF / 2, w2, h2);
+      r2x.globalCompositeOperation = 'destination-in'; r2x.drawImage(hc, 0, 0, w2, h2);
+      const hd = pts.head, R0 = 26 * k / 2, gm = r2x.createRadialGradient(hd.x / 2 + 4 * k / 2, hd.y / 2 + 2 * k / 2, 0, hd.x / 2 + 4 * k / 2, hd.y / 2 + 2 * k / 2, R0);
+      gm.addColorStop(0, 'rgba(0,0,0,1)'); gm.addColorStop(0.55, 'rgba(0,0,0,0.6)'); gm.addColorStop(1, 'rgba(0,0,0,0)'); r2x.fillStyle = gm; r2x.fillRect(0, 0, w2, h2);
+      r2x.globalCompositeOperation = 'source-over';
+      hx.globalCompositeOperation = 'source-atop'; hx.globalAlpha = Math.min(1, fl * 0.85); hx.drawImage(r2, 0, 0, hc.width, hc.height);
+      // the planes of the face catching the light: cheekbone and brow, very faint
+      const ck = pts.cheek, g2 = hx.createRadialGradient(ck.x, ck.y, 0, ck.x, ck.y, 4.2 * k); g2.addColorStop(0, `rgba(255,190,140,${0.22 * fl})`); g2.addColorStop(1, 'rgba(255,190,140,0)');
+      hx.globalAlpha = 1; hx.fillStyle = g2; hx.fillRect(ck.x - 5 * k, ck.y - 5 * k, 10 * k, 10 * k); hx.globalCompositeOperation = 'source-over';
+    }
     return { rx, ry };
   }
   /** dust: kicked up by footstrikes, the roll and landings; slowed by the air, settling under gravity */

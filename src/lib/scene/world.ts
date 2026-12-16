@@ -10,7 +10,8 @@ import type { WorldState } from '../measures';
 export interface View { S: number; Wv: number; ox: number; }   // px per unit, visible width in units, side margin against the 393-wide frame
 type Haze = [string, number, number, number, number];
 interface Spec { tw: number; y0: number; y1: number; p: number; depth: number; blur: number; gen: (x: C2, TW: number) => void; post?: (x: C2, TW: number) => void; haze?: Haze; mot?: [number, number]; rim?: [string, number, number]; casters?: [number, number, number][] }
-export interface Band { spec: Spec; TW: number; base: HTMLCanvasElement; rimL: HTMLCanvasElement | null; rimR: HTMLCanvasElement | null }
+/** glow: the band's window light alone, so the city can flare and pulse live without re-baking */
+export interface Band { spec: Spec; TW: number; base: HTMLCanvasElement; rimL: HTMLCanvasElement | null; rimR: HTMLCanvasElement | null; glow: HTMLCanvasElement | null }
 
 /* ---------- baking ---------- */
 function bake(spec: Spec, S: number, P: Palette): Band {
@@ -28,7 +29,9 @@ function bake(spec: Spec, S: number, P: Palette): Band {
   // window glow blooms into the layer itself, so it travels with its building
   x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.filter = `blur(${3 * S}px)`; x.globalAlpha = 0.7; x.drawImage(g, 0, 0); x.filter = `blur(${0.8 * S}px)`; x.globalAlpha = 0.4; x.drawImage(g, 0, 0); x.restore();
   const crop = (src: HTMLCanvasElement) => { const [o, ox] = canvas(twPx, hPx); if (spec.blur > 0) ox.filter = `blur(${spec.blur * S}px)`; ox.drawImage(src, -twPx, 0); return o; };
-  return { spec, TW, base: crop(c), rimL: rimL && crop(rimL), rimR: rimR && crop(rimR) };
+  let glow: HTMLCanvasElement | null = null;
+  if (spec.depth < 1) { const [o, ox] = canvas(twPx, hPx); ox.filter = `blur(${1.6 * S}px)`; ox.drawImage(g, -twPx, 0); ox.filter = 'none'; ox.globalCompositeOperation = 'lighter'; ox.drawImage(g, -twPx, 0); glow = o; }
+  return { spec, TW, base: crop(c), rimL: rimL && crop(rimL), rimR: rimR && crop(rimR), glow };
 }
 /** the edges that face the sun, as a thin band of light: dir 1 lights right-hand edges (for things left of the sun) */
 function rimOf(c: HTMLCanvasElement, dir: number, rim: [string, number, number], S: number, y0: number, P: Palette) {
@@ -188,7 +191,16 @@ export class World {
   v!: View; P!: Palette; bands: Band[] = []; far!: Band; midFar!: Band; mid!: Band; near!: Band; ledge!: Band; plant!: Band;
   sky!: HTMLCanvasElement; floor!: HTMLCanvasElement; grade!: HTMLCanvasElement; vignette!: HTMLCanvasElement; grainPat!: CanvasPattern;
   light!: HTMLCanvasElement; lightX!: C2; marks: Mark[] = []; stars: WorldState['stars'] = [];
-  birds = [[112, 470, 3.2, 0], [124, 462, 2.6, 1.3], [131, 474, 2.2, 2.1], [96, 482, 1.8, 0.7]].map(([x, y, s, ph]) => ({ x, y, s, ph }));
+  birds = [[112, 470, 3.2, 0], [124, 462, 2.6, 1.3], [131, 474, 2.2, 2.1], [96, 482, 1.8, 0.7]].map(([x, y, s, ph]) => ({ x, y, s, ph, vx: 0, vy: 0 }));
+  /** the city answering a celebration: excite flares every window, the wave runs outward from him, beats pulse the lights */
+  excite = 0; pulse = 0; wave: { x: number; r: number } | null = null;
+  /** the moment of release: every window flares, a wave of light runs out from x (view units), beacons flare, birds scatter */
+  burst(x: number) {
+    this.excite = 1.25; this.wave = { x, r: 0 }; for (const m of this.marks) m.boost = 1;
+    for (const b of this.birds) { b.vx = -(70 + Math.random() * 90); b.vy = -(50 + Math.random() * 60); }
+  }
+  /** a beat of the music: the windows pulse (k 0 to 1) */
+  beat(k: number) { this.pulse = Math.max(this.pulse, k); }
 
   build(v: View, P: Palette, ctx: C2) {
     this.v = v; this.P = P; const S = v.S, sp = specs(P);
@@ -233,7 +245,12 @@ export class World {
       if (changed) m.dirty = true;
       m.boost = Math.max(0, m.boost - dt * 0.45);
     }
-    for (const b of this.birds) { b.x -= dt * 7; b.ph += dt * 7.5; if (b.x < -20) b.x = this.v.Wv - this.v.ox * 2 + 40 + Math.random() * 60; }
+    for (const b of this.birds) {
+      const flee = Math.abs(b.vx) > 1; b.x += (flee ? b.vx : -7) * dt; b.y += b.vy * dt; b.vy *= Math.exp(-dt * 0.8); b.vx *= Math.exp(-dt * 0.25); b.ph += dt * (flee ? 16 : 7.5);
+      if (b.x < -20 || b.y < -20) { b.x = this.v.Wv - this.v.ox * 2 + 40 + Math.random() * 60; b.y = 462 + Math.random() * 22; b.vx = 0; b.vy = 0; }
+    }
+    this.excite *= Math.exp(-dt / 1.4); this.pulse *= Math.exp(-dt / 0.22);
+    if (this.wave) { this.wave.r += dt * 520; if (this.wave.r > this.v.Wv + 500) this.wave = null; }
   }
   private drawLights(m: Mark) {
     const S = this.v.S;
@@ -315,12 +332,23 @@ export class World {
     this.layerT(ctx, cam, b.spec.depth); const { Wv, ox } = this.v, TW = b.TW, hb = b.spec.y1 - b.spec.y0, off = (((cam.x * b.spec.p) % TW) + TW) % TW;
     const tiles = (img: HTMLCanvasElement) => { for (let t = -1; t * TW - off + ox < Wv + 60; t++) { const sx = t * TW - off + ox; if (sx + TW < -60) continue; ctx.drawImage(img, sx, b.spec.y0, TW, hb); } };
     tiles(b.base);
+    this.flare(ctx, b, tiles);
     if (!b.rimL || !b.rimR) return;
     const a0 = b.spec.rim![2];
     for (const [d0, d1, a] of STRIPS) {
       ctx.save(); ctx.beginPath(); ctx.rect(lightX - d1, b.spec.y0, d1 - d0, hb); ctx.clip(); ctx.globalAlpha = a * a0; tiles(b.rimR); ctx.restore();
       ctx.save(); ctx.beginPath(); ctx.rect(lightX + d0, b.spec.y0, d1 - d0, hb); ctx.clip(); ctx.globalAlpha = a * a0; tiles(b.rimL); ctx.restore();
     }
+  }
+  /** live window light on top of the baked band: an overall flare, the beat's pulse, and the wave's bright ring */
+  private flare(ctx: C2, b: Band, tiles: (img: HTMLCanvasElement) => void) {
+    if (!b.glow) return; const base = Math.min(1.1, this.excite * 0.55 + this.pulse * 0.4), hb = b.spec.y1 - b.spec.y0;
+    if (base < 0.01 && !this.wave) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    if (base > 0.01) { ctx.globalAlpha = Math.min(1, base); tiles(b.glow); }
+    if (this.wave) { const { x, r } = this.wave, a = 0.9 * Math.max(0, 1 - r / (this.v.Wv + 400));
+      for (const sx of [x - r - 46, x + r - 8]) { ctx.save(); ctx.beginPath(); ctx.rect(sx, b.spec.y0, 54, hb); ctx.clip(); ctx.globalAlpha = a; tiles(b.glow); tiles(b.glow); ctx.restore(); } }
+    ctx.restore();
   }
   /** the beacon burns in its North Star's colour, brighter with each stage, flaring when a new one is reached */
   private beacon(ctx: C2, x: number, y: number, m: Mark) {
