@@ -168,6 +168,27 @@ export function jogPose(phi: number, swing = 1, flow = true): Pose {
 }
 
 /* ---------- the roll ---------- */
+/**
+ * The walk: a long stance with a moment of double support, the body vaulting over each nearly straight leg (so the
+ * pelvis is highest mid-stance and lowest as the feet change), heel strike to toe-off, arms swinging against the legs.
+ * conf 0..1: walking taller after a won day (chest up, chin up).
+ */
+export const WALK_T = 1.1, W_STANCE = 0.62, WXF = 21, WXB = -29, W_STRIDE = (WXF - WXB) / W_STANCE, WALK_V = W_STRIDE / WALK_T;
+function walkFoot(psi: number): { A: V; ft: number } {
+  if (psi < W_STANCE) { const u = psi / W_STANCE, hl = smooth01((u - 0.6) / 0.4); return { A: [lerp(WXF, WXB, u), -B.sole - 7 * hl], ft: lerp(10, 0, smooth01(u / 0.18)) - 30 * hl }; }
+  const u = (psi - W_STANCE) / (1 - W_STANCE), e = smooth01(u);
+  return { A: [lerp(WXB, WXF, e), -B.sole - lerp(7, 0, e) - 9 * Math.sin(Math.PI * u)], ft: lerp(-30, 10, smooth01(u * 1.25)) };
+}
+export function walkPose(phi: number, conf = 0): Pose {
+  const f1 = walkFoot(phi % 1), f2 = walkFoot((phi + 0.5) % 1), L = (B.th + B.sl) * 0.985;
+  const reach = (hx: number, A: V) => -A[1] + Math.sqrt(Math.max(0, L * L - (A[0] - hx) ** 2)), h1 = reach(2.8, f1.A), h2 = reach(-3.2, f2.A);
+  const h = -2 * Math.log(Math.exp(-h1 / 2) + Math.exp(-h2 / 2));   // a soft minimum: the stance leg holds him up
+  const ph = 4 * Math.PI * phi, base: Pose = { px: 0, py: -h, sp: 179 + 4 * conf + 0.8 * Math.sin(ph + 1), bd: -2.5 * conf, nk: 175 + 5 * conf, look: -6 - 12 * conf + 1.2 * Math.sin(ph), ua1: 0, fa1: 0, ua2: 0, fa2: 0, th1: 0, sh1: 0, ft1: f1.ft, th2: 0, sh2: 0, ft2: f2.ft, rot: 0, s1: -0.4 * conf, s2: -0.4 * conf };
+  const j = joints(base); [base.th1, base.sh1] = ik(j.HF, f1.A); [base.th2, base.sh2] = ik(j.HB, f2.A);
+  const sw = Math.cos(2 * Math.PI * phi), arm = (f: number): [number, number] => { const ua = 3 + 17 * f * (f > 0 ? 0.8 : 1.05); return [ua, ua + 12 + 16 * Math.max(0, f)]; };
+  [base.ua1, base.fa1] = arm(-sw); [base.ua2, base.fa2] = arm(sw); base.g1 = base.g2 = 0.3;
+  return base;
+}
 const DIVE: Pose = { px: 6, py: -56, sp: 148, nk: 150, look: 12, ua1: 118, fa1: 122, ua2: 100, fa2: 104, th1: 78, sh1: -14, ft1: 0, th2: -22, sh2: -52, ft2: -30, rot: 0 };
 const TUCK: Pose = { px: 0, py: -17, sp: 180, nk: 158, look: 24, ua1: 42, fa1: 128, ua2: 30, fa2: 118, th1: 124, sh1: 8, ft1: -24, th2: 114, sh2: -2, ft2: -24, rot: 0 };
 const SQUAT: Pose = grounded({ px: -4, py: 0, sp: 166, nk: 168, look: 2, ua1: 46, fa1: 92, ua2: 28, fa2: 80, th1: 98, sh1: -24, ft1: 0, th2: 84, sh2: -38, ft2: -8, rot: 0 });
@@ -223,8 +244,12 @@ const LOOKS = [-26, -10, -30, 8, -18, -4];
 /** everything that moves him: speed and acceleration, stride phase, springs for the loose parts, the roll and the float */
 /** how strongly the chest answers the pelvis's bounce (ky) and his forward acceleration (ka); tuned by eye */
 export const FLOW = { ky: 0.3, ka: 4, k: 1 };   // k scales the whole pass (the flow test page has a control for it)
-/** the won-day moment's timeline (seconds of his time; the release is on a beat, 1.5 s after the moment starts) */
-export const P_CHARGE = 0.9, P_FIRE = 1.5, P_SETTLE = 3.6, P_END = 1.1;
+/**
+ * The won-day moment's timeline, in real seconds. It slows in M_SLOW before the snap (taking M_IN to reach M_MIN speed),
+ * and the snap lands on `snap` (the song's downbeat when there is one). After it he walks on for M_AFTER (short) or
+ * M_AFTER_FULL (something unlocked), then stops.
+ */
+export const M_SLOW = 1.5, M_IN = 0.6, M_MIN = 0.3, M_SNAP = 2.6, M_AFTER = 2.4, M_AFTER_FULL = 3.6;
 /** the relaxed hand and the fist, point for point (14 each) so one blends into the other */
 const HAND_OPEN: V[] = [[-0.6, -2.3], [2.0, -3.1], [4.2, -4.3], [5.4, -4.0], [5.6, -3.0], [8.4, -2.6], [11.2, -2.1], [12.6, -0.9], [12.2, 0.4], [11.4, 0.6], [11.6, 1.4], [10.2, 2.5], [5.4, 2.9], [-0.6, 2.3]];
 const HAND_FIST: V[] = [[-0.6, -2.4], [1.8, -3.2], [3.8, -3.8], [5.8, -3.8], [6.6, -3.3], [7.8, -2.9], [8.7, -1.8], [8.9, 0.2], [8.5, 1.8], [7.9, 2.6], [7.0, 3.2], [5.8, 3.4], [3.0, 3.1], [-0.6, 2.4]];
@@ -236,10 +261,15 @@ export class Mover {
   chest = new Spring(0, 2.6, 0.32); neck = new Spring(175, 3.2, 0.5); hand = [new Spring(0, 3.6, 0.45), new Spring(0, 3.6, 0.45)];
   elbow = [new Spring(11, 3.6, 0.55), new Spring(10, 3.6, 0.55)];
   prevPy = 0; prevVy = 0; strideVar = 1; strideVarT = 1; nodT = 0;
-  /** the won-day moment: gather, charge, release on the beat, the aura, settle */
-  power: { t: number; fired: boolean } | null = null;
-  /** what the view needs from the moment: how charged he is, the aura's strength, the camera's push-in and the world's dimming */
-  cel = { charge: 0, aura: 0, zoom: 0, dim: 0 }; face = { eye: 0, jaw: 0, brow: 0 };
+  /** the won-day moment: he walks, time slows, his eyes light, the snap. ts is the time speed it asks for (1 = normal) */
+  power: { t: number; snap: number; full: boolean; fired: boolean; ts: number; end: number } | null = null;
+  /**
+   * what the view needs from the moment: charge (the light rising in him), aura, the camera's push-in, the world's
+   * dimming, tape (how far the music has slowed, 0..1) and flash (the snap, 1 then fading)
+   */
+  cel = { charge: 0, aura: 0, zoom: 0, dim: 0, tape: 0, flash: 0 }; face = { eye: 0, jaw: 0, brow: 0 };
+  /** walking: wanted, its phase, the blend from jog to walk (1 = walking) and how tall he walks */
+  wantWalk = false; phiW = 0; gw = 0; conf = 0;
   constructor(seed = 7) { this.rand = rng(seed); }
   mode: Mode = 'idle'; t = 0; v = 0; a = 0; phi = 0; ground = 0; e = 0; breath = 0; wantJog = false; pendingRoll = false; reduced = false;
   lean = new Spring(0, 2.4, 0.75); arms = [new Spring(13, 4.2, 0.5), new Spring(24, 5.4, 0.42), new Spring(-16, 4.2, 0.5), new Spring(-6, 5.4, 0.42)];
@@ -256,9 +286,13 @@ export class Mover {
   /** an action toward a North Star: run toward its landmark for a few seconds */
   run(seconds: number) { if (this.fl || this.down || this.flip) return; this.wantJog = true; this.mode = 'jog'; this.runUntil = this.t + seconds; }
   /** a won day is the power moment (no jump); a kept week flips */
-  celebrate(kind: 'day' | 'week') { if (this.down || this.fl || this.power) return; if (kind === 'week') this.startFlip(); else { this.wantJog = false; this.runUntil = 0; this.power = { t: 0, fired: false }; } }
-  /** a tap during the moment skips to its end */
-  skip() { if (this.power && this.power.t < P_SETTLE) { this.power.t = P_SETTLE; this.slowT = 0; if (!this.power.fired) this.power.fired = true; } }
+  celebrate(kind: 'day' | 'week', o: { snap?: number; full?: boolean } = {}) {
+    if (this.down || this.fl || this.power) return; if (kind === 'week') { this.startFlip(); return; }
+    this.wantJog = false; this.runUntil = 0; this.wantWalk = true; const snap = clamp(o.snap ?? M_SNAP, 1.8, 4.6);
+    this.power = { t: 0, snap, full: !!o.full, fired: false, ts: 1, end: snap + (o.full ? M_AFTER_FULL : M_AFTER) };
+  }
+  /** a tap during the moment: before the snap, it snaps now; after it, he stops soon */
+  skip() { const W = this.power; if (!W) return; if (W.t < W.snap) W.t = W.snap; W.end = Math.min(W.end, W.t + 1.2); this.slowT = 0; }
   /** a landmark reached a stage: he looks up at it */
   lookUp(seconds = 2.8) { this.lookUntil = this.t + seconds; this.nextGlance = this.lookUntil + 2; }
   /** a logged run or hard session: he's breathing hard for a while */
@@ -269,7 +303,7 @@ export class Mover {
   /** the first easy action after a break: he gets up */
   rise() { if (this.down && this.down.st !== 'rise') this.down = { st: 'rise', t: 0, from: this.last, hit: false }; }
   /** after a celebration the world slows for a moment, then picks up again (1 = normal speed) */
-  get timeScale() { if (this.reduced || this.slowT <= 0) return 1; return this.slowT > 0.7 ? 0.35 : lerp(1, 0.35, this.slowT / 0.7); }
+  get timeScale() { if (this.reduced) return 1; if (this.power) return this.power.ts; if (this.slowT <= 0) return 1; return this.slowT > 0.7 ? 0.35 : lerp(1, 0.35, this.slowT / 0.7); }
   private startFlip() { if (this.flip || this.roll || this.fl) return; this.wantJog = false; this.runUntil = 0; this.flip = { st: 'load', t: 0, rot: 0, L: 0, T: 0.72, pivot0: 0, from: this.last }; }
 
   set(m: Mode) {
@@ -280,18 +314,20 @@ export class Mover {
   }
   private startRoll() { this.roll = { st: 'dive', t: 0, rot: 0, L: 0, from: this.last, dust: 0 }; this.pendingRoll = false; this.wantJog = true; this.mode = 'jog'; }
 
-  step(dt: number): Pose {
+  /** dt is his time (slowed in slow motion); real is the clock's, which the won-day moment keeps to so it lands on the beat */
+  step(dt: number, real = dt): Pose {
     this.t += dt; this.events = []; const t = this.t;
     // speed: a runner accelerates at about a third of g and brakes a little harder; jerk is limited, so starts and stops are smooth
     if (this.runUntil && this.t > this.runUntil && !this.roll && !this.pendingRoll) { this.wantJog = false; this.mode = 'idle'; this.runUntil = 0; }
     this.slowT = Math.max(0, this.slowT - dt);
-    const target = this.wantJog && !this.fl && !this.down && !this.flip && !this.power ? JOG_V : 0;
+    const go = (this.wantJog || this.wantWalk) && !this.fl && !this.down && !this.flip, target = go ? (this.wantWalk ? WALK_V : JOG_V) : 0;
+    this.gw += ((this.wantWalk ? 1 : this.wantJog ? 0 : this.gw) - this.gw) * (1 - Math.exp(-dt * 3));
     if (!this.roll || this.roll.st === 'dive' || this.roll.st === 'rise') {
       const aT = clamp((target - this.v) * 3.4, -0.42 * G, 0.36 * G); this.a += (aT - this.a) * (1 - Math.exp(-dt * 9));
       this.v = clamp(this.v + this.a * dt, 0, JOG_V * 1.2); if (Math.abs(target - this.v) < 1.5 && Math.abs(this.a) < 8) { this.v = target; this.a = 0; }
     }
     if (this.pendingRoll && this.v > 0.75 * JOG_V) this.startRoll();
-    const phi0 = this.phi; this.ground += this.v * dt; this.phi = (this.phi + this.v * dt / STRIDE_LEN) % 1;
+    const phi0 = this.phi, pw0 = this.phiW; this.ground += this.v * dt; this.phi = (this.phi + this.v * dt / STRIDE_LEN) % 1; this.phiW = (this.phiW + this.v * dt / W_STRIDE) % 1;
     const moving = this.v > 20 || !!this.roll; this.e = clamp(this.e + (moving ? dt / 22 : -dt / 45), 0, 1);
     this.breath += 2 * Math.PI * (0.27 + 0.36 * this.e) * dt;
 
@@ -306,10 +342,13 @@ export class Mover {
       look: this.look.x + noise(t * 0.4, 3) * 2 + this.e * 10, ua1: 13 + br * bAmp, fa1: 24 + br * bAmp * 1.2, ua2: -16 - br * bAmp * 0.7, fa2: -6 - br * bAmp * 0.7, hips: this.hips.x });
 
     // the jog, blended in by speed; arms swing harder while he accelerates
-    const w = smooth01(this.v / JOG_V); this.strideVar += (this.strideVarT - this.strideVar) * (1 - Math.exp(-dt * 4));
+    const gw = this.gw, w = smooth01(this.v / lerp(JOG_V, WALK_V, gw)); this.strideVar += (this.strideVarT - this.strideVar) * (1 - Math.exp(-dt * 4));
     const swing = (1 + 0.6 * clamp(this.a / (0.36 * G), 0, 1)) * (this.flow ? this.strideVar : 1);
-    let p = w <= 0.001 ? idle : w >= 0.999 ? jogPose(this.phi, swing, this.flow) : mix(idle, jogPose(this.phi, swing, this.flow), w);
-    if (w > 0.6 && !this.roll && (this.phi < phi0 || (phi0 < 0.5 && this.phi >= 0.5))) this.strike(w);
+    this.conf += ((this.power ? this.conf : 0) - this.conf) * (1 - Math.exp(-dt * 1.5));
+    const gait = () => gw < 0.001 ? jogPose(this.phi, swing, this.flow) : gw > 0.999 ? walkPose(this.phiW, this.conf) : mix(jogPose(this.phi, swing, this.flow), walkPose(this.phiW, this.conf), gw);
+    let p = w <= 0.001 ? idle : w >= 0.999 ? gait() : mix(idle, gait(), w);
+    if (gw < 0.5 && w > 0.6 && !this.roll && (this.phi < phi0 || (phi0 < 0.5 && this.phi >= 0.5))) this.strike(w);
+    if (gw >= 0.5 && w > 0.5 && (this.phiW < pw0 || (pw0 < 0.5 && this.phiW >= 0.5))) this.strike(0.4 * w, WXF + 4);
     // lean into acceleration and back against braking, as a body must to stay over its feet
     const leanT = this.roll || this.fl || this.flip || this.down || this.power ? 0 : Math.atan2(this.a, G) / D * 0.75; this.lean.step(leanT, dt);
     if (!this.roll) p = { ...p, sp: p.sp - this.lean.x, nk: p.nk - this.lean.x * 0.6 };
@@ -318,7 +357,7 @@ export class Mover {
     p = this.doFlip(p, idle, dt);
     p = this.doDown(p, idle, dt);
     p = this.doFloat(p, idle, dt);
-    p = this.doPower(p, idle, dt, br, bAmp);
+    p = this.doPower(p, dt, real);
 
     if (this.flow) p = this.doFlow(p, dt, br, bAmp);
     // the arm as a chain of bones (shoulder, elbow, wrist), each joint a spring. When a bone speeds up or stops, the
@@ -345,7 +384,7 @@ export class Mover {
     this.soft = { curl: [clamp(this.hairX.x - hd[0], -2.2, 2.2) - 0.6 * this.v / JOG_V, clamp(this.hairY.x - hd[1], -2.2, 2.2)], cloth: 0.9 * this.v / JOG_V + this.wob.x, ...this.face };
     this.last = p; return p;
   }
-  private strike(w: number) { this.events.push({ kind: 'step', x: XS + 4, power: w }); this.wob.v += 9; this.strideVarT = 1 + (this.rand() - 0.5) * 0.16 * FLOW.k; this.nodT = (this.rand() - 0.5) * 3 * FLOW.k; }
+  private strike(w: number, x = XS + 4) { this.events.push({ kind: 'step', x, power: w }); this.wob.v += 9; this.strideVarT = 1 + (this.rand() - 0.5) * 0.16 * FLOW.k; this.nodT = (this.rand() - 0.5) * 3 * FLOW.k; }
 
   /**
    * The flow pass. The chest is a mass on a spring above the lower back: the pelvis's vertical acceleration (each
@@ -355,7 +394,7 @@ export class Mover {
   private doFlow(p: Pose, dt: number, br: number, bAmp: number): Pose {
     if (this.reduced || dt <= 0) { this.chest.x = 0; this.chest.v = 0; this.neck.x = p.nk; return p; }
     const vy = (p.py - this.prevPy) / dt, ay = (vy - this.prevVy) / dt; this.prevPy = p.py; this.prevVy = vy;
-    const busy = !!(this.roll || this.flip || (this.down && this.down.st !== 'hold') || (this.power && this.power.t > P_FIRE - 0.05 && this.power.t < P_SETTLE));
+    const busy = !!(this.roll || this.flip || (this.down && this.down.st !== 'hold') || (this.power && this.power.fired && this.power.t < this.power.snap + 0.4));
     if (!busy) this.chest.v += -(clamp(ay, -6000, 6000) * FLOW.ky + this.a * FLOW.ka) * FLOW.k * dt;
     const run = smooth01(this.v / JOG_V), target = busy ? 0 : br * bAmp * 0.9 + run * 2.2 - this.e * 2;
     this.chest.step(target, dt); const bd = clamp(this.chest.x, -9, 9);
@@ -369,45 +408,33 @@ export class Mover {
   }
 
   /**
-   * The won-day moment, in place, no jump. Gather: knees bend, fists close at the chest, head down, the world dims.
-   * Charge: he trembles as the aura pulls in. Release (on the beat): chest thrown open, head back, fists driven down,
-   * eyes lit, a roar; the city answers. Then he breathes it out and settles, looking up.
+   * The won-day moment. He's walking. Time slows (the song slows with it, like tape), the camera comes in close, a light
+   * rises in him, his eyes catch, and on the beat it all snaps back to speed: he walks on taller, the eye light fading.
+   * Keeps to real time (`real`) so the snap lands where the page asked.
    */
-  private doPower(p: Pose, idle: Pose, dt: number, br: number, bAmp: number): Pose {
-    const W = this.power, c = this.cel, f = this.face;
-    const ease = (k: number) => 1 - Math.exp(-dt * k);
-    if (!W) { c.charge += (0 - c.charge) * ease(3); c.aura += (0 - c.aura) * ease(1.2); c.zoom += (0 - c.zoom) * ease(2); c.dim += (0 - c.dim) * ease(4); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
-    W.t += dt; const t = W.t, T = this.t;
-    const base = (o: Partial<Pose>, drop: number): Pose => plant({ ...idle, ...o, py: idle.py + drop });
-    const GATHER = base({ sp: 172, bd: 8, nk: 160, look: 30, ua1: -6, fa1: 138, ua2: -14, fa2: 128, c1: 2, c2: 2, s1: -1.2, s2: -1.2, g1: 1, g2: 1, h1: -10, h2: -10 }, 10);
-    const ROAR = base({ sp: 189, bd: -10, nk: 198, look: -44, ua1: -32, fa1: -22, ua2: -40, fa2: -30, c1: -3, c2: -3, s1: 2.4, s2: 2.4, g1: 1, g2: 1, h1: 8, h2: 8 }, -1);
-    const HOLD = base({ sp: 185, bd: -5 + br * bAmp * 2.4, nk: 186, look: -22, ua1: -8, fa1: 6, ua2: -12, fa2: 0, c1: -1.2, c2: -1.2, s1: 1.2 + br * 1.4, s2: 1.2 + br * 1.4, g1: 0.85, g2: 0.85 }, 0);
-    let q: Pose;
-    if (t < P_CHARGE) {   // gather
-      const u = smooth01(t / P_CHARGE); q = mix(p, GATHER, u);
-      c.charge = 0.35 * u; c.zoom = 0.5 * smooth01(t / P_FIRE); c.dim = 0.4 * u; f.brow = u * 0.6;
-    } else if (t < P_FIRE) {   // charge: deeper, trembling, the aura pulled in
-      const u = (t - P_CHARGE) / (P_FIRE - P_CHARGE), tr = (this.reduced ? 0 : 1.8) * u * u;
-      q = base({ ...GATHER, sp: (GATHER.sp - 2 * u) + tr * noise(T * 22, 31), bd: 9 + tr * noise(T * 19, 32), nk: GATHER.nk + tr * noise(T * 24, 33), ua1: GATHER.ua1 + tr * 1.5 * noise(T * 21, 34), ua2: GATHER.ua2 + tr * 1.5 * noise(T * 23, 35) }, 10 + 4 * u);
-      c.charge = 0.35 + 0.65 * u; c.zoom = 0.5 * smooth01(t / P_FIRE) + 0.12 * u; c.dim = 0.4 + 0.15 * u; f.brow = 0.6 + 0.4 * u; f.eye = 0.25 * u;
+  private doPower(p: Pose, dt: number, real: number): Pose {
+    const W = this.power, c = this.cel, f = this.face, ease = (k: number) => 1 - Math.exp(-real * k);
+    if (!W) { for (const k of ['charge', 'zoom', 'dim', 'tape', 'flash'] as const) c[k] += (0 - c[k]) * ease(3); c.aura += (0 - c.aura) * ease(1.2); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
+    W.t += real; const t = W.t, S = W.snap, s0 = Math.max(0.4, S - M_SLOW), s1 = s0 + M_IN;
+    if (t < S) {
+      const u = smooth01((t - s0) / M_IN);
+      W.ts = lerp(1, M_MIN, u); c.tape = u; c.dim = 0.32 * u; c.flash = 0; c.aura = 0;
+      c.zoom = 0.82 * smooth01((t - s0) / 1.1) + 0.08 * smooth01((t - s1) / (S - s1));
+      c.charge = smooth01((t - s1) / (S - s1));
+      // the eyes: a flicker of light, then they catch just before the beat
+      const e0 = S - 0.62, e1 = S - 0.2; f.eye = t < e0 ? 0 : t < e1 ? 0.3 * smooth01((t - e0) / 0.2) * (0.75 + 0.25 * Math.sin(t * 37)) : 0.3 + 0.7 * smooth01((t - e1) / 0.16);
+      f.brow = 0.7 * u; this.conf = 0.55 * u;
     } else {
-      if (!W.fired) {   // release: the impulse throws the arms and chest past the pose, and the world answers
-        W.fired = true; this.events.push({ kind: 'burst', x: 4, power: 1 }); if (!this.reduced) this.slowT = 1.25;
-        this.arms[0].v -= 160; this.arms[2].v -= 160; this.chest.v -= 60; this.drop.v -= 18;
-      }
-      const s = t - P_FIRE;
-      if (t < P_SETTLE) {
-        q = mix(ROAR, HOLD, smooth01((s - 0.55) / 1.1));
-        c.charge = Math.max(0, 1 - s * 3); c.aura = Math.min(1, s * 12) * (1 - 0.35 * smooth01((s - 0.8) / 1.2)); c.zoom = 0.62 + 0.1 * Math.exp(-s * 6) - 0.12 * smooth01((s - 0.6) / 1.2); c.dim = 0.55 * Math.exp(-s * 14);
-        f.eye = 1; f.jaw = 1 - smooth01((s - 0.45) / 0.5); f.brow = 1 - 0.5 * smooth01((s - 0.8) / 0.8);
-      } else {   // settle: breathe it out, hands open, look up
-        const u = smooth01((t - P_SETTLE) / P_END); q = mix(HOLD, { ...idle, g1: 0.35, g2: 0.35 }, u);
-        c.aura = 0.42 * (1 - u); c.zoom = 0.5 * (1 - u); c.dim = 0; f.eye = 1 - u; f.jaw = 0; f.brow = 0.5 * (1 - u);
-        if (u >= 1) { this.power = null; this.e = Math.max(this.e, 0.4); this.lookUp(2.5); }
-      }
+      if (!W.fired) { W.fired = true; this.events.push({ kind: 'burst', x: 4, power: 0.5 }); this.chest.v -= 45; this.arms[0].v -= 40; this.arms[2].v -= 40; }
+      const s = t - S;
+      W.ts = 1; c.tape = 0; c.flash = Math.exp(-s * 5); c.charge = Math.max(0, 1 - s * 2.5); c.dim = 0;
+      c.zoom = 0.3 * (1 - smooth01((s - 1.1) / 1.3)); c.aura = 0.38 * Math.exp(-s / 0.9);
+      f.eye = 1 - smooth01((s - 1.2) / 1.0); f.brow = 0.4 * (1 - smooth01(s / 1.5)); this.conf = 1;
+      if (t > W.end - 1.1) this.wantWalk = false;
+      if (t > W.end && this.v < 3) { this.power = null; this.wantWalk = false; this.e = Math.max(this.e, 0.2); this.lookUp(2.2); }
     }
-    if (this.reduced) c.zoom = 0;
-    return q;
+    if (this.reduced) { W.ts = 1; c.tape = 0; c.zoom = 0; c.flash = 0; }
+    return p;
   }
 
   private doRoll(p: Pose, dt: number): Pose {

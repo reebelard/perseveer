@@ -41,6 +41,7 @@ export class Band {
   private on = 0; // active deck
   private wall!: BiquadFilterNode;
   private air!: BiquadFilterNode;
+  private boom!: BiquadFilterNode; private hush!: BiquadFilterNode; private tapeAt: { pos: number; t: number } | null = null;
   private gLow!: GainNode; private gMid!: GainNode; private gHigh!: GainNode;
   private master!: GainNode;
   private analyser!: AnalyserNode;
@@ -72,9 +73,10 @@ export class Band {
     [this.gLow, this.gMid, this.gHigh].forEach((g) => g.connect(sum));
     this.wall = filter('lowpass', 360, 0.8);
     this.air = filter('highshelf', 6000); this.air.gain.value = 0;
+    this.boom = filter('lowshelf', 140); this.boom.gain.value = 0; this.hush = filter('lowpass', 20000, 0.5);
     this.master = ctx.createGain(); this.master.gain.value = 0;
     this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 1024; this.analyser.smoothingTimeConstant = 0.55;
-    sum.connect(this.wall).connect(this.air).connect(this.master).connect(ctx.destination);
+    sum.connect(this.wall).connect(this.boom).connect(this.hush).connect(this.air).connect(this.master).connect(ctx.destination);
     this.master.connect(this.analyser);
     this.setProgress(0, 0, false, true);
     this.watch = window.setInterval(() => this.tick(), 100);
@@ -191,6 +193,27 @@ export class Band {
     if (!this.ctx) return; const t = this.ctx.currentTime, f = this.wall.frequency, open = Math.max(0.5, at);
     f.cancelScheduledValues(t); f.setValueAtTime(Math.max(60, f.value), t); f.exponentialRampToValueAtTime(240, t + 0.35);
     f.setValueAtTime(240, t + open - 0.06); f.exponentialRampToValueAtTime(19000, t + open + 0.03);
+  }
+
+  /**
+   * The won-day slow-down, k 0..1 each frame: the song slows like tape (its pitch drops with it), goes muffled and
+   * heavier in the bass. snap() brings it back.
+   */
+  tape(k: number) {
+    if (!this.ctx) return;
+    if (k > 0.001 && !this.tapeAt) { this.tapeAt = { pos: this.decks[this.on].el.currentTime, t: performance.now() / 1000 }; this.decks.forEach((d) => ((d.el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = false)); }
+    if (!this.tapeAt) return;
+    const r = Math.round(this.rate * (1 - 0.24 * k) * 200) / 200; this.decks.forEach((d) => { if (d.el.playbackRate !== r) d.el.playbackRate = r; });
+    const t = this.ctx.currentTime; this.boom.gain.setTargetAtTime(11 * k, t, 0.03); this.hush.frequency.setTargetAtTime(20000 * Math.pow(700 / 20000, k), t, 0.03);
+  }
+  /** Back to speed on the beat: the song jumps to where it would be had it never slowed (the downbeat), the bass stays up a moment. */
+  snap() {
+    if (!this.ctx || !this.tapeAt) return; const el = this.decks[this.on].el;
+    const to = this.tapeAt.pos + (performance.now() / 1000 - this.tapeAt.t) * this.rate; this.tapeAt = null;
+    this.decks.forEach((d) => { d.el.playbackRate = this.rate; (d.el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true; });
+    if (el.duration && to < el.duration - 0.1) el.currentTime = to;
+    const t = this.ctx.currentTime; for (const p of [this.boom.gain, this.hush.frequency]) p.cancelScheduledValues(t);
+    this.hush.frequency.setValueAtTime(20000, t); this.boom.gain.setValueAtTime(9, t); this.boom.gain.setTargetAtTime(0, t + 0.3, 0.45);
   }
 
   /* ---------- analysis for the world ---------- */

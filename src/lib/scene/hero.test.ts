@@ -60,21 +60,33 @@ describe('the flow pass', () => {
   });
 });
 
+describe('the walk', () => {
+  it('a planted foot stays put, both feet are down for a moment each step, and he rides highest over the planted leg', () => {
+    const m = new Mover(); m.wantWalk = true; sim(m, 2);
+    const planted: number[][] = [[], []]; let worst = 0, both = 0, frames = 0, hi = -1e9, lo = 1e9;
+    sim(m, 3.3, (p, mv) => { frames++; const s = soles(p); if (s.every((q) => q.h < 5)) both++;   /* a raised heel still has its toe down */ hi = Math.max(hi, -p.py); lo = Math.min(lo, -p.py);
+      s.forEach((q, i) => { if (q.h < 0.4) { planted[i].push(mv.ground + q.x); const n = planted[i].length; if (n > 1) worst = Math.max(worst, Math.abs(planted[i][n - 1] - planted[i][n - 2])); } else planted[i] = []; }); });
+    expect(worst).toBeLessThan(0.3); expect(both / frames).toBeGreaterThan(0.08); expect(hi - lo).toBeGreaterThan(1.2); expect(hi - lo).toBeLessThan(6);
+  });
+});
+
 describe('the won-day moment', () => {
-  it('stays on the ground, releases once on time, and settles back', () => {
-    const m = new Mover(); sim(m, 0.5); m.celebrate('day');
-    let bursts = 0, at = -1, worstLift = 0, t = 0;
-    sim(m, 8, (p, mv) => { t += DT; for (const e of mv.events) if (e.kind === 'burst') { bursts++; at = t; } worstLift = Math.max(worstLift, Math.min(...soles(p).map((s) => s.h))); });
-    expect(bursts).toBe(1); expect(at).toBeGreaterThan(1.45); expect(at).toBeLessThan(1.56);
-    expect(worstLift).toBeLessThan(2);   // no jump: a foot is always on the roof (a heel may rise a touch)
-    expect(m.power).toBeNull(); expect(m.cel.zoom).toBeLessThan(0.05);
+  it('he walks, time slows, his eyes light, and it snaps back once, on the beat it was given', () => {
+    const m = new Mover(); sim(m, 0.5); m.celebrate('day', { snap: 2.9 });
+    let bursts = 0, at = -1, t = 0, worstLift = 0, slowest = 1, eyeAtSnap = 0;
+    sim(m, 7, (p, mv) => { t += DT; slowest = Math.min(slowest, mv.timeScale); for (const e of mv.events) if (e.kind === 'burst') { bursts++; at = t; eyeAtSnap = mv.face.eye; }
+      worstLift = Math.max(worstLift, Math.min(...soles(p).map((s) => s.h))); });
+    expect(bursts).toBe(1); expect(Math.abs(at - 2.9)).toBeLessThan(0.02);
+    expect(slowest).toBeLessThan(0.32); expect(eyeAtSnap).toBeGreaterThan(0.9);
+    expect(worstLift).toBeLessThan(2.6);   // walking: a foot is always on the roof (the trailing heel rises before the other foot lands)
+    sim(m, 3); expect(m.power).toBeNull(); expect(m.timeScale).toBe(1); expect(m.face.eye).toBeLessThan(0.05); expect(m.cel.zoom).toBeLessThan(0.05); expect(m.v).toBeLessThan(1);
   });
-  it('fists close for the moment and the eyes light, then open and go out', () => {
-    const m = new Mover(); sim(m, 0.5); m.celebrate('day'); const p = sim(m, 1.7);
-    expect(p.g1).toBeGreaterThan(0.9); expect(m.face.eye).toBe(1);
-    const end = sim(m, 8); expect(end.g1!).toBeLessThan(0.6); expect(m.face.eye).toBeLessThan(0.05);
+  it('a tap snaps it now, and he stops soon after', () => {
+    const m = new Mover(); sim(m, 0.5); m.celebrate('day'); sim(m, 1.4); m.skip(); let bursts = 0; sim(m, 0.05, (_, mv) => (bursts += mv.events.filter((e) => e.kind === 'burst').length));
+    expect(bursts).toBe(1); expect(m.timeScale).toBe(1); sim(m, 2.6); expect(m.power).toBeNull();
   });
-  it('a tap skips to the end', () => {
-    const m = new Mover(); sim(m, 0.5); m.celebrate('day'); sim(m, 0.6); m.skip(); sim(m, 1.6); expect(m.power).toBeNull();
+  it('with reduced motion nothing slows and the camera stays put', () => {
+    const m = new Mover(); m.reduced = true; sim(m, 0.5); m.celebrate('day'); let slowest = 1, zoom = 0;
+    sim(m, 3, (_, mv) => { slowest = Math.min(slowest, mv.timeScale); zoom = Math.max(zoom, mv.cel.zoom); }); expect(slowest).toBe(1); expect(zoom).toBe(0);
   });
 });
