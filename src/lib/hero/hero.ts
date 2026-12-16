@@ -14,31 +14,30 @@ import type { DayLight, Mark, Phase } from '../world/world';
 export interface HeroOptions { colour: string; music?: () => AudioFrame; manual?: boolean; realm?: Realm; reduce?: boolean }
 
 /* ---------- the rooftops: home on the left, the next rooftop up across a gap ---------- */
-const GAP0 = 330, GAP1 = 450, UP = -30, AH = 2.6, JUMP_X = GAP0 - 40, VAULT_X = 170, WALL = -140;
+const GAP0 = 330, GAP1 = 450, UP = -30, AH = 2.6, JUMP_X = GAP0 - 40, WALL = -140;
 
 /* ---------- the director (Phase E): each won day's scene is built from parts ---------- */
-export interface Plan { name: string; speed: number; route: 'leap' | 'vault' | 'climb'; landing: 'touch' | 'kneel' | 'roll' | 'slide'; cam: 'track' | 'low' | 'wide'; finish: 'hold' | 'look' | 'flare' }
+export interface Plan { name: string; speed: number; route: 'leap' | 'climb'; landing: 'touch' | 'kneel' | 'roll' | 'slide'; cam: 'track' | 'low' | 'wide'; finish: 'hold' | 'look' | 'flare' }
 const P_ = (name: string, speed: number, route: Plan['route'], landing: Plan['landing'], cam: Plan['cam'], finish: Plan['finish']): Plan => ({ name, speed, route, landing, cam, finish });
-/** Twelve scenes in a set order, so ten won days in a row are ten different scenes; milestones get the climb. */
+/** Ten scenes in a set order, so ten won days in a row are ten different scenes; milestones get the climb. (The vault was removed on 16 Dec: it never looked natural.) */
 export const SCENES: Plan[] = [
   P_('The leap', 305, 'leap', 'touch', 'track', 'hold'),
-  P_('Over the tank', 300, 'vault', 'roll', 'low', 'look'),
   P_('The wall', 310, 'climb', 'touch', 'wide', 'hold'),
   P_('The kneel', 320, 'leap', 'kneel', 'low', 'flare'),
   P_('The slide', 335, 'leap', 'slide', 'track', 'look'),
-  P_('Vault and kneel', 305, 'vault', 'kneel', 'wide', 'flare'),
+  P_('The low roll', 300, 'leap', 'roll', 'low', 'look'),
   P_('The roll', 315, 'leap', 'roll', 'wide', 'hold'),
   P_('Up the wall, at speed', 345, 'climb', 'touch', 'low', 'flare'),
-  P_('Vault and slide', 320, 'vault', 'slide', 'low', 'hold'),
+  P_('The wide slide', 320, 'leap', 'slide', 'wide', 'flare'),
   P_('The long leap', 345, 'leap', 'touch', 'wide', 'look'),
-  P_('Vault and roll', 310, 'vault', 'roll', 'track', 'flare'),
   P_('The quiet one', 290, 'leap', 'kneel', 'track', 'look')
 ];
-export const sceneFor = (n: number, big = false): Plan => (big ? { ...SCENES[7], name: 'The climb' } : SCENES[((n % SCENES.length) + SCENES.length) % SCENES.length]);
+const CLIMB = SCENES.find((p) => p.name === 'Up the wall, at speed')!;
+export const sceneFor = (n: number, big = false): Plan => (big ? { ...CLIMB, name: 'The climb' } : SCENES[((n % SCENES.length) + SCENES.length) % SCENES.length]);
 function layout(plan: Plan = SCENES[0]) {
   const upY = plan.route === 'climb' ? WALL : UP;
   WORLD.roofs = [{ x0: -4000, x1: GAP0, y: 0 }, { x0: GAP1, x1: 4000, y: upY }];
-  WORLD.props = [{ t: 'tank', x: plan.route === 'vault' ? VAULT_X : -150, y: 0 }, { t: 'ant', x: -235, y: 0 }, { t: 'tank', x: 760, y: upY }, { t: 'ant', x: 840, y: upY }];
+  WORLD.props = [{ t: 'tank', x: -150, y: 0 }, { t: 'ant', x: -235, y: 0 }, { t: 'tank', x: 760, y: upY }, { t: 'ant', x: 840, y: upY }];
 }
 
 /* ---------- movement: key poses (walk and run), blended along curves ---------- */
@@ -68,7 +67,7 @@ Object.assign(AIR[1], { sp: 172, nk: 172, hd: -4, ua1: -110, fa1: -140, ua2: 110
 Object.assign(AIR[2], { sp: 160, nk: 162, hd: 6, ua1: 50, fa1: 75, ua2: -70, fa2: -50, th1: 75, sh1: 20, ft1: 100, th2: 55, sh2: 10, ft2: 95 });
 const airPose = (u: number) => (u < 0.45 ? lp(AIR[0], AIR[1], EZ.sine(u / 0.45)) : lp(AIR[1], AIR[2], EZ.sine(clamp((u - 0.45) / 0.4, 0, 1))));
 interface Foot { pl: boolean; px: number; py: number; ax: number; ay: number; fa: number; th: number; sh: number; sx: number; sy: number; th0: number; sh0: number; lt: number }
-export interface Mover { plan?: Plan; rot: number; vt0: number; x: number; y: number; vx: number; vy: number; acc: number; ph: number; gg: number; mode: 'gait' | 'pre' | 'air' | 'land' | 'vault' | 'roll' | 'slide'; feet: Foot[]; hy: Spr; sp: Spr; nk: Spr; dash: Spr; pose: Pose; jt: number; lgy: number; air: { t: number; p0: Pose }; land: { t: number; x0: number; vx: number; h0: number; p0: Pose; gy: number; fA: V[]; f: V[] } | null; dust: { x: number; y: number; t: number }[]; vt: (t: number) => number }
+export interface Mover { plan?: Plan; rot: number; vt0: number; x: number; y: number; vx: number; vy: number; acc: number; ph: number; gg: number; mode: 'gait' | 'pre' | 'air' | 'land' | 'roll' | 'slide'; feet: Foot[]; hy: Spr; sp: Spr; nk: Spr; dash: Spr; pose: Pose; jt: number; lgy: number; air: { t: number; p0: Pose }; land: { t: number; x0: number; vx: number; h0: number; p0: Pose; gy: number; fA: V[]; f: V[] } | null; dust: { x: number; y: number; t: number }[]; vt: (t: number) => number }
 const foot = (x: number, gy: number): Foot => ({ pl: true, px: x, py: gy - AH, ax: x, ay: gy - AH, fa: 92, th: 0, sh: 0, sx: 0, sy: 0, th0: 0, sh0: 0, lt: 0 });
 export function mover(x: number, vt: (t: number) => number): Mover {
   const gy = ground(x), y0 = gy - AH - legLen(B) * 0.982;
@@ -102,17 +101,8 @@ export function stepMover(S: Mover, t: number, dt: number) {
     ua1 = lerp(ua1, -68, dsh); ua2 = lerp(ua2, -60, dsh); fa1 = lerp(fa1, -42, dsh); fa2 = lerp(fa2, -34, dsh);
     if (S.mode === 'pre') { const u = EZ.out(clamp((t - S.jt) / 0.12, 0, 1)); ua1 = lerp(ua1, -58, u); ua2 = lerp(ua2, -48, u); fa1 = lerp(fa1, -30, u); fa2 = lerp(fa2, -20, u); }
     const nk = S.nk.x; S.pose = { sp: S.sp.x, nk, hd: nk - 180 + lerp(3, 1, gg) - dsh * 5, ua1, fa1, ua2, fa2, th1: S.feet[0].th, sh1: S.feet[0].sh, ft1: S.feet[0].fa, th2: S.feet[1].th, sh2: S.feet[1].sh, ft2: S.feet[1].fa };
-    if (S.mode === 'gait' && S.plan?.route === 'vault' && S.x >= VAULT_X - 34 && S.x < VAULT_X && S.vx > 150) { S.mode = 'vault'; S.jt = t; S.vt0 = S.y; S.air = { t: 0, p0: { ...S.pose } }; return; }
     if (S.mode === 'gait' && S.vx > 200 && S.x >= JUMP_X && S.feet.some((f) => f.pl)) { S.mode = 'pre'; S.jt = t; }
     else if (S.mode === 'pre' && t - S.jt >= 0.14) { S.mode = 'air'; S.vy = -265; S.air = { t: 0, p0: { ...S.pose } }; }
-    return;
-  }
-  if (S.mode === 'vault') {
-    // a speed vault: hands on the tank, legs swing over to the side, back to running
-    const u = clamp((t - S.jt) / 0.46, 0, 1); S.x += S.vx * 0.92 * dt; S.y = S.vt0 - Math.sin(Math.PI * u) * 30;
-    const k = Math.sin(Math.PI * u), vp: Pose = { sp: 150, nk: 150, hd: 10, ua1: 6, fa1: 2, ua2: 14, fa2: 6, th1: 100, sh1: 30, ft1: 120, th2: 72, sh2: -8, ft2: 90 };
-    S.pose = lp(S.air.p0, vp, EZ.sine(clamp(k * 1.6, 0, 1)));
-    if (u >= 1) { S.mode = 'gait'; S.feet.forEach((f) => (f.pl = false)); S.dust.push({ x: S.x + 10, y: ground(S.x), t }); }
     return;
   }
   if (S.mode === 'roll') {
@@ -184,7 +174,7 @@ const REACTS: React[] = [
 interface Fr { x: number; y: number; pose: Pose; vx: number; mode: Mover['mode'] | 'climb'; dash: number; rot: number }
 const DT = 1 / 120;
 /**
- * Simulate a scene once: run (or sprint), maybe vault the tank, then leap the gap, or jump for the tall wall, catch
+ * Simulate a scene once: run (or sprint), then leap the gap, or jump for the tall wall, catch
  * its ledge and climb; land in the plan's style. Returns frames, the moment of impact, where he ends up, and how long.
  */
 export function simulateScene(plan: Plan = SCENES[0]) {
