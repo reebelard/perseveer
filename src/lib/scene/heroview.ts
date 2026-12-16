@@ -3,9 +3,9 @@
  * light, with his headband cloth, the dust he kicks up, contact shadows under his soles, and a camera that follows him
  * like someone filming (it leads a little and trails his starts and stops). Plugs into the scene as its HeroHook.
  */
-import { type V, LEDGE, clamp, lerp, smooth01, canvas } from './paint';
+import { type V, H, LEDGE, clamp, lerp, smooth01, canvas } from './paint';
 import { Spring, noise, G } from './physics';
-import { Mover, drawHero, joints, headCenter, type Pose } from './hero';
+import { Mover, drawHero, drawHeroFront, joints, headCenter, type Pose } from './hero';
 /** the celebration's beat, in seconds (120 a minute); the app will take it from your song */
 export const BEAT = 0.5;
 import type { Scene, HeroHook } from './scene';
@@ -55,7 +55,9 @@ export class HeroView implements HeroHook {
   /** the camera's sideways drift in the slow part (parallax gives the depth), sprung so the snap whips it back */
   dolly = new Spring(0, 3.4, 0.5);
   /** an unlocked piece he wears: ember wraps on the wrists (0 none, 1 on); wrapGlow lights them as they appear */
-  wraps = 0; wrapGlow = 0; private chestPt: [number, number] = [0, 0];
+  wraps = 0; wrapGlow = 0; private chestPt: [number, number] = [0, 0]; private eyePt2: [number, number, number, number] | null = null;
+  /** what rose today, shown floating around him from the slow part on (the page fills it: "+86 Grit", "42 days won") */
+  values: string[] = []; private valT = -1;
   /**
    * A won day: after the moment, the aura stays on him for the rest of the day and plays with the music. Set by
    * the release, or by the app when the day is already won. `music` is the band's analysis for this frame.
@@ -76,7 +78,7 @@ export class HeroView implements HeroHook {
     // the camera follows like someone filming: it leads him a little and trails his starts and stops
     const heroW = m.ground * HS;
     if (sc.reduced) this.camX.x = heroW; else this.camX.step(heroW + 0.2 * m.v * HS, d);
-    const cl = m.cel; this.dolly.step(sc.reduced || !m.power || m.power.fired ? 0 : 22 * cl.tape - 46 * cl.charge, dt);
+    const cl = m.cel; this.dolly.step(0, dt); void cl;
     sc.cam.x = this.camX.x + this.dolly.x; this.heroX = sc.heroX + clamp(heroW - sc.cam.x, -70, 90);
     for (const ev of m.events) { const wx = heroW + ev.x * HS;
       if (ev.kind === 'step') this.kick(wx, 0.55 * ev.power, 6); else if (ev.kind === 'dust') this.kick(wx, ev.power, 14);
@@ -93,6 +95,8 @@ export class HeroView implements HeroHook {
     sc.cam.zoom += (zT - sc.cam.zoom) * (1 - Math.exp(-dt * (c.zoom > 0.01 ? 5 : 2.2)));
     const j0 = joints(this.pose); sc.cam.focus = c.zoom > 0.01 || sc.cam.zoom > 0.1 ? [this.heroX + j0.S0[0] * HS, LEDGE + (j0.S0[1] + 6) * HS] : [this.heroX + 10, LEDGE - 100];
     this.wrapGlow *= Math.exp(-dt / 1.4);
+    if (m.power && this.valT < 0 && (m.view === 'front' || (sc.reduced && m.power.t > m.power.snap - 1.2))) this.valT = 0; else if (this.valT >= 0) { this.valT += dt; if (this.valT > 5.2) this.valT = -1; }
+    if (m.view === 'front') { sc.cam.zoom = 0.05 * smooth01(m.frontK); sc.cam.focus = [sc.view.Wv / 2, LEDGE - 120]; }
     sc.cam.dim = Math.max(smooth01(fz), c.dim); sc.cam.y = sc.reduced ? 0 : this.shake.x * 0.6;
     return ts;
   }
@@ -105,6 +109,8 @@ export class HeroView implements HeroHook {
   draw(ctx: CanvasRenderingContext2D, sc: Scene, dt: number) {
     const p = this.pose, w = sc.world, P = w.P, S = sc.view.S, heroX = this.heroX, j = joints(p);
     if (this.S !== S) this.alloc(S);
+    if (this.mover.view === 'front') { this.drawFrontShot(ctx, sc, dt); return; }
+    this.eyePt2 = null;
     w.layerT(ctx, sc.cam, 1);
     // contact shadows: dark where a sole meets the ledge, fading as the foot lifts
     if (!p.rot) for (const [A, ft] of [[j.A1, p.ft1], [j.A2, p.ft2]] as const) { const hgt = -(A[1] + 6.2) - Math.max(0, -ft) * 0.12; if (hgt > 12) continue; const a = 0.6 * (1 - Math.max(0, hgt) / 12);
@@ -130,6 +136,61 @@ export class HeroView implements HeroHook {
       for (const d of this.dust) { const k = d.age / d.life, a = (P.sun ? 0.42 : 0.25) * Math.sin(Math.PI * Math.min(1, k * 1.6)) * (1 - k), x = sc.heroX + d.x - sc.cam.x;
         ctx.fillStyle = `rgba(${tint},${a})`; ctx.beginPath(); ctx.arc(x, d.y, d.r * (1 + k * 1.5), 0, 7); ctx.fill(); } ctx.restore(); }
     if (fz > 0.01) this.motesDraw(ctx, p, fz);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); this.valuesDraw(ctx, S, heroX, LEDGE, 1);
+  }
+
+  /* ---------- the turn: the camera in front of him ---------- */
+  /** how big he is and where his feet are, as he walks toward us (the camera eases in a little faster than he comes) */
+  private frontPlace(sc: Scene) { const k = smooth01(this.mover.frontK); return { z: lerp(1.0, 1.75, k), x: sc.view.Wv / 2, y: LEDGE + 34 + 56 * k }; }
+  noFront() { return this.mover.view === 'front'; }
+  /** the roof seen along its length: dark, its seams running to the far edge and sliding toward us as he walks */
+  ground(ctx: CanvasRenderingContext2D, sc: Scene) {
+    if (this.mover.view !== 'front') return false;
+    const S = sc.view.S, Wv = sc.view.Wv, f = this.frontPlace(sc), vx = Wv / 2, vy = LEDGE - 150;
+    ctx.setTransform(S, 0, 0, S, 0, 0); ctx.fillStyle = '#120a0f'; ctx.fillRect(0, LEDGE - 2, Wv, H - LEDGE + 2);
+    ctx.fillStyle = '#1e1219'; ctx.fillRect(0, LEDGE - 9, Wv, 9); ctx.fillStyle = 'rgba(255,190,130,0.32)'; ctx.fillRect(0, LEDGE - 9, Wv, 0.8);
+    ctx.strokeStyle = 'rgba(255,190,140,0.07)'; ctx.lineWidth = 0.8; ctx.beginPath();
+    for (let i = -6; i <= 6; i++) { const bx = vx + i * Wv * 0.22, t = (H - LEDGE) / (H - vy); ctx.moveTo(bx, H); ctx.lineTo(bx + (vx - bx) * t, LEDGE); }
+    const off = (this.mover.ground / 60) % 1; for (let k = 0; k < 9; k++) { const u = (k + off) / 9, y = LEDGE + (H - LEDGE) * u * u; ctx.moveTo(0, y); ctx.lineTo(Wv, y); }
+    ctx.stroke();
+    const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 90 * f.z); g.addColorStop(0, `rgba(255,180,120,${0.16 + 0.2 * this.mover.face.eye})`); g.addColorStop(1, 'rgba(255,160,110,0)');
+    ctx.save(); ctx.translate(f.x, f.y); ctx.scale(1, 0.22); ctx.translate(-f.x, -f.y); ctx.fillStyle = g; ctx.fillRect(f.x - 100 * f.z, f.y - 100 * f.z, 200 * f.z, 200 * f.z); ctx.restore();
+    ctx.fillStyle = 'rgba(4,2,3,0.55)'; ctx.beginPath(); ctx.ellipse(f.x, f.y + 1, 22 * f.z, 3.4 * f.z, 0, 0, 7); ctx.fill();
+    return true;
+  }
+  private drawFrontShot(ctx: CanvasRenderingContext2D, sc: Scene, dt: number) {
+    const S = sc.view.S, f = this.frontPlace(sc), c = this.mover.cel, P = sc.world.P;
+    const zH = f.z; if (zH > this.zcap - 0.02 || (zH < 1.1 && this.zcap > 1.2)) { this.zcap = zH > 1.1 ? 1.95 : 1.12; this.S = 0; this.alloc(S); }
+    const { rx, ry } = this.render(this.pose, zH, dt, -1, P.rim.hero, P.rim.wrap, 1, { front: true, face: 0.12 + 0.3 * this.eye });
+    const dx = S * f.x - rx, dy = S * f.y - ry;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const glow = Math.min(1.2, c.aura * 0.95 + c.charge * 0.25 + this.glowPulse * 0.35);
+    if (glow > 0.01) this.silhouetteGlow(ctx, dx, dy, glow, zH);
+    ctx.drawImage(this.hc, dx, dy);
+    if (c.charge > 0.01) this.core(ctx, dx, dy, zH, c.charge);
+    if (this.eye > 0.01) this.eyeLight(ctx, dx, dy, zH);
+    if (c.flash > 0.01 || this.eye > 0.3) this.flare(ctx, dx, dy, zH, Math.max(c.flash, 0.22 * this.eye));
+    this.valuesDraw(ctx, S, f.x, f.y, f.z);
+  }
+  /** the whip pan: the frame smeared sideways for a moment as the camera swings round */
+  post(ctx: CanvasRenderingContext2D, sc: Scene) {
+    const w = this.mover.whip; if (Math.abs(w) < 0.02 || sc.reduced) return;
+    const cv = ctx.canvas, d = Math.sign(w) * cv.width * 0.035 * Math.abs(w); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (let i = 1; i <= 3; i++) { ctx.globalAlpha = 0.42 * Math.abs(w); ctx.drawImage(cv, d * i, 0); }
+    ctx.globalAlpha = 0.1 * Math.abs(w); ctx.fillStyle = '#ffd9b0'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.globalAlpha = 1;
+  }
+  /** what rose today, floating around him: each fades in on its own beat, drifts up, stays long enough to read */
+  private valuesDraw(ctx: CanvasRenderingContext2D, S: number, x: number, y: number, z: number) {
+    if (this.valT < 0 || !this.values.length) return;
+    const spots: V[] = [[-82, -176], [80, -204], [-78, -112], [84, -136], [-74, -240], [78, -262]], W = ctx.canvas.width, m = 58 * S;
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    this.values.forEach((v, i) => { const age = this.valT - i * 0.28, a = clamp(age / 0.45, 0, 1) * (1 - clamp((this.valT - 4.6) / 0.6, 0, 1)); if (a <= 0) return;
+      const [ox, oy] = spots[i % spots.length], px = clamp(S * (x + ox * HS * Math.min(z, 1.4)), m, W - m), py = S * (y + oy * HS * Math.min(z, 1.4) - 10 * age - 8 * (1 - smooth01(a)));
+      const [num, ...rest] = v.split(' '), fs = 17 * S, ls = 11 * S;
+      ctx.globalAlpha = a; ctx.shadowColor = 'rgba(255,150,80,0.7)'; ctx.shadowBlur = 10 * S;
+      ctx.font = `600 ${fs}px system-ui,sans-serif`; ctx.fillStyle = '#ffe6c6'; ctx.fillText(num, px, py);
+      ctx.shadowBlur = 0; ctx.font = `500 ${ls}px system-ui,sans-serif`; ctx.fillStyle = 'rgba(255,226,196,0.72)'; ctx.fillText(rest.join(' '), px, py + fs * 0.85); });
+    ctx.restore();
   }
 
   private alloc(S: number) {
@@ -242,14 +303,15 @@ export class HeroView implements HeroHook {
   }
   /** a thin horizontal streak of light through the eye, as a lens catches it */
   private flare(ctx: CanvasRenderingContext2D, dx: number, dy: number, z: number, a: number) {
-    const x = dx + this.eyePt[0], y = dy + this.eyePt[1], S = this.S * z * HS, L = 70 * S * (0.6 + 0.4 * a);
+    const x = dx + (this.eyePt2 ? (this.eyePt[0] + this.eyePt2[0]) / 2 : this.eyePt[0]), y = dy + this.eyePt[1], S = this.S * z * HS, L = 70 * S * (0.6 + 0.4 * a);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const g = ctx.createLinearGradient(x - L, 0, x + L, 0);
     g.addColorStop(0, 'rgba(255,190,130,0)'); g.addColorStop(0.5, `rgba(255,232,200,${0.5 * a})`); g.addColorStop(1, 'rgba(255,190,130,0)');
     ctx.fillStyle = g; ctx.fillRect(x - L, y - 0.5 * S, 2 * L, 1 * S); ctx.restore();
   }
   /** the eye: a slit of light that cuts the dark head, with a small halo */
-  private eyeLight(ctx: CanvasRenderingContext2D, dx: number, dy: number, z: number) {
-    const [ex, ey, tx, ty] = this.eyePt, x = dx + ex, y = dy + ey, a = Math.atan2(ty - ey, tx - ex), S = this.S * z * HS, br = this.mover.face.brow;
+  private eyeLight(ctx: CanvasRenderingContext2D, dx: number, dy: number, z: number, pt = this.eyePt): void {
+    if (pt === this.eyePt && this.eyePt2) this.eyeLight(ctx, dx, dy, z, this.eyePt2);
+    const [ex, ey, tx, ty] = pt, x = dx + ex, y = dy + ey, a = Math.atan2(ty - ey, tx - ex), S = this.S * z * HS, br = this.mover.face.brow;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     const g = ctx.createRadialGradient(x, y, 0, x, y, 9 * S); g.addColorStop(0, `rgba(255,214,160,${0.55 * this.eye})`); g.addColorStop(1, 'rgba(255,160,90,0)'); ctx.fillStyle = g; ctx.fillRect(x - 9 * S, y - 9 * S, 18 * S, 18 * S);
     ctx.translate(x, y); ctx.rotate(a - 0.18 * br); ctx.fillStyle = `rgba(255,244,222,${this.eye})`; ctx.beginPath(); ctx.ellipse(0.4 * S, 0, 1.9 * S, (0.75 - 0.3 * br) * S, 0, 0, 7); ctx.fill();
@@ -261,11 +323,12 @@ export class HeroView implements HeroHook {
    * the whole body won't fit at that size. opts.face: how much warm light falls on his face (0 to 1): a broad band on
    * the edges that face forward, strongest at the head, so the profile, brow, nose, lips and jaw read.
    */
-  private render(p: Pose, z: number, dt: number, side: number, rimCol: string, wrapCol: string, rimA: number, opts: { center?: V; face?: number } = {}) {
+  private render(p: Pose, z: number, dt: number, side: number, rimCol: string, wrapCol: string, rimA: number, opts: { center?: V; face?: number; front?: boolean } = {}) {
     const k = this.S * HS * z, rx = opts.center ? this.hc.width / 2 - opts.center[0] * k : HC.rx * k, ry = opts.center ? this.hc.height * 0.5 - opts.center[1] * k : HC.ry * k, toU = (d: DOMPoint): V => [(d.x - rx) / k, (d.y - ry) / k], hx = this.hx, hc = this.hc, m = this.mover;
     hx.setTransform(1, 0, 0, 1, 0, 0); hx.clearRect(0, 0, hc.width, hc.height); hx.setTransform(k, 0, 0, k, rx, ry);
-    const pts = drawHero(hx, p, m.soft); this.eyePt = [pts.eye.x, pts.eye.y, pts.eyeTip.x, pts.eyeTip.y]; this.chestPt = [pts.C.x * 0.62 + pts.P.x * 0.38, pts.C.y * 0.62 + pts.P.y * 0.38];
-    if (this.wraps > 0) {   // ember wraps on both wrists: cloth bands just above the hands, lit as they appear
+    const pts = opts.front ? drawHeroFront(hx, p, m.soft) : drawHero(hx, p, m.soft); this.eyePt = [pts.eye.x, pts.eye.y, pts.eyeTip.x, pts.eyeTip.y];
+    const p2 = pts as { eye2?: DOMPoint; eyeTip2?: DOMPoint }; this.eyePt2 = p2.eye2 && p2.eyeTip2 ? [p2.eye2.x, p2.eye2.y, p2.eyeTip2.x, p2.eyeTip2.y] : null; this.chestPt = [pts.C.x * 0.62 + pts.P.x * 0.38, pts.C.y * 0.62 + pts.P.y * 0.38];
+    if (this.wraps > 0 && !opts.front) {   // ember wraps on both wrists: cloth bands just above the hands, lit as they appear
       const jw = joints(p); hx.lineCap = 'round';
       for (const [E, Wr] of [[jw.E2, jw.W2], [jw.E1, jw.W1]] as const) { const a0: V = [Wr[0] + (E[0] - Wr[0]) * 0.06, Wr[1] + (E[1] - Wr[1]) * 0.06], a1: V = [Wr[0] + (E[0] - Wr[0]) * 0.34, Wr[1] + (E[1] - Wr[1]) * 0.34];
         hx.strokeStyle = `rgba(${Math.round(120 + 135 * this.wrapGlow)},${Math.round(58 + 150 * this.wrapGlow)},${Math.round(36 + 110 * this.wrapGlow)},${this.wraps})`; hx.lineWidth = 4.3; hx.beginPath(); hx.moveTo(a0[0], a0[1]); hx.lineTo(a1[0], a1[1]); hx.stroke();

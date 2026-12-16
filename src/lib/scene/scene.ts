@@ -12,7 +12,13 @@ import { paletteOf, moodAt, type Mood } from './palette';
 import type { WorldState } from '../measures';
 
 /** the hero plugs in here: `step` moves him (and says how fast time runs: below 1 is slow motion), `draw` paints him */
-export interface HeroHook { step?: (dt: number) => number; shadow?: () => { x0: number; x1: number; a: number } | null; draw: (ctx: CanvasRenderingContext2D, scene: Scene, dt: number) => void }
+export interface HeroHook { step?: (dt: number) => number; shadow?: () => { x0: number; x1: number; a: number } | null; draw: (ctx: CanvasRenderingContext2D, scene: Scene, dt: number) => void;
+  /** draws the ground itself (the front-facing shot) and returns true, or false for the usual ledge */
+  ground?: (ctx: CanvasRenderingContext2D, scene: Scene) => boolean;
+  /** true while the world's foreground layer should be left out */
+  noFront?: () => boolean;
+  /** a pass over the finished frame (the whip pan) */
+  post?: (ctx: CanvasRenderingContext2D, scene: Scene) => void }
 
 export class Scene {
   ctx: CanvasRenderingContext2D; world = new World(); view!: View; sc = 1; dpr: number; mood: Mood;
@@ -52,9 +58,10 @@ export class Scene {
     if (!this.reduced) this.cam.grain = [Math.random() * 160 | 0, Math.random() * 160 | 0];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.world.drawBack(ctx, this.cam);
-    this.world.drawGround(ctx, this.cam, this.hero?.shadow?.() ?? null);
+    if (!this.hero?.ground?.(ctx, this)) this.world.drawGround(ctx, this.cam, this.hero?.shadow?.() ?? null);
     this.hero?.draw(ctx, this, dt);
-    this.world.drawFront(ctx, this.cam);
+    if (!this.hero?.noFront?.()) this.world.drawFront(ctx, this.cam);
+    this.hero?.post?.(ctx, this);
     if (this.fade) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = clamp(this.fade.t, 0, 1); ctx.drawImage(this.fade.img, 0, 0); ctx.globalAlpha = 1; this.fade.t -= dt / 3; if (this.fade.t <= 0) this.fade = null; }
     // speed check: drop the resolution a step if it can't hold about 46 frames a second
     this.acc.push(raw); this.cost.push(performance.now() - t0);

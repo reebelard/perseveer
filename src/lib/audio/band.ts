@@ -196,21 +196,21 @@ export class Band {
   }
 
   /**
-   * The won-day slow-down, k 0..1 each frame: the song slows like tape (its pitch drops with it), goes muffled and
-   * heavier in the bass. snap() brings it back.
+   * The won-day slow-down, k 0..1 each frame: the song slows (voices keep their pitch), goes muffled and heavier in
+   * the bass. snap() brings it back.
    */
   tape(k: number) {
     if (!this.ctx) return;
-    if (k > 0.001 && !this.tapeAt) { this.tapeAt = { pos: this.decks[this.on].el.currentTime, t: performance.now() / 1000 }; this.decks.forEach((d) => ((d.el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = false)); }
+    if (k > 0.001 && !this.tapeAt) this.tapeAt = { pos: this.decks[this.on].el.currentTime, t: performance.now() / 1000 };
     if (!this.tapeAt) return;
-    const r = Math.round(this.rate * (1 - 0.24 * k) * 200) / 200; this.decks.forEach((d) => { if (d.el.playbackRate !== r) d.el.playbackRate = r; });
+    const r = Math.round(this.rate * (1 - 0.18 * k) * 200) / 200;   // slower, voices kept at their own pitch this.decks.forEach((d) => { if (d.el.playbackRate !== r) d.el.playbackRate = r; });
     const t = this.ctx.currentTime; this.boom.gain.setTargetAtTime(11 * k, t, 0.03); this.hush.frequency.setTargetAtTime(20000 * Math.pow(700 / 20000, k), t, 0.03);
   }
   /** Back to speed on the beat: the song jumps to where it would be had it never slowed (the downbeat), the bass stays up a moment. */
   snap() {
     if (!this.ctx || !this.tapeAt) return; const el = this.decks[this.on].el;
     const to = this.tapeAt.pos + (performance.now() / 1000 - this.tapeAt.t) * this.rate; this.tapeAt = null;
-    this.decks.forEach((d) => { d.el.playbackRate = this.rate; (d.el as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true; });
+    this.decks.forEach((d) => { d.el.playbackRate = this.rate; });
     if (el.duration && to < el.duration - 0.1) el.currentTime = to;
     const t = this.ctx.currentTime; for (const p of [this.boom.gain, this.hush.frequency]) p.cancelScheduledValues(t);
     this.hush.frequency.setValueAtTime(20000, t); this.boom.gain.setValueAtTime(9, t); this.boom.gain.setTargetAtTime(0, t + 0.3, 0.45);

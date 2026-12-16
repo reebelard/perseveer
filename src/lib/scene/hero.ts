@@ -102,6 +102,46 @@ export function drawHero(x: C2, p: Pose, soft: Soft) {
   x.restore(); return { knot, head, C: Cd, P: Pd, eye, eyeTip, cheek };
 }
 
+/**
+ * Him seen from the front, for the won-day turn. Not a second character: the same skeleton (same walk, same springs)
+ * is lifted into 3D (each side of the body pushed out to its own side) and seen by a camera in front of him, so legs
+ * and arms swinging toward us foreshorten as they should. Returns the same key points as drawHero, plus the second eye.
+ */
+export function drawHeroFront(x: C2, p: Pose, soft: Soft) {
+  const k = joints(p), F = 300, Yc = -105, Xc = k.P[0] + F;
+  type V3 = [number, number, number];
+  const pr = (q: V3): [V, number] => { const s = F / Math.max(40, Xc - q[0]); return [[q[2] * s, Yc + (q[1] - Yc) * s], s]; };
+  const add = (a: V3, b: V, z = 0): V3 => [a[0] + b[0], a[1] + b[1], a[2] + z], sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1]];
+  const P3: V3 = [k.P[0], k.P[1], 0], S3: V3 = [k.S0[0], k.S0[1], 0];
+  const side = (i: 0 | 1) => { const z = i ? 1 : -1, H3: V3 = [k.P[0], k.P[1], 6.5 * z], K = add(H3, sub(i ? k.K2 : k.K1, i ? k.HB : k.HF), 0.6 * z), A = add(K, sub(i ? k.A2 : k.A1, i ? k.K2 : k.K1), -0.4 * z);
+    const Sh: V3 = [k.S0[0], (i ? k.SB : k.SF)[1] + 1, 12 * z], E = add(Sh, sub(i ? k.E2 : k.E1, i ? k.SB : k.SF), 2.6 * z), W = add(E, sub(i ? k.W2 : k.W1, i ? k.E2 : k.E1), 1.2 * z);
+    return { H3, K, A, Sh, E, W, g: (i ? p.g2 : p.g1) ?? 0.4 }; };
+  const L = [side(0), side(1)];
+  const seg = (a: V3, b: V3, w0: number, w1: number, w2: number) => { const [pa, sa] = pr(a), [pb, sb] = pr(b); limb(x, pa, pb, w0 * sa, w1 * (sa + sb) / 2, w2 * sb, 0.3, 0.3, 0.4); };
+  x.save(); x.fillStyle = FIG2;
+  // legs, the farther one first; a shoe seen from the front is a rounded block under the ankle
+  for (const l of [...L].sort((a, b) => a.A[0] - b.A[0])) { x.fillStyle = l.A[0] < k.P[0] ? FIG2 : FIG; seg(l.H3, l.K, 13, 13, 11); seg(l.K, add(l.A, [0, -2]), 11.5, 10, 8);
+    const [pa, sa] = pr(add(l.A, [3, 3.2])); x.beginPath(); x.ellipse(pa[0], pa[1], 5.4 * sa, 3.6 * sa, 0, 0, 7); x.fill(); }
+  const arm = (l: (typeof L)[0], col: string) => { x.fillStyle = col; seg(l.Sh, l.E, 10, 9, 7.2); seg(l.E, l.W, 7.6, 7, 5); const [pw, sw] = pr(l.W); x.beginPath(); x.ellipse(pw[0], pw[1] + 2.4 * sw, (3.4 + 0.6 * l.g) * sw, (4.6 - 0.8 * l.g) * sw, 0, 0, 7); x.fill(); };
+  for (const l of L) if (l.W[0] < k.C[0] - 2) arm(l, FIG2);
+  // the torso: shoulders, a slight taper to the waist, the hips
+  x.fillStyle = FIG; const T = (y: number, z: number, at: V3 = S3): V => pr([at[0], at[1] + y, z])[0];
+  x.beginPath(); smooth(x, [T(-3.5, -6.5), T(-2.2, -12), T(1.2, -15.6), T(6, -15.4), T(13, -12), T(23, -9, S3), T(-6, -8.8, P3), T(2, -10, P3), T(7, -6, P3), T(7, 6, P3), T(2, 10, P3), T(-6, 8.8, P3), T(23, 9, S3), T(13, 12), T(6, 15.4), T(1.2, 15.6), T(-2.2, 12), T(-3.5, 6.5)]); x.fill();
+  const N3: V3 = [k.N[0], k.N[1], 0], [pn, sn] = pr(N3), [pc, sc] = pr([k.C[0], k.C[1], 0]); x.beginPath(); x.moveTo(pc[0] - 7.5 * sc, pc[1] + 2 * sc); x.quadraticCurveTo(pn[0] - 5.6 * sn, pn[1], pn[0] - 5 * sn, pn[1] - 5 * sn); x.lineTo(pn[0] + 5 * sn, pn[1] - 5 * sn); x.quadraticCurveTo(pn[0] + 5.6 * sn, pn[1], pc[0] + 7.5 * sc, pc[1] + 2 * sc); x.fill();
+  for (const l of L) if (l.W[0] >= k.C[0] - 2) arm(l, FIG);
+  // the head: an oval face narrowing to the jaw, tilted with his look; the hair above
+  const hc = headCenter(p, k), [ph, s] = pr([hc[0], hc[1], 0]), tilt = clamp(-p.look * 0.07, -3, 3);
+  x.translate(ph[0], ph[1]); x.scale(s, s); x.fillStyle = FIG;
+  x.beginPath(); smooth(x, [[0, -10.2], [6.4, -8.4], [8.3, -3], [7.8, 2.4], [5.6, 7.2], [2.6, 9.6 - tilt * 0.3], [0, 10.2 - tilt * 0.3], [-2.6, 9.6 - tilt * 0.3], [-5.6, 7.2], [-7.8, 2.4], [-8.3, -3], [-6.4, -8.4]]); x.fill();
+  x.beginPath(); x.ellipse(-8.4, 0.6, 1.6, 2.8, 0, 0, 7); x.ellipse(8.4, 0.6, 1.6, 2.8, 0, 0, 7); x.fill();   // ears
+  const [cx, cy] = soft.curl; setSeed(21);
+  for (let i = 0; i < 40; i++) { const a = rr(-3.4, 0.25), r = rr(7.4, 10.6); x.beginPath(); x.arc(Math.cos(a) * r * 1.02 + cx * (r - 7) / 5, Math.sin(a) * r * 0.9 - 2.2 + cy * (r - 7) / 5, rr(2.1, 3.2), 0, 7); x.fill(); }
+  const ey = -1.2 + tilt, Tm = x.getTransform(), D2 = (q: V) => Tm.transformPoint(new DOMPoint(q[0], q[1]));
+  const out = { knot: D2([-8.6, -3]), head: D2([0, 0]), eye: D2([-3.3, ey]), eyeTip: D2([-1.3, ey]), eye2: D2([3.3, ey]), eyeTip2: D2([5.3, ey]), cheek: D2([3.6, 3]) };
+  x.restore(); const tr = x.getTransform();
+  return { ...out, C: tr.transformPoint(new DOMPoint(pc[0], pc[1])), P: tr.transformPoint(new DOMPoint(...pr(P3)[0])) };
+}
+
 /* ---------- the stance ---------- */
 /** frame B's stance: weight on the back leg, one knee soft; feet stay planted, everything above them moves */
 const POSE_B: Pose = grounded({ px: 0, py: 0, sp: 182, nk: 175, look: -26, ua1: 13, fa1: 24, ua2: -16, fa2: -6, th1: 14, sh1: 3, ft1: 0, th2: -9, sh2: -6, ft2: 0, rot: 0 });
@@ -245,11 +285,11 @@ const LOOKS = [-26, -10, -30, 8, -18, -4];
 /** how strongly the chest answers the pelvis's bounce (ky) and his forward acceleration (ka); tuned by eye */
 export const FLOW = { ky: 0.3, ka: 4, k: 1 };   // k scales the whole pass (the flow test page has a control for it)
 /**
- * The won-day moment's timeline, in real seconds. It slows in M_SLOW before the snap (taking M_IN to reach M_MIN speed),
- * and the snap lands on `snap` (the song's downbeat when there is one). After it he walks on for M_AFTER (short) or
- * M_AFTER_FULL (something unlocked), then stops.
+ * The won-day moment's timeline, in real seconds. It slows M_SLOW before the snap (taking M_IN to reach M_MIN speed); the
+ * camera whips round to face him M_TURN into that, and whips back M_BACK after the snap, which lands on `snap` (the song's
+ * downbeat when there is one). Then he strolls on for M_AFTER (short) or M_AFTER_FULL (something unlocked) and stops.
  */
-export const M_SLOW = 1.5, M_IN = 0.6, M_MIN = 0.3, M_SNAP = 2.6, M_AFTER = 2.4, M_AFTER_FULL = 3.6;
+export const M_SLOW = 1.8, M_IN = 0.5, M_MIN = 0.3, M_SNAP = 3.0, M_AFTER = 1.8, M_AFTER_FULL = 2.6, M_TURN = 0.15, M_BACK = 0.7;
 /** the relaxed hand and the fist, point for point (14 each) so one blends into the other */
 const HAND_OPEN: V[] = [[-0.6, -2.3], [2.0, -3.1], [4.2, -4.3], [5.4, -4.0], [5.6, -3.0], [8.4, -2.6], [11.2, -2.1], [12.6, -0.9], [12.2, 0.4], [11.4, 0.6], [11.6, 1.4], [10.2, 2.5], [5.4, 2.9], [-0.6, 2.3]];
 const HAND_FIST: V[] = [[-0.6, -2.4], [1.8, -3.2], [3.8, -3.8], [5.8, -3.8], [6.6, -3.3], [7.8, -2.9], [8.7, -1.8], [8.9, 0.2], [8.5, 1.8], [7.9, 2.6], [7.0, 3.2], [5.8, 3.4], [3.0, 3.1], [-0.6, 2.4]];
@@ -263,6 +303,8 @@ export class Mover {
   prevPy = 0; prevVy = 0; strideVar = 1; strideVarT = 1; nodT = 0;
   /** the won-day moment: he walks, time slows, his eyes light, the snap. ts is the time speed it asks for (1 = normal) */
   power: { t: number; snap: number; full: boolean; fired: boolean; ts: number; end: number } | null = null;
+  /** the turn: which way the camera faces him, how hard it's whipping (0..1, + going round, - coming back), and how far into the front shot (0..1) */
+  view: 'side' | 'front' = 'side'; whip = 0; frontK = 0;
   /**
    * what the view needs from the moment: charge (the light rising in him), aura, the camera's push-in, the world's
    * dimming, tape (how far the music has slowed, 0..1) and flash (the snap, 1 then fading)
@@ -289,10 +331,10 @@ export class Mover {
   celebrate(kind: 'day' | 'week', o: { snap?: number; full?: boolean } = {}) {
     if (this.down || this.fl || this.power) return; if (kind === 'week') { this.startFlip(); return; }
     this.wantJog = false; this.runUntil = 0; this.wantWalk = true; const snap = clamp(o.snap ?? M_SNAP, 1.8, 4.6);
-    this.power = { t: 0, snap, full: !!o.full, fired: false, ts: 1, end: snap + (o.full ? M_AFTER_FULL : M_AFTER) };
+    this.power = { t: 0, snap, full: !!o.full, fired: false, ts: 1, end: snap + M_BACK + (o.full ? M_AFTER_FULL : M_AFTER) };
   }
   /** a tap during the moment: before the snap, it snaps now; after it, he stops soon */
-  skip() { const W = this.power; if (!W) return; if (W.t < W.snap) W.t = W.snap; W.end = Math.min(W.end, W.t + 1.2); this.slowT = 0; }
+  skip() { const W = this.power; if (!W) return; if (W.t < W.snap) W.t = W.snap; W.end = Math.min(W.end, W.snap + M_BACK + 1.2); this.slowT = 0; }
   /** a landmark reached a stage: he looks up at it */
   lookUp(seconds = 2.8) { this.lookUntil = this.t + seconds; this.nextGlance = this.lookUntil + 2; }
   /** a logged run or hard session: he's breathing hard for a while */
@@ -320,7 +362,7 @@ export class Mover {
     // speed: a runner accelerates at about a third of g and brakes a little harder; jerk is limited, so starts and stops are smooth
     if (this.runUntil && this.t > this.runUntil && !this.roll && !this.pendingRoll) { this.wantJog = false; this.mode = 'idle'; this.runUntil = 0; }
     this.slowT = Math.max(0, this.slowT - dt);
-    const go = (this.wantJog || this.wantWalk) && !this.fl && !this.down && !this.flip, target = go ? (this.wantWalk ? WALK_V : JOG_V) : 0;
+    const go = (this.wantJog || this.wantWalk) && !this.fl && !this.down && !this.flip, after = this.power?.fired ? 0.78 : 1, target = go ? (this.wantWalk ? WALK_V * after : JOG_V) : 0;
     this.gw += ((this.wantWalk ? 1 : this.wantJog ? 0 : this.gw) - this.gw) * (1 - Math.exp(-dt * 3));
     if (!this.roll || this.roll.st === 'dive' || this.roll.st === 'rise') {
       const aT = clamp((target - this.v) * 3.4, -0.42 * G, 0.36 * G); this.a += (aT - this.a) * (1 - Math.exp(-dt * 9));
@@ -414,12 +456,14 @@ export class Mover {
    */
   private doPower(p: Pose, dt: number, real: number): Pose {
     const W = this.power, c = this.cel, f = this.face, ease = (k: number) => 1 - Math.exp(-real * k);
-    if (!W) { for (const k of ['charge', 'zoom', 'dim', 'tape', 'flash'] as const) c[k] += (0 - c[k]) * ease(3); c.aura += (0 - c.aura) * ease(1.2); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
-    W.t += real; const t = W.t, S = W.snap, s0 = Math.max(0.4, S - M_SLOW), s1 = s0 + M_IN;
+    if (!W) { this.view = 'side'; this.whip = 0; this.frontK = 0; for (const k of ['charge', 'zoom', 'dim', 'tape', 'flash'] as const) c[k] += (0 - c[k]) * ease(3); c.aura += (0 - c.aura) * ease(1.2); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
+    W.t += real; const t = W.t, S = W.snap, s0 = Math.max(0.4, S - M_SLOW), s1 = s0 + M_IN, tIn = s0 + M_TURN, tOut = S + M_BACK;
+    const bump = (u: number) => Math.max(0, 1 - Math.abs(u) / 0.16);
+    this.view = !this.reduced && t >= tIn && t < tOut ? 'front' : 'side'; this.whip = this.reduced ? 0 : bump(t - tIn) - bump(t - tOut); this.frontK = clamp((t - tIn) / (tOut - tIn), 0, 1);
     if (t < S) {
       const u = smooth01((t - s0) / M_IN);
       W.ts = lerp(1, M_MIN, u); c.tape = u; c.dim = 0.32 * u; c.flash = 0; c.aura = 0;
-      c.zoom = 0.82 * smooth01((t - s0) / 1.1) + 0.08 * smooth01((t - s1) / (S - s1));
+      c.zoom = 0;
       c.charge = smooth01((t - s1) / (S - s1));
       // the eyes: a flicker of light, then they catch just before the beat
       const e0 = S - 0.62, e1 = S - 0.2; f.eye = t < e0 ? 0 : t < e1 ? 0.3 * smooth01((t - e0) / 0.2) * (0.75 + 0.25 * Math.sin(t * 37)) : 0.3 + 0.7 * smooth01((t - e1) / 0.16);
@@ -428,12 +472,12 @@ export class Mover {
       if (!W.fired) { W.fired = true; this.events.push({ kind: 'burst', x: 4, power: 0.5 }); this.chest.v -= 45; this.arms[0].v -= 40; this.arms[2].v -= 40; }
       const s = t - S;
       W.ts = 1; c.tape = 0; c.flash = Math.exp(-s * 5); c.charge = Math.max(0, 1 - s * 2.5); c.dim = 0;
-      c.zoom = 0.3 * (1 - smooth01((s - 1.1) / 1.3)); c.aura = 0.38 * Math.exp(-s / 0.9);
-      f.eye = 1 - smooth01((s - 1.2) / 1.0); f.brow = 0.4 * (1 - smooth01(s / 1.5)); this.conf = 1;
+      c.zoom = 0; c.aura = 0.38 * Math.exp(-s / 0.9);
+      f.eye = 1 - smooth01((s - M_BACK - 0.6) / 1.0); f.brow = 0.4 * (1 - smooth01(s / 1.5)); this.conf = 1;
       if (t > W.end - 1.1) this.wantWalk = false;
       if (t > W.end && this.v < 3) { this.power = null; this.wantWalk = false; this.e = Math.max(this.e, 0.2); this.lookUp(2.2); }
     }
-    if (this.reduced) { W.ts = 1; c.tape = 0; c.zoom = 0; c.flash = 0; }
+    if (this.reduced) { W.ts = 1; c.tape = 0; c.zoom = 0; c.flash = 0; this.view = 'side'; }
     return p;
   }
 
