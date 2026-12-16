@@ -11,7 +11,8 @@ import { World, type Cam, type View } from './world';
 import { paletteOf, moodAt, type Mood } from './palette';
 import type { WorldState } from '../measures';
 
-export interface HeroHook { shadow?: () => { x0: number; x1: number; a: number } | null; draw: (ctx: CanvasRenderingContext2D, scene: Scene, dt: number) => void }
+/** the hero plugs in here: `step` moves him (and says how fast time runs: below 1 is slow motion), `draw` paints him */
+export interface HeroHook { step?: (dt: number) => number; shadow?: () => { x0: number; x1: number; a: number } | null; draw: (ctx: CanvasRenderingContext2D, scene: Scene, dt: number) => void }
 
 export class Scene {
   ctx: CanvasRenderingContext2D; world = new World(); view!: View; sc = 1; dpr: number; mood: Mood;
@@ -45,7 +46,8 @@ export class Scene {
   }
 
   frame(dt: number) {
-    const t0 = performance.now(), ctx = this.ctx;
+    const t0 = performance.now(), ctx = this.ctx, raw = dt;
+    dt *= this.hero?.step?.(dt) ?? 1;
     this.world.update(dt);
     if (!this.reduced) this.cam.grain = [Math.random() * 160 | 0, Math.random() * 160 | 0];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -55,12 +57,12 @@ export class Scene {
     this.world.drawFront(ctx, this.cam);
     if (this.fade) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = clamp(this.fade.t, 0, 1); ctx.drawImage(this.fade.img, 0, 0); ctx.globalAlpha = 1; this.fade.t -= dt / 3; if (this.fade.t <= 0) this.fade = null; }
     // speed check: drop the resolution a step if it can't hold about 46 frames a second
-    this.acc.push(dt); this.cost.push(performance.now() - t0);
+    this.acc.push(raw); this.cost.push(performance.now() - t0);
     if (this.acc.length >= 30) {
       this.stats = { fps: 30 / this.acc.reduce((a, b) => a + b, 0), ms: this.cost.reduce((a, b) => a + b, 0) / 30 }; this.acc = []; this.cost = [];
       if (this.stats.fps < 46 && this.dpr > 1.5) { if (++this.slow >= 3) { this.dpr = Math.max(1.5, this.dpr - 0.5); this.slow = 0; this.layout(); } } else this.slow = 0;
     }
-    this.moodCheck += dt; if (this.moodCheck > 30) { this.moodCheck = 0; this.setMood(moodAt()); }
+    this.moodCheck += raw; if (this.moodCheck > 30) { this.moodCheck = 0; this.setMood(moodAt()); }
   }
   start(onFrame?: (dt: number) => void) {
     const loop = (now: number) => { const dt = clamp((now - this.last) / 1000, 0, 1 / 20); this.last = now; onFrame?.(dt); this.frame(dt); this.raf = requestAnimationFrame(loop); };

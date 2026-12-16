@@ -1,0 +1,365 @@
+/**
+ * The hero: one smooth silhouette drawn on his skeleton, and the physics that move it.
+ * Angles in degrees; 0 points straight down, positive swings toward his front (he faces +x); 180 is straight up.
+ * Lengths in body units (84 to a metre).
+ */
+import { type C2, type V, lerp, clamp, smooth01, smooth, setSeed, rr } from './paint';
+import { Spring, noise, G } from './physics';
+
+export interface Pose { px: number; py: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; th1: number; sh1: number; ft1: number; th2: number; sh2: number; ft2: number; rot: number }
+/** what the body's soft parts are doing this frame */
+export interface Soft { curl: V; cloth: number }
+const ANG: (keyof Pose)[] = ['sp', 'nk', 'look', 'ua1', 'fa1', 'ua2', 'fa2', 'th1', 'sh1', 'ft1', 'th2', 'sh2', 'ft2'];
+export const B = { spine: 37, neck: 6.5, ua: 27, fa: 25, th: 39.5, sl: 38, sole: 6.2 };
+export const FIG = '#0e080c', FIG2 = '#1b1018';
+
+const D = Math.PI / 180;
+const at = (o: V, a: number, l: number): V => [o[0] + Math.sin(a * D) * l, o[1] + Math.cos(a * D) * l];
+const vadd = (a: V, b: V, k = 1): V => [a[0] + b[0] * k, a[1] + b[1] * k];
+const ang = (dx: number, dy: number) => Math.atan2(dx, dy) / D;
+const wrap = (a: number) => ((a % 360) + 540) % 360 - 180;
+
+/** blend two poses: angles take the short way round, so nothing ever spins the long way */
+export function mix(a: Pose, b: Pose, u: number): Pose {
+  const o = { ...a };
+  for (const k of ANG) { const d = ((b[k] - a[k] + 540) % 360) - 180; o[k] = a[k] + d * u; }
+  o.px = lerp(a.px, b.px, u); o.py = lerp(a.py, b.py, u); o.rot = lerp(a.rot, b.rot, u); return o;
+}
+/** two bones reaching a target; bend 1 puts the middle joint forward (knees), -1 backward (elbows) */
+export function ik2(root: V, T: V, l1: number, l2: number, bend: number): [number, number] {
+  const dx = T[0] - root[0], dy = T[1] - root[1], L = clamp(Math.hypot(dx, dy), Math.abs(l1 - l2) + 0.5, (l1 + l2) * 0.999), a0 = ang(dx, dy);
+  const al = Math.acos(clamp((l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), -1, 1)) / D, a1 = a0 + bend * al, M = at(root, a1, l1);
+  return [a1, ang(T[0] - M[0], T[1] - M[1])];
+}
+export const ik = (Hp: V, A: V) => ik2(Hp, A, B.th, B.sl, 1);
+export function joints(p: Pose) {
+  const P: V = [p.px, p.py], u = at([0, 0], p.sp, 1), n: V = [-u[1], u[0]];
+  const C = vadd(P, u, B.spine), S0 = vadd(C, u, -3.5), N = vadd(C, at([0, 0], p.nk, 1), B.neck);
+  const SF = vadd(S0, n, 9.5), SB = vadd(S0, n, -10.5), HF: V = [P[0] + 2.8, P[1]], HB: V = [P[0] - 3.2, P[1]];
+  const E1 = at(SF, p.ua1, B.ua), W1 = at(E1, p.fa1, B.fa), E2 = at(SB, p.ua2, B.ua), W2 = at(E2, p.fa2, B.fa);
+  const K1 = at(HF, p.th1, B.th), A1 = at(K1, p.sh1, B.sl), K2 = at(HB, p.th2, B.th), A2 = at(K2, p.sh2, B.sl);
+  return { P, u, n, C, S0, N, SF, SB, HF, HB, E1, W1, E2, W2, K1, A1, K2, A2 };
+}
+export function grounded(p: Pose): Pose { const j = joints({ ...p, px: 0, py: 0 }); return { ...p, py: -(Math.max(j.A1[1], j.A2[1]) + B.sole) }; }
+export const headCenter = (p: Pose, j = joints(p)) => at(j.N, p.nk - p.look, 9.2);
+
+/* ---------- drawing ---------- */
+function limb(x: C2, a: V, b: V, w0: number, w1: number, w2: number, front = 0, back = 0, t = 0.42) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d: V = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n: V = [d[1], -d[0]];
+  const m = vadd(a, d, L * t), q = vadd(a, d, L * 0.82);
+  x.beginPath(); smooth(x, [vadd(a, n, w0 / 2), vadd(m, n, w1 / 2 + front), vadd(q, n, (w1 + w2) / 4), vadd(b, n, w2 / 2), vadd(b, d, w2 * 0.35), vadd(b, n, -w2 / 2), vadd(q, n, -(w1 + w2) / 4), vadd(m, n, -w1 / 2 - back), vadd(a, n, -w0 / 2), vadd(a, d, -w0 * 0.3)]); x.fill();
+}
+const SHOE: V[] = [[-4.6, -2.5], [-1, -4.2], [5, -2.6], [10.5, 1.2], [12.6, 4.4], [11, 6.2], [-4.8, 6.2], [-5.8, 2.5]];
+/** draw him with the context in his space (units, root on the ground at 0,0); returns key points in device px for the cloth */
+export function drawHero(x: C2, p: Pose, soft: Soft) {
+  const k = joints(p), { P, u, n, C, S0, N } = k, cl = soft.cloth;
+  x.save();
+  if (p.rot) { const piv = vadd(P, u, 15); x.translate(piv[0], piv[1]); x.rotate(p.rot * D); x.translate(-piv[0], -piv[1]); }
+  const shoe = (A: V, ft: number) => { x.save(); x.translate(A[0], A[1]); x.rotate(-ft * D); x.beginPath(); smooth(x, SHOE); x.fill(); x.restore(); };
+  const leg = (Hp: V, K: V, A: V, ft: number, col: string) => { x.fillStyle = col;
+    limb(x, Hp, K, 12.4, 13.6, 11, 1.2, 1.4 + cl * 1.3, 0.4); limb(x, K, vadd(A, [0, -2.5]), 12.2, 11.6, 8.4, 0.3, 1.4 + cl * 1.8, 0.3);
+    const sd = ang(A[0] - K[0], A[1] - K[1]); x.save(); x.translate(A[0], A[1]); x.rotate(-sd * D); x.beginPath(); x.ellipse(0.4 - cl * 1.1, -3.4, 6.4 + cl * 0.6, 3.6, 0, 0, 7); x.fill();
+    x.beginPath(); x.arc(-4.6 - cl * 1.4, -8.5, 1.8 + cl * 0.5, 0, 7); x.fill(); x.restore();
+    const kd = (ang(K[0] - Hp[0], K[1] - Hp[1]) + sd) / 2; x.save(); x.translate(K[0], K[1]); x.rotate(-kd * D); x.beginPath(); x.arc(-5.4 - cl, 3.5, 2.1 + cl * 0.4, 0, 7); x.fill(); x.restore();
+    shoe(A, ft); };
+  const arm = (Sh: V, E: V, W: V, col: string) => { x.fillStyle = col;
+    limb(x, Sh, E, 10.6, 9.6, 7.4, 1.6, 1.0, 0.4); limb(x, E, W, 7.8, 7.6, 4.8, 0.8, 0.3, 0.3);
+    const L = Math.hypot(W[0] - E[0], W[1] - E[1]) || 1; x.save(); x.translate(W[0], W[1]); x.rotate(Math.atan2((W[1] - E[1]) / L, (W[0] - E[0]) / L)); x.beginPath(); smooth(x, [[-1, -2.6], [3.5, -3.2], [7.4, -1.6], [8.2, 1.4], [5.6, 3.2], [1, 2.8]]); x.fill(); x.restore(); };
+  leg(k.HB, k.K2, k.A2, p.ft2, FIG2); arm(k.SB, k.E2, k.W2, FIG2);
+  x.fillStyle = FIG; const pt = (o: V, up: number, fw: number): V => vadd(vadd(o, u, up), n, fw);
+  x.beginPath(); smooth(x, [pt(C, 4, -4.2), pt(S0, 1.6, -10.5), pt(S0, -1.8, -15.6), pt(S0, -8, -15.4), pt(S0, -15, -12.6), pt(P, 13, -8.4), pt(P, 6, -8.6), pt(P, -1, -9.4), pt(P, -7, -7.4), pt(P, -7, 7.4), pt(P, -1, 9), pt(P, 6, 8.2), pt(P, 13, 8.6), pt(S0, -10, 12.6), pt(S0, -3, 14), pt(S0, 1.8, 9.5), pt(C, 4, 4.6)]); x.fill();
+  leg(k.HF, k.K1, k.A1, p.ft1, FIG); arm(k.SF, k.E1, k.W1, FIG);
+  limb(x, vadd(C, u, -1), N, 9.6, 8.4, 8, 0.4, 0.4, 0.5);
+  const Cd = x.getTransform().transformPoint(new DOMPoint(C[0], C[1])), Pd = x.getTransform().transformPoint(new DOMPoint(P[0], P[1]));
+  x.translate(N[0], N[1]); x.rotate((180 - p.nk + p.look) * D); x.translate(0.8, -9.2); x.fillStyle = FIG;
+  x.beginPath(); smooth(x, [[-8.2, -1.5], [-6.2, -7.8], [0, -9.8], [6.4, -7.2], [8.6, -2.2], [9.6, 0.4], [10.6, 2.2], [9.2, 3.4], [9.4, 5.2], [7.6, 7.4], [4.4, 9.3], [-1.6, 8.6], [-6.2, 5.4]]); x.fill();
+  // curls: the outer ones carry more of the hair's lag
+  const [cx, cy] = soft.curl;
+  setSeed(12); for (let i = 0; i < 34; i++) { const a = rr(-3.35, -0.35), r = rr(7.6, 10.4), s = rr(2.1, 3.3), lag = (r - 7) / 4; x.beginPath(); x.arc(Math.cos(a) * r * 0.98 - 1.2 + cx * lag, Math.sin(a) * r - 0.6 + cy * lag, s, 0, 7); x.fill(); }
+  for (let i = 0; i < 7; i++) { const a = rr(-3.1, -0.9), r = rr(10.2, 11.6); x.beginPath(); x.arc(Math.cos(a) * r - 1.2 + cx * 1.3, Math.sin(a) * r - 0.6 + cy * 1.3, rr(1.1, 1.7), 0, 7); x.fill(); }
+  x.beginPath(); x.ellipse(-8.4, -2.8, 2.6, 2.1, 0.4, 0, 7); x.fill();
+  const T = x.getTransform(), knot = T.transformPoint(new DOMPoint(-8.4, -2.8)), head = T.transformPoint(new DOMPoint(0, 0));
+  x.restore(); return { knot, head, C: Cd, P: Pd };
+}
+
+/* ---------- the stance ---------- */
+/** frame B's stance: weight on the back leg, one knee soft; feet stay planted, everything above them moves */
+const POSE_B: Pose = grounded({ px: 0, py: 0, sp: 182, nk: 175, look: -26, ua1: 13, fa1: 24, ua2: -16, fa2: -6, th1: 14, sh1: 3, ft1: 0, th2: -9, sh2: -6, ft2: 0, rot: 0 });
+const JB = joints(POSE_B), FEET: [V, V] = [JB.A1, JB.A2], P0 = JB.P;
+interface Stance { px: number; drop: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; hips: number }
+function plant(p: Pose) {   // legs reach for the planted feet; a raised pelvis lets them hang, toes dropping
+  const j = joints(p); [p.th1, p.sh1] = ik(j.HF, FEET[0]); [p.th2, p.sh2] = ik(j.HB, FEET[1]);
+  const reach = (H: V, A: V) => Math.hypot(A[0] - H[0], A[1] - H[1]) - (B.th + B.sl);
+  p.ft1 = -clamp(reach(j.HF, FEET[0]) * 1.5, 0, 26); p.ft2 = -clamp(reach(j.HB, FEET[1]) * 1.5, 0, 26); return p;
+}
+function stance(o: Stance): Pose {
+  const p = plant({ ...POSE_B, px: P0[0] + o.px, py: P0[1] + o.drop, sp: o.sp, nk: o.nk, look: o.look, ua1: o.ua1, fa1: o.fa1, ua2: o.ua2, fa2: o.fa2 });
+  if (o.hips > 0.001) {   // hands on hips: wrists to the waist, elbows back
+    const j = joints(p), w1: V = [p.px + 5, p.py - 9], w2: V = [p.px - 7, p.py - 10];
+    const [a1, b1] = ik2(j.SF, w1, B.ua, B.fa, -1), [a2, b2] = ik2(j.SB, w2, B.ua, B.fa, -1), h = smooth01(o.hips);
+    const m = (a: number, b: number) => a + wrap(b - a) * h;
+    p.ua1 = m(p.ua1, a1); p.fa1 = m(p.fa1, b1); p.ua2 = m(p.ua2, a2); p.fa2 = m(p.fa2, b2);
+  }
+  return p;
+}
+
+/* ---------- the jog ---------- */
+/**
+ * Timed from the Goggins reference: 0.70 s a stride (about 171 steps a minute), each foot down 36% of it.
+ * The pelvis follows a spring-mass model: in the air it flies a true ballistic arc under gravity; on the ground the leg
+ * compresses like a spring and gives back exactly the upward speed it took, so the bounce is physically consistent.
+ * The stance foot moves backward at the ground's speed, so it never slides.
+ */
+export const STRIDE_T = 0.7, STANCE = 0.36, XS = 15, XT = -36;
+export const STRIDE_LEN = (XS - XT) / STANCE, JOG_V = STRIDE_LEN / STRIDE_T;
+const TSTEP = STRIDE_T / 2, TS = STANCE * STRIDE_T, TF = TSTEP - TS, V0 = G * TF / 2, DROP = 5.2, H_LOW = 76.7;
+const TH = (() => { let lo = 0.01, hi = Math.PI - 0.01; const want = V0 * TS / (2 * DROP); for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2, f = m / Math.tan(m / 2); if (f > want) lo = m; else hi = m; } return (lo + hi) / 2; })();
+const OM = 2 * TH / TS, BAMP = DROP / (1 - Math.cos(TH)), HC = H_LOW + BAMP;
+export function pelvisHeight(phi: number) {
+  const t = ((phi * 2) % 1) * TSTEP;
+  if (t < TS) return HC - BAMP * Math.cos(OM * (t - TS / 2));
+  const tf = t - TS; return HC - BAMP * Math.cos(TH) + V0 * tf - G * tf * tf / 2;
+}
+const SWING: V[] = [[XT, -17.2], [-44, -30], [-26, -52], [2, -40], [20, -20], [XS, -B.sole]];
+const SWFT: V[] = [-34, -30, -12, 4, 12, 8].map((v, i) => [v, i]);
+function cr(p: V[], u: number): V { const n = p.length - 1, s = clamp(u, 0, 1) * n, i = Math.min(n - 1, Math.floor(s)), t = s - i, P = (k: number) => p[clamp(k, 0, n)];
+  const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2), t2 = t * t, t3 = t2 * t;
+  const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+  return [f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]; }
+function foot(psi: number): { A: V; ft: number } {
+  if (psi < STANCE) { const u = psi / STANCE, hl = smooth01((u - 0.55) / 0.45); return { A: [lerp(XS, XT, u), -B.sole - 11 * hl], ft: lerp(8, 0, smooth01(u / 0.15)) - 34 * hl }; }
+  const u = (psi - STANCE) / (1 - STANCE), e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u), w = lerp(u, e, 0.35);
+  return { A: cr(SWING, w), ft: cr(SWFT, w)[0] };
+}
+export function jogPose(phi: number, swing = 1): Pose {
+  const step = (phi * 2) % 1, py = -pelvisHeight(phi), px = 0.8 * Math.sin(2 * Math.PI * step);
+  const base: Pose = { px, py, sp: 176 + 1.2 * Math.sin(4 * Math.PI * phi + 1), nk: 174, look: -2 + 1.5 * Math.sin(4 * Math.PI * phi), ua1: 0, fa1: 0, ua2: 0, fa2: 0, th1: 0, sh1: 0, ft1: 0, th2: 0, sh2: 0, ft2: 0, rot: 0 };
+  const j = joints(base), f1 = foot(phi % 1), f2 = foot((phi + 0.5) % 1);
+  [base.th1, base.sh1] = ik(j.HF, f1.A); [base.th2, base.sh2] = ik(j.HB, f2.A); base.ft1 = f1.ft; base.ft2 = f2.ft;
+  const sw = Math.cos(2 * Math.PI * phi), amp = 36 * swing; base.ua1 = 4 - amp * sw; base.fa1 = base.ua1 + 76 + 8 * Math.sin(2 * Math.PI * phi); base.ua2 = 4 + amp * sw; base.fa2 = base.ua2 + 76 - 8 * Math.sin(2 * Math.PI * phi);
+  return base;
+}
+
+/* ---------- the roll ---------- */
+const DIVE: Pose = { px: 6, py: -56, sp: 148, nk: 150, look: 12, ua1: 118, fa1: 122, ua2: 100, fa2: 104, th1: 78, sh1: -14, ft1: 0, th2: -22, sh2: -52, ft2: -30, rot: 0 };
+const TUCK: Pose = { px: 0, py: -17, sp: 180, nk: 158, look: 24, ua1: 42, fa1: 128, ua2: 30, fa2: 118, th1: 124, sh1: 8, ft1: -24, th2: 114, sh2: -2, ft2: -24, rot: 0 };
+const SQUAT: Pose = grounded({ px: -4, py: 0, sp: 166, nk: 168, look: 2, ua1: 46, fa1: 92, ua2: 28, fa2: 80, th1: 98, sh1: -24, ft1: 0, th2: 84, sh2: -38, ft2: -8, rot: 0 });
+/** the body's moment of inertia about the roll pivot, from segment masses (shares of body mass) */
+function inertia(p: Pose) {
+  const j = joints(p), piv = vadd(j.P, j.u, 15), h = headCenter(p, j), mid = (a: V, b: V): V => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const seg: [V, number][] = [[h, 0.081], [mid(j.C, j.P), 0.497], [mid(j.SF, j.E1), 0.028], [mid(j.SB, j.E2), 0.028], [mid(j.E1, j.W1), 0.022], [mid(j.E2, j.W2), 0.022], [mid(j.HF, j.K1), 0.1], [mid(j.HB, j.K2), 0.1], [mid(j.K1, j.A1), 0.061], [mid(j.K2, j.A2), 0.061]];
+  let I = 0.497 * B.spine * B.spine / 12; for (const [q, m] of seg) I += m * ((q[0] - piv[0]) ** 2 + (q[1] - piv[1]) ** 2); return I;
+}
+/** keep his lowest point on the ground while he turns; also returns how far that point is from the pivot */
+function rollGround(p: Pose): [Pose, number] {
+  const j = joints(p), piv = vadd(j.P, j.u, 15), r = p.rot * D, c = Math.cos(r), s = Math.sin(r), head = headCenter(p, j);
+  const pts: [V, number][] = [[j.A1, B.sole], [j.A2, B.sole], [j.K1, 6.5], [j.K2, 6.5], [j.W1, 4], [j.W2, 4], [j.E1, 5], [j.E2, 5], [head, 11], [j.S0, 9], [j.P, 9], [j.C, 9]];
+  let low = -1e9; for (const [q, pad] of pts) { const dx = q[0] - piv[0], dy = q[1] - piv[1], y = piv[1] + dx * s + dy * c; low = Math.max(low, y + pad); }
+  return [{ ...p, py: p.py - low }, Math.max(14, low - piv[1])];
+}
+/** the same picture, described in a body frame turned by th degrees */
+function toBody(p: Pose, th: number): Pose {
+  const o = { ...p, rot: th }; for (const k of ANG) if (k !== 'look') o[k] = p[k] + th;
+  const r = th * D; o.px = p.px + 15 * Math.sin(r); o.py = p.py + 15 - 15 * Math.cos(r); return o;
+}
+
+/* ---------- the flip (a kept week) and the fall (back after a break) ---------- */
+const STRETCH: Pose = { px: 0, py: -84, sp: 186, nk: 184, look: -12, ua1: 160, fa1: 168, ua2: 150, fa2: 160, th1: 4, sh1: 0, ft1: -30, th2: -2, sh2: -4, ft2: -34, rot: 0 };
+const LANDP: Pose = { px: 0, py: -62, sp: 172, nk: 170, look: 0, ua1: 70, fa1: 92, ua2: 58, fa2: 80, th1: 34, sh1: -10, ft1: 10, th2: 24, sh2: -16, ft2: 6, rot: 0 };
+const STUMBLE: Pose = { px: 8, py: 0, sp: 162, nk: 158, look: 12, ua1: 50, fa1: 74, ua2: -30, fa2: -10, th1: 42, sh1: 8, ft1: 0, th2: -22, sh2: -42, ft2: -20, rot: 0 };
+const KNEEL: Pose = { px: 4, py: 0, sp: 158, nk: 150, look: 24, ua1: 30, fa1: 64, ua2: 8, fa2: 14, th1: 84, sh1: -4, ft1: 0, th2: 6, sh2: -84, ft2: -80, rot: 0 };
+const PUSH: Pose = { px: 2, py: 0, sp: 168, nk: 166, look: 4, ua1: 40, fa1: 60, ua2: 10, fa2: 20, th1: 70, sh1: -8, ft1: 0, th2: 24, sh2: -40, ft2: -30, rot: 0 };
+/** set the pelvis so whatever is lowest (a sole, a knee, a hand) rests on the ground */
+function groundAny(p: Pose): Pose {
+  const j = joints(p); const low = Math.max(j.A1[1] + B.sole, j.A2[1] + B.sole * 0.5, j.K1[1] + 6, j.K2[1] + 6, j.W1[1] + 3, j.W2[1] + 3);
+  return { ...p, py: p.py - low };
+}
+/** the flip in the air: arms swing up, he tucks, and opens for the landing once he's three-quarters round */
+function airPose(t: number, rot: number): Pose { return rot < 270 ? mix(STRETCH, TUCK, smooth01(t / 0.14)) : mix(TUCK, LANDP, smooth01((rot - 270) / 90)); }
+/**
+ * Angular momentum for the flip: the turn he can make depends on how tight he tucks, so the momentum is found by trying
+ * the flight (fixed by gravity and the jump's height) until he comes round to upright just before his feet touch.
+ */
+function flipMomentum(T: number) {
+  const run = (L: number) => { let rot = 0; for (let t = 0; t < T * 0.94; t += 1 / 240) { rot += (L / inertia({ ...airPose(t, rot), rot })) / 240 / D; if (rot >= 360) return 360; } return rot; };
+  let lo = 0, hi = 4e5; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (run(m) >= 360) hi = m; else lo = m; } return hi;
+}
+
+/** Focus: cross-legged, hands on his knees, head bowed */
+export function floatPose(t: number): Pose {
+  return { px: 0, py: -58 + 3 * noise(t * 0.35, 4) + 1.4 * Math.sin(t * 1.1), sp: 181 + Math.sin(t * 0.9), nk: 178, look: 14 + noise(t * 0.2, 5) * 3, ua1: 22, fa1: 70, ua2: 14, fa2: 66, th1: 84, sh1: -72, ft1: -25, th2: 78, sh2: -98, ft2: -30, rot: 0 };
+}
+
+export type Mode = 'idle' | 'jog' | 'roll' | 'float';
+export interface Ev { kind: 'step' | 'land' | 'dust' | 'thud'; x: number; power: number }
+const LOOKS = [-26, -10, -30, 8, -18, -4];
+/** everything that moves him: speed and acceleration, stride phase, springs for the loose parts, the roll and the float */
+export class Mover {
+  mode: Mode = 'idle'; t = 0; v = 0; a = 0; phi = 0; ground = 0; e = 0; breath = 0; wantJog = false; pendingRoll = false; reduced = false;
+  lean = new Spring(0, 2.4, 0.75); arms = [new Spring(13, 4.2, 0.5), new Spring(24, 5.4, 0.42), new Spring(-16, 4.2, 0.5), new Spring(-6, 5.4, 0.42)];
+  look = new Spring(-26, 2.0, 0.78); lookT = -26; nextGlance = 5; shift = new Spring(0, 0.6, 0.9); shiftT = 0; nextShift = 7;
+  drop = new Spring(0, 2.6, 0.42); hips = new Spring(0, 0.9, 1); hairX = new Spring(0, 4.5, 0.3); hairY = new Spring(-160, 5, 0.28); wob = new Spring(0, 7, 0.22);
+  roll: { st: 'dive' | 'tuck' | 'open' | 'rise'; t: number; rot: number; L: number; from: Pose; base?: Pose; dust: number } | null = null;
+  fl: { st: 'crouch' | 'up' | 'hover' | 'down'; t: number; from?: Pose; total: number } | null = null; floatW = 0;
+  last: Pose = POSE_B; soft: Soft = { curl: [0, 0], cloth: 0 }; events: Ev[] = []; rc = 30;
+  runUntil = 0; lookUntil = 0; slowT = 0;
+  flip: { st: 'load' | 'air' | 'land'; t: number; rot: number; L: number; T: number; pivot0: number; from: Pose; base?: Pose } | null = null;
+  down: { st: 'fall' | 'hold' | 'rise'; t: number; from: Pose; hit: boolean } | null = null;
+
+  /* ---------- what the home asks for: each real moment, one call ---------- */
+  /** an action toward a North Star: run toward its landmark for a few seconds */
+  run(seconds: number) { if (this.fl || this.down || this.flip) return; this.wantJog = true; this.mode = 'jog'; this.runUntil = this.t + seconds; }
+  /** a won day rolls; a kept week flips */
+  celebrate(kind: 'day' | 'week') { if (this.down || this.fl) return; if (kind === 'week') this.startFlip(); else { this.set('roll'); this.runUntil = this.t + 2.6; } }
+  /** a landmark reached a stage: he looks up at it */
+  lookUp(seconds = 2.8) { this.lookUntil = this.t + seconds; this.nextGlance = this.lookUntil + 2; }
+  /** a logged run or hard session: he's breathing hard for a while */
+  exert(amount: number) { this.e = clamp(this.e + amount, 0, 1); }
+  focus(on: boolean) { if (this.down) return; this.set(on ? 'float' : 'idle'); }
+  /** away two days or more: he's down on one knee when the app opens */
+  fall(instant = false) { if (this.down) return; this.wantJog = false; this.runUntil = 0; this.down = instant ? { st: 'hold', t: 0, from: this.last, hit: true } : { st: 'fall', t: 0, from: this.last, hit: false }; }
+  /** the first easy action after a break: he gets up */
+  rise() { if (this.down && this.down.st !== 'rise') this.down = { st: 'rise', t: 0, from: this.last, hit: false }; }
+  /** after a celebration the world slows for a moment, then picks up again (1 = normal speed) */
+  get timeScale() { if (this.reduced || this.slowT <= 0) return 1; return this.slowT > 0.7 ? 0.35 : lerp(1, 0.35, this.slowT / 0.7); }
+  private startFlip() { if (this.flip || this.roll || this.fl) return; this.wantJog = false; this.runUntil = 0; this.flip = { st: 'load', t: 0, rot: 0, L: 0, T: 0.72, pivot0: 0, from: this.last }; }
+
+  set(m: Mode) {
+    if (m === 'roll') { if (this.roll || this.fl) return; if (this.v > 0.75 * JOG_V) this.startRoll(); else { this.pendingRoll = true; this.wantJog = true; this.mode = 'jog'; } return; }
+    this.mode = m;
+    if (m === 'jog') this.wantJog = true;
+    if (m === 'idle' || m === 'float') { this.wantJog = false; this.pendingRoll = false; }
+  }
+  private startRoll() { this.roll = { st: 'dive', t: 0, rot: 0, L: 0, from: this.last, dust: 0 }; this.pendingRoll = false; this.wantJog = true; this.mode = 'jog'; }
+
+  step(dt: number): Pose {
+    this.t += dt; this.events = []; const t = this.t;
+    // speed: a runner accelerates at about a third of g and brakes a little harder; jerk is limited, so starts and stops are smooth
+    if (this.runUntil && this.t > this.runUntil && !this.roll && !this.pendingRoll) { this.wantJog = false; this.mode = 'idle'; this.runUntil = 0; }
+    this.slowT = Math.max(0, this.slowT - dt);
+    const target = this.wantJog && !this.fl && !this.down && !this.flip ? JOG_V : 0;
+    if (!this.roll || this.roll.st === 'dive' || this.roll.st === 'rise') {
+      const aT = clamp((target - this.v) * 3.4, -0.42 * G, 0.36 * G); this.a += (aT - this.a) * (1 - Math.exp(-dt * 9));
+      this.v = clamp(this.v + this.a * dt, 0, JOG_V * 1.2); if (Math.abs(target - this.v) < 1.5 && Math.abs(this.a) < 8) { this.v = target; this.a = 0; }
+    }
+    if (this.pendingRoll && this.v > 0.75 * JOG_V) this.startRoll();
+    const phi0 = this.phi; this.ground += this.v * dt; this.phi = (this.phi + this.v * dt / STRIDE_LEN) % 1;
+    const moving = this.v > 20 || !!this.roll; this.e = clamp(this.e + (moving ? dt / 22 : -dt / 45), 0, 1);
+    this.breath += 2 * Math.PI * (0.27 + 0.36 * this.e) * dt;
+
+    // standing: weight shifts now and then, he glances around, breath deepens after effort, hands go to hips when he's blown
+    if (t > this.nextShift) { this.shiftT = this.shiftT > 0 ? -1.6 : 2.2; this.nextShift = t + 5 + Math.random() * 5; }
+    if (t < this.lookUntil) this.lookT = -36;
+    else if (t > this.nextGlance) { this.lookT = LOOKS[Math.floor(Math.random() * LOOKS.length)]; this.nextGlance = t + 3.5 + Math.random() * 5; }
+    this.shift.step(this.shiftT, dt); this.look.step(this.lookT, dt); this.hips.step(this.e > 0.45 && this.v < 10 && !this.fl ? 1 : 0, dt);
+    const bAmp = 0.5 + 1.7 * this.e, br = Math.sin(this.breath);
+    this.drop.step(0, dt);
+    const idle = stance({ px: this.shift.x + 0.7 * noise(t * 0.3, 1), drop: this.drop.x - br * bAmp * 0.25, sp: 182 + 0.6 * noise(t * 0.25, 2) + br * bAmp * 0.45 - this.e * 2.5, nk: 175 + br * 0.5 - this.e * 2,
+      look: this.look.x + noise(t * 0.4, 3) * 2 + this.e * 10, ua1: 13 + br * bAmp, fa1: 24 + br * bAmp * 1.2, ua2: -16 - br * bAmp * 0.7, fa2: -6 - br * bAmp * 0.7, hips: this.hips.x });
+
+    // the jog, blended in by speed; arms swing harder while he accelerates
+    const w = smooth01(this.v / JOG_V), swing = 1 + 0.6 * clamp(this.a / (0.36 * G), 0, 1);
+    let p = w <= 0.001 ? idle : w >= 0.999 ? jogPose(this.phi, swing) : mix(idle, jogPose(this.phi, swing), w);
+    if (w > 0.6 && !this.roll && (this.phi < phi0 || (phi0 < 0.5 && this.phi >= 0.5))) this.strike(w);
+    // lean into acceleration and back against braking, as a body must to stay over its feet
+    const leanT = this.roll || this.fl || this.flip || this.down ? 0 : Math.atan2(this.a, G) / D * 0.75; this.lean.step(leanT, dt);
+    if (!this.roll) p = { ...p, sp: p.sp - this.lean.x, nk: p.nk - this.lean.x * 0.6 };
+
+    p = this.doRoll(p, dt);
+    p = this.doFlip(p, idle, dt);
+    p = this.doDown(p, idle, dt);
+    p = this.doFloat(p, idle, dt);
+
+    // loose parts lag behind: arms and forearms on springs
+    const keys = ['ua1', 'fa1', 'ua2', 'fa2'] as const;
+    if (this.reduced) keys.forEach((k, i) => (this.arms[i].x = p[k])); else keys.forEach((k, i) => { p[k] = this.arms[i].stepAngle(p[k], dt); });
+    // hair trails the head; the joggers swell with speed and ripple on each footstrike
+    const hd = headCenter(p); this.hairX.step(hd[0], dt); this.hairY.step(hd[1], dt); this.wob.step(0, dt);
+    this.soft = { curl: [clamp(this.hairX.x - hd[0], -2.2, 2.2) - 0.6 * this.v / JOG_V, clamp(this.hairY.x - hd[1], -2.2, 2.2)], cloth: 0.9 * this.v / JOG_V + this.wob.x };
+    this.last = p; return p;
+  }
+  private strike(w: number) { this.events.push({ kind: 'step', x: XS + 4, power: w }); this.wob.v += 9; }
+
+  private doRoll(p: Pose, dt: number): Pose {
+    const R = this.roll; if (!R) return p; R.t += dt;
+    if (R.st === 'dive') {   // a low dive forward, hands reaching for the ground
+      const k = clamp(R.t / 0.2, 0, 1), q = mix(R.from, DIVE, smooth01(k)); q.py -= 5 * Math.sin(Math.PI * k);
+      if (R.t < 0.2) return q;
+      const th = 180 - DIVE.sp; R.base = toBody(DIVE, th); R.rot = th; this.arms.forEach((s) => (s.x += th));
+      // the ground's impulse at contact sets him rolling: as if already tucked, turning at v / r; from then on his angular momentum is conserved
+      this.rc = 30; R.L = inertia(TUCK) * (this.v / 30); R.st = 'tuck'; R.t = 0;
+      this.events.push({ kind: 'thud', x: 24, power: 0.7 });
+    }
+    if (R.st === 'tuck' || R.st === 'open') {
+      let q = R.st === 'tuck' ? mix(R.base!, TUCK, smooth01(R.t / 0.15)) : mix(R.base!, SQUAT, smooth01(R.t / 0.24));
+      // angular momentum is conserved: tucked he spins faster, opening up slows him
+      const omega = Math.max(R.L / inertia(q), R.st === 'open' ? 2.6 : 0); R.rot += omega * dt / D;
+      q.rot = R.rot; const [g, rc] = rollGround(q); this.rc += (clamp(rc, 24, 38) - this.rc) * (1 - Math.exp(-dt * 8));   // a rounded back keeps the rolling radius steady
+      q = { ...q, py: lerp(q.py, g.py, R.st === 'tuck' ? smooth01(R.t / 0.06) : 1) };
+      // rolling without slipping: the ground passes at the speed of the contact point
+      const vr = omega * this.rc, v0 = this.v; this.v += (vr - this.v) * (1 - Math.exp(-dt * 7)); this.a = (this.v - v0) / Math.max(dt, 1e-3);
+      R.dust += dt; if (R.dust > 0.07) { R.dust = 0; this.events.push({ kind: 'dust', x: q.px + 10, power: 0.45 }); }
+      if (R.st === 'tuck' && R.rot >= 292) { R.base = q; R.st = 'open'; R.t = 0; }
+      else if (R.st === 'open' && R.rot >= 360) { q.rot = 360; R.base = q; R.st = 'rise'; R.t = 0; this.events.push({ kind: 'land', x: 6, power: 1 }); this.drop.v += 60; this.slowT = 1.8; }
+      return q;
+    }
+    // rise: out of the squat into the run, back in the world frame
+    const base = { ...R.base!, rot: 0 }; for (const k of ANG) if (k !== 'look') base[k] -= 360;
+    const q = mix(base, p, smooth01(R.t / 0.3)); if (R.t >= 0.3) this.roll = null; return q;
+  }
+
+  private doFlip(p: Pose, idle: Pose, dt: number): Pose {
+    const F = this.flip; if (!F) return p; F.t += dt;
+    // the load: knees bend, arms go back, as you would before jumping
+    const crouch = plant({ ...idle, py: idle.py + 16, sp: 168, look: idle.look + 6 }); crouch.ua1 = -40; crouch.fa1 = -25; crouch.ua2 = -46; crouch.fa2 = -30;
+    if (F.st === 'load') {
+      const q = mix(F.from, crouch, smooth01(F.t / 0.24)); if (F.t < 0.24) return q;
+      F.st = 'air'; F.t = 0; F.pivot0 = crouch.py + 15 * Math.cos(crouch.sp * D); F.L = flipMomentum(F.T); F.rot = 0;
+      this.events.push({ kind: 'dust', x: 4, power: 0.7 }); this.drop.x = 0; this.drop.v = 0;
+    }
+    if (F.st === 'air') {   // a true ballistic flight: up at g·T/2, back down under gravity
+      const T = F.T, t = Math.min(F.t, T), h = (G * T / 2) * t - G * t * t / 2;
+      const q = airPose(t, F.rot); F.rot = Math.min(360, F.rot + (F.L / inertia({ ...q, rot: F.rot })) * dt / D);
+      q.rot = F.rot; q.py = (F.pivot0 - h) - 15 * Math.cos(q.sp * D); this.v = 70;
+      if (F.t < T) return q;
+      F.st = 'land'; F.t = 0; F.base = { ...q, rot: 0 }; for (const k of ANG) if (k !== 'look') F.base[k] -= F.rot;
+      this.v = 0; this.drop.v += 110; this.events.push({ kind: 'land', x: 4, power: 1 }); this.slowT = 1.8;
+    }
+    const q = mix(F.base!, idle, smooth01(F.t / 0.45)); if (F.t >= 0.45) this.flip = null; return q;
+  }
+
+  private doDown(p: Pose, idle: Pose, dt: number): Pose {
+    const Dn = this.down; if (!Dn) return p; Dn.t += dt;
+    const br = Math.sin(this.breath), kneel = groundAny({ ...KNEEL, sp: KNEEL.sp + br * 2.2, ua1: KNEEL.ua1 + br * 2 });
+    if (Dn.st === 'fall') {   // a stagger, then down onto one knee, a hand finding the ground
+      if (Dn.t < 0.35) return groundAny(mix(Dn.from, STUMBLE, smooth01(Dn.t / 0.35)));
+      const q = groundAny(mix(STUMBLE, KNEEL, smooth01((Dn.t - 0.35) / 0.4)));
+      if (Dn.t >= 0.75 && !Dn.hit) { Dn.hit = true; this.events.push({ kind: 'land', x: -6, power: 0.6 }); this.e = Math.max(this.e, 0.9); }
+      if (Dn.t >= 0.8) { Dn.st = 'hold'; Dn.t = 0; } return q;
+    }
+    if (Dn.st === 'hold') return kneel;
+    // rise: push off the front knee, stand, and look up at the landmarks
+    if (Dn.t < 0.5) return groundAny(mix(kneel, PUSH, smooth01(Dn.t / 0.5)));
+    const q = mix(groundAny(PUSH), idle, smooth01((Dn.t - 0.5) / 0.6)); if (Dn.t >= 1.1) { this.down = null; this.lookUp(3); } return q;
+  }
+
+  private doFloat(p: Pose, idle: Pose, dt: number): Pose {
+    if (this.mode === 'float' && !this.fl && this.v < 0.12 * JOG_V) this.fl = { st: 'crouch', t: 0, total: 0 };
+    const F = this.fl; if (!F) { this.floatW += (0 - this.floatW) * (1 - Math.exp(-dt * 2.5)); return p; }
+    F.t += dt; F.total += dt;
+    if (this.mode !== 'float' && F.st !== 'down') { F.st = 'down'; F.t = 0; F.from = this.last; }
+    // a small crouch first: you push off the ground before you rise
+    const crouch = (): Pose => { const c = plant({ ...idle, py: idle.py + 11 }); c.sp -= 6; c.ua1 = -30; c.fa1 = -12; c.ua2 = -36; c.fa2 = -20; c.look += 8; return c; };
+    let q = p;
+    if (F.st === 'crouch') { q = mix(p, crouch(), smooth01(F.t / 0.3)); if (F.t >= 0.3) { F.st = 'up'; F.t = 0; } }
+    else if (F.st === 'up') { const k = clamp(F.t / 1.4, 0, 1); q = mix(crouch(), floatPose(this.t), 1 - (1 - k) ** 3); if (k >= 1) { F.st = 'hover'; F.t = 0; } }
+    else if (F.st === 'hover') q = floatPose(this.t);
+    else {   // down: he drops the last bit under gravity, feet first, and the legs take the landing
+      const k = clamp(F.t / 0.8, 0, 1), air = plant({ ...idle, py: idle.py - 22 * (1 - k * k) });
+      air.ft1 = Math.min(air.ft1, -18 * (1 - k)); air.ft2 = Math.min(air.ft2, -18 * (1 - k)); q = mix(F.from!, air, smooth01(k * 1.25));
+      if (k >= 1) { this.fl = null; this.drop.v += 75; this.events.push({ kind: 'land', x: 2, power: 0.8 }); }
+    }
+    const want = F.st === 'down' ? 0 : smooth01((F.total - 0.25) / 1.2); this.floatW += (want - this.floatW) * (1 - Math.exp(-dt * 3));
+    return q;
+  }
+}
