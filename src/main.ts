@@ -22,7 +22,8 @@ if (perfMode) void (async () => {
   document.body.appendChild(back);
 })();
 
-if (location.search.includes('posetest')) import('./lib/world/posetest').then((m) => m.run());
+if (location.search.includes('scene')) import('./lib/scene/preview').then((m) => m.run());
+else if (location.search.includes('posetest')) import('./lib/world/posetest').then((m) => m.run());
 else if (location.search.includes('cinetest')) import('./lib/world/cinetest').then((m) => m.run());
 else {
   // a copy of every table is kept before the database upgrades; the app (and the database) load after it
