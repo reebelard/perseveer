@@ -3,7 +3,8 @@
   import { fly, fade, slide } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
   import { createWorld, type World, type Mark } from './lib/world/world';
-  import { createHero, realmFor, CHAPTER_LINES, REALMS, type Hero } from './lib/hero/hero';
+  import { realmFor, CHAPTER_LINES, REALMS, type Hero } from './lib/hero/hero';
+  import { createStage, type Stage } from './lib/scene/stage';
   import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
   import CommandBar from './lib/ui/CommandBar.svelte';
   import { reduced } from './lib/motion';
@@ -56,7 +57,7 @@
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
-  let world: World | Hero | null = null, worldOf = '';
+  let world: World | Hero | Stage | null = null, worldOf = '';
   /** bumps when a new world is built, so the effects that feed it run again */
   let worldVersion = $state(0);
   const band = library.band;
@@ -204,6 +205,8 @@
     // the day's own grade: gold when every task and food target was hit, dawn for the first win after a Day One
     const grade: 'gold' | 'dawn' | null = mode !== 'live' ? ((await app.frames()).find((f) => f.date === date)?.grade ?? (app.golden && !replay ? 'gold' : null)) : app.golden ? 'gold' : (await app.comeback(count)) ? 'dawn' : null;
     world.grade(grade);
+    // the 2D hero: what rose today floats around him in the slow part (real numbers, from the same rules as the wallet)
+    if ('setValues' in world) { const done = app.tasks.filter((t) => t.done).length; world.setValues(replay ? [] : [`+${Math.min(8, done) * 4 + 40} Grit`, `${app.wonTotal} days won`, `${app.streak} day streak`, `${app.mustsDoneAll} of ${app.mustsTotalAll} musts`]); }
     cine = { milestone: m, count, replay, grade };
     const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
       cine = null; verdict = false; clearTimeout(cineTimer);
@@ -212,7 +215,7 @@
       if (!replay) void chapterLine();
     }) ?? script.climax;
     // the last task's moment: the music closes for a bar and opens on the beat the climax lands on
-    if (!replay && land) band.dropAt(at);
+    if (!replay && land && !('setValues' in world)) band.dropAt(at);   // the 2D hero slows the song itself and snaps it back
     // no song playing: a short default bed builds to the beat instead, so the moment never lands in silence
     if (!land && !reduce) sounds.bed(at, VICTORY[c]);
     // the sound and the verdict arrive with the climax: one low hit, tuned to this world, under the song
@@ -358,7 +361,7 @@
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
     const w = stick
-      ? createHero(host, { colour: app.colour, music: () => band.analyse(), realm: realmNow(), reduce: renderPrefs.reduce })
+      ? createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); } })
       : createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
     world = w; worldVersion++;
     w.frame(1.1);
@@ -521,7 +524,7 @@
   });
 </script>
 
-<div bind:this={host} class="world" class:on={worldReady && !showSelect} aria-hidden="true"></div>
+<div bind:this={host} class="world" class:on={worldReady && !showSelect} class:lift={stick && phone && !cine} aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 
 <div class="root" class:cinema={!!cine} class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
@@ -589,8 +592,8 @@
       {/if}
       {#if app.hardDay && !app.pendingMiss}
         <div class="jar" in:fly={{ y: -8, duration: dur(500), easing: attack }}>
-          {#if app.jarForToday}<p><span class="label">From your Cookie Jar</span>{app.jarForToday.text}</p>
-          {:else}<p><span class="label">Hard day</span>Yesterday slipped. Write down a win you've earned, so the next hard day has something to read.</p>{/if}
+          {#if app.jarForToday}<p><span class="label">From your Cookie Jar</span><strong>Not twice.</strong> {app.jarForToday.text}</p>
+          {:else}<p><span class="label">Hard day</span><strong>Not twice.</strong> Yesterday slipped. Write down a win you've earned, so the next hard day has something to read.</p>{/if}
           <button onclick={() => (sheet = 'jar')}>{app.jarForToday ? 'Open the jar' : 'Add a win'}</button>
         </div>
       {/if}
@@ -708,6 +711,9 @@
 <style>
   .world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1600ms var(--ease-release); }
   .world.on { opacity: 1; }
+  /* the 2D world on a phone: lifted so he stands just above the day's sheet; the won-day moment brings it back down to full screen */
+  .world { transition: opacity 1600ms var(--ease-release), transform 900ms var(--ease-release); }
+  .world.lift { transform: translateY(-24dvh); }
   .scrim { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1600ms var(--ease-release);
     background: linear-gradient(270deg, rgba(7,7,6,.82) 0 24%, rgba(7,7,6,0) 52%), linear-gradient(0deg, rgba(7,7,6,.7), rgba(7,7,6,0) 40%); }
   .scrim.on { opacity: 1; }

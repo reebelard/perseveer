@@ -1,0 +1,89 @@
+/**
+ * The home's world (package 5): the painted 2D scene and the physics hero, behind the same calls the app already
+ * makes of its world (setDay, react, cinematic, focus, seal, dayOne, snapshot, pause, dispose…), so the tracker
+ * around it doesn't change. It never writes anything back: the day goes in, pictures and timing come out.
+ */
+import { Scene } from './scene';
+import { HeroView } from './heroview';
+import { M_SNAP } from './hero';
+import type { AudioFrame } from '../audio/band';
+import type { WorldState } from '../measures';
+
+export interface StageOptions {
+  music?: () => AudioFrame;
+  reduce?: boolean;
+  /** the won-day slow-down for the song (0..1 each frame) and the snap back on the beat */
+  tape?: (k: number) => void;
+  snap?: () => void;
+}
+interface DayLight { musts: number; mustsTotal: number; extras: number; extrasTotal: number; won: boolean; fuel?: number }
+
+export function createStage(host: HTMLElement, opts: StageOptions = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
+  host.appendChild(canvas);
+  const scene = new Scene(canvas, { reduced: opts.reduce }), hv = new HeroView(scene), m = hv.mover;
+  let ready: (() => void) | null = null, readyDone = false, paused = false, disposed = false, phase = 'intro';
+  let cine: { at: number; onEnd?: () => void; snapped: boolean } | null = null, clock = 0, tapeOn = false;
+  /** Back.: after a missed day he's down on one knee when you open the app, until your first tick gets him up */
+  let hard = false, knelt = false, none = false;
+  const kneel = () => { if (hard && none && !knelt && phase === 'day') { knelt = true; m.fall(true); } };
+  hv.onBurst = () => { if (cine && !cine.snapped) { cine.snapped = true; opts.snap?.(); } };
+
+  const onFrame = (dt: number) => {
+    clock += dt;
+    hv.music = opts.music?.() ?? null;
+    const k = m.cel.tape; if (k > 0.001 || tapeOn) { opts.tape?.(k); tapeOn = k > 0.001; }
+    if (cine && !m.power && clock > 0.5) { const end = cine.onEnd; cine = null; end?.(); }
+    if (!readyDone) { readyDone = true; queueMicrotask(() => ready?.()); }
+  };
+  const start = () => { if (!paused && !disposed) scene.start(onFrame); };
+  const ro = new ResizeObserver(() => scene.layout()); ro.observe(host);
+  start();
+
+  return {
+    onReady(cb: () => void) { ready = cb; if (readyDone) cb(); },
+    /** the old world shifted him for a side panel; the 2D scene keeps its own composition */
+    frame(_x: number) { /* kept for the app's call */ },
+    setPhase(p: string) { phase = p; kneel(); },
+    setRealm(_r: string) { /* chapters arrive with the city of your days */ },
+    setDay(d: DayLight) { if (!m.power) hv.dayWon = d.won; none = d.musts + d.extras === 0; kneel(); },
+    setMarks(_l: unknown[]) { /* the North Stars' landmarks come through setState */ },
+    setState(ws: WorldState, instant = false) { scene.setState(ws, instant); },
+    /** what rose today, floated around him in the won-day moment ("+86 Grit", "42 days won") */
+    setValues(list: string[]) { hv.values = list; },
+    /** a tick: he runs a few strides toward the light; more of the day done, a longer run */
+    react(progress = 0.5) { if (m.down) { m.rise(); return; } if (!cine && !opts.reduce) m.run(1.2 + 1.4 * progress); else hv.glowPulse = 0.3; },
+    /**
+     * The won-day moment. Returns when (seconds from now) the snap lands: on the song's beat when the app has one
+     * (`landing`, moved on whole beats until there's room for the slow walk before it), else a default.
+     */
+    cinematic(script: { big?: boolean; climax?: number }, landing: number | null, period: number | null, onEnd?: () => void): number | undefined {
+      if (phase !== 'day') { onEnd?.(); return undefined; }
+      let at = landing ?? M_SNAP; if (at < 2.6) at = period ? at + Math.ceil((2.6 - at) / period) * period : 2.6;
+      cine = { at, onEnd, snapped: false }; clock = 0;
+      m.celebrate('day', { snap: at, full: !!script.big });
+      if (!m.power) { const end = onEnd; cine = null; setTimeout(() => end?.(), 1200); }
+      return at;
+    },
+    get playing() { return cine != null; },
+    /** the frame kept for the reel: just after the snap, while he's still facing us */
+    get lingerAt() { return cine ? cine.at + 0.4 : null; },
+    focus(on: boolean) { m.focus(on); },
+    grade(_k: 'gold' | 'dawn' | null) { /* the day's grade arrives with the real sky */ },
+    /** Day One: he goes down on one knee, and rises */
+    dayOne() { m.fall(); setTimeout(() => m.rise(), opts.reduce ? 200 : 1800); },
+    setStory(s: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { hard = s.hard; kneel(); },
+    setLook(_l: unknown) { /* outfits: the ember wraps are the first piece */ },
+    /** wear an unlocked piece (0 none, 1 on) */
+    wraps(on: boolean) { hv.wraps = on ? 1 : 0; },
+    seal() { hv.glowPulse = Math.max(hv.glowPulse, 0.6); },
+    skipCinematic() { m.skip(); },
+    snapshot(): Promise<Blob | null> { return new Promise((r) => canvas.toBlob((b) => r(b), 'image/webp', 0.92)); },
+    step(now: number) { void now; scene.frame(1 / 60); },
+    pause(on: boolean) { paused = on; if (on) scene.stop(); else start(); },
+    dispose() { disposed = true; scene.stop(); ro.disconnect(); canvas.remove(); },
+    get scene() { return scene; }
+  };
+}
+export type Stage = ReturnType<typeof createStage>;
