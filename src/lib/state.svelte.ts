@@ -270,9 +270,9 @@ class App {
   /** One win from the Cookie Jar for a hard day (the morning after a missed day): the same one all day. */
   get jarForToday(): Note | null { const j = this.cookieJar; if (!j.length) return null; let h = 0; for (const c of this.today) h = (h * 31 + c.charCodeAt(0)) >>> 0; return j[h % j.length]; }
   /** A note and a reminder time on a task. */
-  setTaskInfo(task: Task, info: { note?: string; at?: string }) {
-    task.note = info.note?.trim() || undefined; task.at = info.at || undefined;
-    void (async () => { const id = await this.idOf(task); if (id != null) await db.tasks.update(id, { note: task.note, at: task.at }); })();
+  setTaskInfo(task: Task, info: { note?: string; at?: string; exp?: string }) {
+    task.note = info.note?.trim() || undefined; task.at = info.at || undefined; if (info.exp !== undefined) task.exp = info.exp || undefined;
+    void (async () => { const id = await this.idOf(task); if (id != null) await db.tasks.update(id, { note: task.note, at: task.at, exp: task.exp }); })();
   }
 
   /* ---------- repeat rules and habits ---------- */

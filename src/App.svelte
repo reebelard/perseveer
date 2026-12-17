@@ -43,6 +43,8 @@
   import RoutineSheet from './lib/ui/RoutineSheet.svelte';
   import AmountEdit from './lib/ui/AmountEdit.svelte';
   import TaskInfo from './lib/ui/TaskInfo.svelte';
+  import GoalsPanel from './lib/ui/GoalsPanel.svelte';
+  import { goals } from './lib/goalsStore.svelte';
   import BodyPanel from './lib/ui/BodyPanel.svelte';
   import NotesSheet from './lib/ui/NotesSheet.svelte';
   import LensView from './lib/ui/LensView.svelte';
@@ -61,7 +63,7 @@
   /** bumps when a new world is built, so the effects that feed it run again */
   let worldVersion = $state(0);
   const band = library.band;
-  let tab = $state<'day' | 'food' | 'body' | 'days' | 'shop'>('day'), foodDay = $state(app.today);
+  let tab = $state<'day' | 'goals' | 'food' | 'body' | 'days' | 'shop'>('day'), foodDay = $state(app.today);
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | 'jar' | 'mirror' | null>(null), wallOpen = $state(false);
   let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
@@ -156,7 +158,11 @@
     after(won);
   }
   function runUndo() { app.runUndo(); sounds.play('taskUndo'); pushDay(); setTimeout(() => pushDay(), 80); }
+  /** the world's landmarks and the Goals screen's Momentum, from the measures (a moment after a change, so ticks stay instant) */
+  let measureT = 0;
+  function measureSoon() { clearTimeout(measureT); measureT = window.setTimeout(async () => { const ws = await goals.measure(app.today, $state.snapshot(app.routines)); if (world && 'setState' in world) world.setState(ws); }, 400); }
   function pushDay(instant = false) {
+    measureSoon();
     // partial amounts count: 3 of 5 km lights the world 60% of that must's share
     const m = app.mustsTotalAll ? app.mustsShare / app.mustsTotalAll : 0, e = app.extras.length ? app.extrasDone / app.extras.length : 0;
     const t = app.targets, fuel = t ? Math.min(1, (Math.min(1, app.totals.p / t.p) + Math.min(1, app.totals.kcal / t.kcal)) / 2) : 0;
@@ -387,6 +393,8 @@
   $effect(() => { void app.streak; void app.wonToday; if (app.ready) void econ.refresh(); });
   $effect(() => { void worldVersion; const l = econ.look(); if (world && 'setLook' in world) world.setLook(l); });
   $effect(() => { if (tab !== 'shop') econ.trying = null; });
+  // the Goals tab reads fresh each time it opens, so what sync brought from the other device shows
+  $effect(() => { if (tab === 'goals') void goals.load().then(measureSoon); });
   async function chapterLine() {
     if (!stick) return;
     const due = CHAPTER_LINES.filter(([n]) => app.wonTotal >= n); if (!due.length) return;
@@ -423,7 +431,7 @@
 
   if (perfMode) (window as unknown as Record<string, unknown>).__auraApp = {
     intro: () => { introShort = false; needsTap = false; intro = 'on'; },
-    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'food' | 'body' | 'days' | 'shop') => (tab = t), song: onSong
+    wall: (on: boolean) => (wallOpen = on), tab: (t: 'day' | 'goals' | 'food' | 'body' | 'days' | 'shop') => (tab = t), song: onSong
   };
 
   /* a wiped database on Windows: offer the latest automatic backup before starting over */
@@ -605,6 +613,7 @@
       {/if}
       <div class="tabs" role="tablist" aria-label="Today">
         <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
+        <button role="tab" aria-selected={tab === 'goals'} onclick={() => (tab = 'goals')}>Goals</button>
         <button role="tab" aria-selected={tab === 'food'} onclick={() => { foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
         <button role="tab" aria-selected={tab === 'body'} onclick={() => (tab = 'body')}>Body</button>
         <button role="tab" aria-selected={tab === 'shop'} onclick={() => (tab = 'shop')}>Shop{#if waitingN}<small> · {waitingN > 9 ? '9+' : waitingN}</small>{/if}</button>
@@ -626,6 +635,8 @@
               {/if}
               <AddTask onadd={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} onrepeat={(title, kind) => { repeatDraft = { title, kind }; sheet = 'habits'; }} />
             </div>
+          {:else if tab === 'goals'}
+            <GoalsPanel today={app.today} onchange={measureSoon} />
           {:else if tab === 'food'}
             <FoodPanel onlogged={after} bind:day={foodDay} ondays={(d) => { daysOpen = d; tab = 'days'; }} />
           {:else if tab === 'shop'}

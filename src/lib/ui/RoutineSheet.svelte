@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Repeat rules and habits: make one in a few taps, see each one's streak, pause or stop it. */
   import { untrack } from 'svelte';
+  import { goals } from '../goalsStore.svelte';
   import { app } from '../state.svelte';
   import { describe, parseAmount, WEEKDAYS, WEEKEND, type Rule, type HabitType, type Routine } from '../routines';
   import type { Kind } from '../db';
@@ -10,7 +11,7 @@
   let title = $state(untrack(() => start)), kind = $state<Kind>(untrack(() => startKind)), pick = $state<Pick>('daily');
   let days = $state<number[]>([1, 3, 5]), every = $state(2), times = $state(3), rest = $state<number[]>([]);
   let type = $state<HabitType>('yes'), target = $state<number | null>(null), unit = $state('');
-  let confirmStop = $state<string | null>(null);
+  let confirmStop = $state<string | null>(null), exp = $state('');
   const DAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'], NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const ORDER = [1, 2, 3, 4, 5, 6, 0];
   // an amount in the name sets the habit's amount ("Run 5 km" → 5 km)
@@ -24,6 +25,7 @@
   async function save(e: Event) {
     e.preventDefault(); if (!valid) return;
     const r: Omit<Routine, 'id' | 'from'> = { title: (type === 'avoid' && !/^no\b/i.test(title.trim()) ? 'No ' : '') + title.trim(), kind, rule, type, rest: canRest ? rest : [] };
+    if (exp) r.exp = exp;
     if ((type === 'count' || type === 'time') && target) { r.target = target; r.unit = unit.trim() || (type === 'time' ? 'min' : 'times'); }
     await app.addRoutine(r);
     title = ''; target = null; unit = ''; type = 'yes'; rest = [];
@@ -63,6 +65,7 @@
     {#if canRest}
       <div class="rest"><span>Rest days</span><div class="days" role="group" aria-label="Rest days">{#each ORDER as d (d)}<button type="button" aria-pressed={rest.includes(d)} aria-label={'Rest on ' + NAMES[d]} onclick={() => (rest = toggleIn(rest, d))}>{DAY[d]}</button>{/each}</div></div>
     {/if}
+    {#if goals.linkable.length}<label class="link">Serves <select bind:value={exp} aria-label="Expedition this serves"><option value="">No Expedition</option>{#each goals.linkable as x}<option value={x.id}>{x.title}{goals.starOf(x.star) ? ` · ${goals.starOf(x.star)?.title}` : ''}</option>{/each}</select></label>{/if}
     <button class="go" type="submit" disabled={!valid}>Add</button>
   </form>
 
@@ -118,4 +121,6 @@
   .close { align-self: flex-end; min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; }
   @media (hover: hover) { .chips button:hover, .days button:hover, .acts button:hover, .seg button:hover { color: var(--text); } .go:not(:disabled):hover { background: var(--id); color: var(--on-light); } }
   button:active { transform: scale(.97); }
+  .link { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+  .link select { flex: 1; min-height: 38px; padding: 0 8px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text); font: inherit; font-size: 14px; color-scheme: dark; }
 </style>
