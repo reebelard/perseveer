@@ -15,6 +15,8 @@ export interface StageOptions {
   /** the won-day slow-down for the song (0..1 each frame) and the snap back on the beat */
   tape?: (k: number) => void;
   snap?: () => void;
+  /** he gets up (Back.: the first action after time away) */
+  rise?: () => void;
 }
 interface DayLight { musts: number; mustsTotal: number; extras: number; extrasTotal: number; won: boolean; fuel?: number }
 
@@ -26,9 +28,10 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
   const scene = new Scene(canvas, { reduced: opts.reduce }), hv = new HeroView(scene), m = hv.mover;
   let ready: (() => void) | null = null, readyDone = false, paused = false, disposed = false, phase = 'intro';
   let cine: { at: number; onEnd?: () => void; snapped: boolean } | null = null, clock = 0, tapeOn = false;
-  /** Back.: after a missed day he's down on one knee when you open the app, until your first tick gets him up */
-  let hard = false, knelt = false, none = false, skyOf = '';
-  const kneel = () => { if (hard && none && !knelt && phase === 'day') { knelt = true; m.fall(true); } };
+  /** Back.: after a missed day, or two or more days away with something planned, he's down on one knee when you open
+   * the app, until your first tick gets him up */
+  let hard = false, away = false, knelt = false, none = false, skyOf = '';
+  const kneel = () => { if ((hard || away) && none && !knelt && phase === 'day') { knelt = true; m.fall(true); } };
   hv.onBurst = () => { if (cine && !cine.snapped) { cine.snapped = true; opts.snap?.(); } };
 
   const onFrame = (dt: number) => {
@@ -58,11 +61,11 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
     setRealm(_r: string) { /* chapters arrive with the city of your days */ },
     setDay(d: DayLight) { if (!m.power) hv.dayWon = d.won; none = d.musts + d.extras === 0; kneel(); },
     setMarks(_l: unknown[]) { /* the North Stars' landmarks come through setState */ },
-    setState(ws: WorldState, instant = false) { scene.setState(ws, instant); },
+    setState(ws: WorldState, instant = false) { scene.setState(ws, instant); away = ws.back; kneel(); },
     /** what rose today, floated around him in the won-day moment ("+86 Grit", "42 days won") */
     setValues(list: string[]) { hv.values = list; },
     /** a tick: he runs a few strides toward the light; more of the day done, a longer run */
-    react(progress = 0.5) { if (m.down) { m.rise(); return; } if (!cine && !opts.reduce) m.run(1.2 + 1.4 * progress); else hv.glowPulse = 0.3; },
+    react(progress = 0.5) { if (m.down) { m.rise(); opts.rise?.(); return; } if (!cine && !opts.reduce) m.run(1.2 + 1.4 * progress); else hv.glowPulse = 0.3; },
     /**
      * The won-day moment. Returns when (seconds from now) the snap lands: on the song's beat when the app has one
      * (`landing`, moved on whole beats until there's room for the slow walk before it), else a default.

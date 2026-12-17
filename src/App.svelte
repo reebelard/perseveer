@@ -46,6 +46,7 @@
   import { haptic } from './lib/platform';
   import { sheet as sheetMotion, type Snap } from './lib/ui/sheet';
   import { goals } from './lib/goalsStore.svelte';
+  import { freshStart } from './lib/measures';
   import BodyPanel from './lib/ui/BodyPanel.svelte';
   import NotesSheet from './lib/ui/NotesSheet.svelte';
   import LensView from './lib/ui/LensView.svelte';
@@ -363,7 +364,7 @@
     world?.dispose(); worldReady = false; worldOf = key;
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
-    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); } });
+    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); haptic('medium'); }, rise: () => haptic('medium') });
     world = w; worldVersion++;
     w.frame(1.1);
     w.onReady(() => {
@@ -387,6 +388,17 @@
   $effect(() => { if (app.ready) void econ.load(); });
   $effect(() => { void app.streak; void app.wonToday; if (app.ready) void econ.refresh(); });
   $effect(() => { void worldVersion; const l = econ.look(); if (world && 'setLook' in world) world.setLook(l); });
+  /** Back.: two or more days away with something planned, and nothing done yet today. One easy thing gets him up. */
+  const away = $derived(goals.ws?.back && !app.tasks.some((t) => t.done) ? goals.ws.away : 0);
+  const easy = $derived([...app.extras, ...app.musts].filter((t) => !t.done).sort((a, b) => (a.target ?? 0) - (b.target ?? 0) || a.title.length - b.title.length)[0]);
+  const fresh0 = $derived(freshStart(app.today));
+  const freshName = $derived(new Date(fresh0 + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }));
+  /** the morning: the first open of a day says which day it is, and the musts come up one at a time */
+  let morning = $state<string | null>(null), rising = $state(false);
+  $effect(() => { if (!worldReady || !app.ready || cine) return; void (async () => {
+    const { getSetting, setSetting } = await import('./lib/db'); if ((await getSetting('openedOn', '')) === app.today) return;
+    await setSetting('openedOn', app.today); rising = true; morning = `Day ${app.dayNumber}.`; haptic();
+    setTimeout(() => (morning = null), 2600); setTimeout(() => (rising = false), 3200); })(); });
   /** the Loadout: everything he wears and the numbers behind him, full screen over the world */
   let loadout = $state(false);
   $effect(() => { if (tab !== 'shop' && !loadout) econ.trying = null; });
@@ -606,7 +618,13 @@
           <div class="row"><button class="primary" onclick={() => { sealNudge = false; sheet = 'seal'; }}>Set tomorrow</button><button onclick={saveCard}>Save a card</button><button onclick={() => (sealNudge = false)}>Later</button></div>
         </div>
       {/if}
-      {#if app.hardDay && !app.pendingMiss}
+      {#if away && !app.pendingMiss}
+        <div class="back-card" in:fly={{ y: 10, duration: dur(600), easing: attack }} out:fade={{ duration: dur(400) }}>
+          <b>Back.</b>
+          <p>{away} days away. One easy thing gets you up.{#if fresh0 !== app.today}<small>A fresh start comes {freshName}.</small>{/if}</p>
+          {#if easy}<button onclick={() => toggle(easy)}>{easy.title}</button>{/if}
+        </div>
+      {:else if app.hardDay && !app.pendingMiss}
         <div class="jar" in:fly={{ y: -8, duration: dur(500), easing: attack }}>
           {#if app.jarForToday}<p><span class="label">From your Cookie Jar</span><strong>Not twice.</strong> {app.jarForToday.text}</p>
           {:else}<p><span class="label">Hard day</span><strong>Not twice.</strong> Yesterday slipped. Write down a win you've earned, so the next hard day has something to read.</p>{/if}
@@ -632,7 +650,7 @@
           {#if tab === 'day'}
             <div class="focal" aria-label={`${app.mustsDoneAll} of ${app.mustsTotalAll} musts done`}><b>{app.mustsDoneAll}</b><span>/{app.mustsTotalAll}</span><em>{app.wonToday ? 'Won.' : app.mustsTotalAll - app.mustsDoneAll === 1 ? 'One left.' : 'musts'}</em></div>
             <div class="list">
-              {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} oninfo={() => (infoOpen = infoOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}{#if infoOpen === t.uid}<TaskInfo task={t} onsave={(info) => app.setTaskInfo(t, info)} onclose={() => (infoOpen = null)} />{/if}</div>{/each}
+              {#each app.musts.filter(shown) as t, i (t.uid)}<div in:fly={{ y: rising ? 22 : 8, duration: dur(rising ? 640 : 420), delay: rising ? dur(700 + i * 160) : 0, easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} oninfo={() => (infoOpen = infoOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}{#if infoOpen === t.uid}<TaskInfo task={t} onsave={(info) => app.setTaskInfo(t, info)} onclose={() => (infoOpen = null)} />{/if}</div>{/each}
               {#if app.foodCounts && app.targets}
                 <button class="foodband" aria-pressed={app.foodDone} onclick={() => { foodDay = app.today; tab = 'food'; }}>
                   <span>Eat to target</span><small>{Math.round(app.totals.p)} / {app.targets.p} g protein · {Math.round(app.totals.kcal)} / {app.targets.kcal} kcal</small>
@@ -720,6 +738,7 @@
 {/if}
 <p class="verdict" class:on={!!logged} aria-live="polite">{logged ? 'Logged.' : ''}<small>{logged ?? ''}</small></p>
 
+{#if morning}<p class="morning" in:fly={{ y: 14, duration: dur(900), easing: attack }} out:fade={{ duration: dur(700) }}>{morning}</p>{/if}
 {#if wallOpen}<Wall onclose={() => (wallOpen = false)} onnotes={() => (sheet = 'jar')} />{/if}
 {#if sheet === 'jar' || sheet === 'mirror'}<NotesSheet start={sheet === 'jar' ? 'cookieJar' : 'mirror'} onclose={() => (sheet = null)} />{/if}
 {#if pinOpen}<PinPad onok={() => { pinOpen = false; if (pinFor === 'lens') lensOpen = true; else wallOpen = true; }} oncancel={() => (pinOpen = false)} />{/if}
@@ -817,9 +836,16 @@
   .in { opacity: 0; transform: translateX(-12px); clip-path: inset(0 100% 0 0); transition: opacity 600ms var(--ease-attack), transform 700ms var(--ease-attack), clip-path 900ms var(--ease-release); }
   .in.on { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
   .primary { align-self: flex-start; min-height: 46px; padding: 0 var(--space-6); border-radius: var(--radius-sm); border: 1px solid var(--id); background: var(--id); color: var(--on-light); font-weight: 500; cursor: pointer; }
-  .jar { display: flex; align-items: flex-end; gap: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-left: 2px solid var(--id); border-radius: var(--radius-sm); background: rgba(13,12,11,.6); }
+  /* Back.: the verdict word in the display face, plain words under it, the easy action as a line you tap */
+  .back-card { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px 14px; border-left: 2px solid var(--sky); }
+  .back-card b { font: 600 30px/1 var(--display); color: var(--text-bright); }
+  .back-card p { margin: 0; font-size: 15px; color: var(--text-secondary); } .back-card small { display: block; margin-top: 2px; font-size: 12px; color: var(--text-muted); }
+  .back-card button { align-self: flex-start; min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid var(--sky); background: none; color: var(--text-bright); font: 600 18px var(--display); cursor: pointer; }
+  /* the morning's line: which day it is, over the world, then gone */
+  .morning { position: fixed; left: 0; right: 0; top: 24dvh; z-index: 8; margin: 0; text-align: center; font: 600 52px/1 var(--display); letter-spacing: .02em; color: var(--text-bright); text-shadow: 0 0 30px var(--sky-dim), 0 2px 12px rgba(0,0,0,.7); pointer-events: none; }
+  .jar { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 0 8px 14px; border: 0; border-left: 2px solid var(--sky-dim); border-radius: 0; background: none; }
   .jar p { flex: 1; margin: 0; font-size: 14px; color: var(--text); } .jar .label { display: block; margin-bottom: 2px; }
-  .jar button { min-height: 36px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: none; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
+  .jar button { min-height: 40px; padding: 0; border: 0; border-bottom: 1px solid var(--sky-dim); border-radius: 0; background: none; color: var(--sky); font: 600 16px var(--display); cursor: pointer; white-space: nowrap; }
   .chapter { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 10vw; border: 0; cursor: pointer;
     background: radial-gradient(ellipse at 50% 55%, rgba(8,7,10,.55), rgba(8,7,10,.9)); color: var(--text-bright, #ece6da); text-align: center; }
   .chapter .cl { font: 600 clamp(26px, 4.6vw, 46px)/1.15 var(--display); max-width: 22ch; letter-spacing: .01em; }
