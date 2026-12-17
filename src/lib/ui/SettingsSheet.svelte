@@ -2,14 +2,14 @@
   import { fly } from 'svelte/transition';
   import { onMount } from 'svelte';
   import { app, IDENTITIES } from '../state.svelte';
-  import { isPhone, autoPreset, PRESETS, type Preset } from '../world/render';
+  import { isPhone, autoPreset, PRESETS, type Preset } from '../prefs';
   import { exportToFile, restoreFromFile, autoBackups, restoreAuto, dailyBackup, counts } from '../backup';
   let held = $state<Awaited<ReturnType<typeof counts>> | null>(null);
   // counted on open, and again after each sync (what came in shows up here)
   $effect(() => { void sync.lastAt; void counts().then((c) => (held = c)); });
   import { isTauri } from '../platform';
   import { sounds, THEMES, type ThemeId } from '../audio/sounds.svelte';
-  import { renderPrefs } from '../world/render';
+  import { renderPrefs } from '../prefs';
   import { canNotify } from '../reminders';
   import SyncPanel from './SyncPanel.svelte';
   import PinPad from './PinPad.svelte';
@@ -92,7 +92,6 @@
       <span class="lbl" id="lk">Hero <small>who stands in your world</small></span>
       <div class="seg two" role="radiogroup" aria-labelledby="lk">
         <button role="radio" aria-checked={app.look === 'stickman'} onclick={() => app.setLook('stickman')}>Stickman</button>
-        <button role="radio" aria-checked={app.look === 'classic'} onclick={() => app.setLook('classic')}>Classic 3D</button>
       </div>
     </div>
     {#if app.look === 'stickman'}

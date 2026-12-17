@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Frame rate and frame time, live. Switched on in Settings for checking smoothness by hand. */
   import { onMount } from 'svelte';
-  import { frameStats, renderPrefs, PRESETS } from '../world/render';
+  import { frameStats, renderPrefs, PRESETS } from '../prefs';
   let s = $state<ReturnType<typeof frameStats.read>>(null);
   onMount(() => { const t = setInterval(() => (s = frameStats.read()), 500); return () => clearInterval(t); });
 </script>

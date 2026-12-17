@@ -9,7 +9,7 @@ import type { AudioFrame } from '../audio/band';
 import { gear, stepGear, drawBehind, drawOver, drawSparks, scarfStyle, sigil, rays, cracks, prop as drawProp, step as trailStep, topTier, type Look } from './gear';
 import { IDLES, pool, fall, ledgeSit, type IdleDef, type IdleFx, type Atmo, type CamMove } from './idles';
 import type { Script } from '../world/cinema';
-import type { DayLight, Mark, Phase } from '../world/world';
+import type { DayLight, Mark, Phase } from '../world/day';
 
 export interface HeroOptions { colour: string; music?: () => AudioFrame; manual?: boolean; realm?: Realm; reduce?: boolean }
 

@@ -13,7 +13,7 @@
  * enough to watch every day, and skippable with a tap.
  */
 import { attack, camera, release, bezier } from '../motion';
-import type { CharacterId } from './characters';
+import type { CharacterId } from './ids';
 import type { Reaction, Move } from './reactions';
 
 /** [azimuth deg (0 = in front, + = screen right), camera height m, distance m, look-at height m, lens fov deg] */

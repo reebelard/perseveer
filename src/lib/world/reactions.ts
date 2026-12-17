@@ -8,7 +8,7 @@
  * Axes are the body's own: x tips forward (+) or back (-), y turns left (+) or right (-), z leans to the side.
  * A bone written with `*` is done on both sides; `m: 1` mirrors the angle for the right side.
  */
-import type { CharacterId } from './characters';
+import type { CharacterId } from './ids';
 
 export type Shape = 'hit' | 'late' | 'hold' | 'twice' | 'swing' | 'keep';
 /** ax 'shut' closes the eyes while the move is more than half in (a celebration that opens them on the beat) */

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layout, pick, variantsOf, viewAt, speedAt, endOf, LINGER, LINGER_SPEED, CELEBRATIONS, type View } from './cinema';
-import type { CharacterId } from './characters';
+import type { CharacterId } from './ids';
 const ALL: CharacterId[] = ['hero', 'warrior', 'machine', 'underdog', 'monk', 'phoenix'];
 describe('cinematics', () => {
   it('every script ends a shot at its climax, so the camera stops on the beat', () => {

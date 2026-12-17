@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { REACTIONS, ReactionPicker, shape } from './reactions';
-import { CHARACTER_IDS } from './characters';
+import { CHARACTER_IDS } from './ids';
 
 describe('task reactions', () => {
   it('every character has six, across all three sizes', () => {

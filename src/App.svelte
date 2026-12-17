@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { fly, fade, slide } from 'svelte/transition';
   import { app, IDENTITIES } from './lib/state.svelte';
-  import { createWorld, type World, type Mark } from './lib/world/world';
   import { realmFor, CHAPTER_LINES, REALMS, type Hero } from './lib/hero/hero';
   import { createStage, type Stage } from './lib/scene/stage';
   import { pick as pickCine, scriptOf, STILL } from './lib/world/cinema';
@@ -17,8 +16,8 @@
   import DayOne from './lib/ui/DayOne.svelte';
   import { matchTask, type Intent } from './lib/commands';
   import { MEAL_NAMES, mealNow } from './lib/state.svelte';
-  import type { CharacterId } from './lib/world/characters';
-  import { renderPrefs, isPhone, autoPreset, type Preset } from './lib/world/render';
+  import type { CharacterId } from './lib/world/ids';
+  import { renderPrefs, isPhone, autoPreset, type Preset } from './lib/prefs';
   import { persistStorage, isTauri } from './lib/platform';
   import { dailyBackup, autoBackups, restoreAuto, restoreFromFile } from './lib/backup';
   import PerfOverlay from './lib/ui/PerfOverlay.svelte';
@@ -35,7 +34,6 @@
   import Onboarding from './lib/ui/Onboarding.svelte';
   import SealSheet from './lib/ui/SealSheet.svelte';
   import FoodPanel from './lib/ui/FoodPanel.svelte';
-  import CharacterSelect from './lib/ui/CharacterSelect.svelte';
   import Intro from './lib/ui/Intro.svelte';
   import DaysView from './lib/ui/DaysView.svelte';
   import MusicSheet from './lib/ui/MusicSheet.svelte';
@@ -62,7 +60,9 @@
   import Wall from './lib/ui/Wall.svelte';
 
   let host: HTMLDivElement;
-  let world: World | Hero | Stage | null = null, worldOf = '';
+  /** the lights on the old world's ledge, one per finished task (kept for the call; the 2D scene uses the measures) */
+  type Mark = import('./lib/world/day').Mark;
+  let world: Hero | Stage | null = null, worldOf = '';
   /** bumps when a new world is built, so the effects that feed it run again */
   let worldVersion = $state(0);
   const band = library.band;
@@ -112,8 +112,8 @@
     : left === 1 ? 'One left. The last light is yours to switch on.'
     : `${left} left to win it.`);
   // the stickman has no character select: he is the hero
-  const stick = $derived(app.look === 'stickman');
-  const showSelect = $derived(app.ready && !stick && (!app.chosen || reselect));
+  /** the 3D world and its character select left in package 8 (17 Dec 2026): the 2D hero is the only look */
+  const stick = true, showSelect = false;
   const songName = $derived(library.tracks.find((t) => t.id === library.current)?.name ?? null);
 
   /* ---------- intro: once per open, after the character is chosen and set up ---------- */
@@ -363,9 +363,7 @@
     world?.dispose(); worldReady = false; worldOf = key;
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
-    const w = stick
-      ? createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); } })
-      : createWorld(host, { character: app.identity as CharacterId, colour: app.colour, music: () => band.analyse() });
+    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); } });
     world = w; worldVersion++;
     w.frame(1.1);
     w.onReady(() => {
@@ -557,8 +555,6 @@
       <p>This device has a backup from {prettyDay(restoreOffer)}, with your songs and pictures.</p>
       <div class="row"><button class="primary" onclick={acceptRestore} disabled={restoring}>{restoring ? 'Restoring…' : 'Restore it'}</button><button class="ghost" onclick={() => (restoreOffer = null)}>Start fresh</button></div>
     </section>
-  {:else if showSelect}
-    <CharacterSelect start={app.identity} onchosen={chosen} />
     {#if !app.onboarded}
       <label class="havebackup">{restoring ? 'Restoring…' : 'Have a backup? Restore it'}<input type="file" accept=".aura,application/octet-stream"
         onchange={async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return; restoring = true; try { await restoreFromFile(f); location.reload(); } catch { restoring = false; } }} /></label>
