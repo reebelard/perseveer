@@ -11,6 +11,12 @@ import { Spring, noise, G } from './physics';
 export interface Pose { bd?: number; s1?: number; s2?: number; c1?: number; c2?: number; h1?: number; h2?: number; g1?: number; g2?: number; px: number; py: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; th1: number; sh1: number; ft1: number; th2: number; sh2: number; ft2: number; rot: number }
 /** what the body's soft parts and face are doing this frame: eye light, open jaw and set brow, each 0 to 1 */
 export interface Soft { curl: V; cloth: number; eye?: number; jaw?: number; brow?: number }
+/** What he wears from the shop, as colours: drawn as cloth over the silhouette, in the body's own depth order. */
+export interface Outfit { band?: string; hood?: string; scarf?: string; coat?: string; wraps?: string; shoes?: string; sway?: number }
+/** cloth on a figure in shadow: the item's colour pulled toward the ink, so it reads as worn, not pasted on */
+export function shade(hex: string, k = 0.34) { const n = parseInt(hex.slice(1), 16), f = (c: number, i: number) => Math.round(c * (1 - k) + [14, 8, 12][i] * k);
+  return `rgb(${f(n >> 16, 0)},${f((n >> 8) & 255, 1)},${f(n & 255, 2)})`; }
+const HOOD: V[] = [[-10.6, 7.5], [-12.2, 0], [-10.4, -7.6], [-4.6, -12.6], [2.2, -13], [7.4, -10.2], [9.6, -6.4], [7.0, -6.6], [3.6, -9.2], [-1.6, -9.6], [-6, -7], [-7.6, -1.4], [-6.6, 5.8]];
 type Fine = 'bd' | 's1' | 's2' | 'c1' | 'c2' | 'h1' | 'h2' | 'g1' | 'g2';
 const FINE: Fine[] = ['bd', 's1', 's2', 'c1', 'c2', 'h1', 'h2', 'g1', 'g2'];
 type AngKey = Exclude<keyof Pose, Fine | 'px' | 'py' | 'rot'>;
@@ -58,11 +64,12 @@ function limb(x: C2, a: V, b: V, w0: number, w1: number, w2: number, front = 0, 
 }
 const SHOE: V[] = [[-4.6, -2.5], [-1, -4.2], [5, -2.6], [10.5, 1.2], [12.6, 4.4], [11, 6.2], [-4.8, 6.2], [-5.8, 2.5]];
 /** draw him with the context in his space (units, root on the ground at 0,0); returns key points in device px for the cloth */
-export function drawHero(x: C2, p: Pose, soft: Soft) {
+export function drawHero(x: C2, p: Pose, soft: Soft, o: Outfit = {}) {
   const k = joints(p), { P, u, n, u2, n2, C, S0, N } = k, cl = soft.cloth;
   x.save();
   if (p.rot) { const piv = vadd(P, u, 15); x.translate(piv[0], piv[1]); x.rotate(p.rot * D); x.translate(-piv[0], -piv[1]); }
-  const shoe = (A: V, ft: number) => { x.save(); x.translate(A[0], A[1]); x.rotate(-ft * D); x.beginPath(); smooth(x, SHOE); x.fill(); x.restore(); };
+  const shoe = (A: V, ft: number) => { x.save(); x.translate(A[0], A[1]); x.rotate(-ft * D); x.beginPath(); smooth(x, SHOE); x.fill();
+    if (o.shoes) { const f = x.fillStyle; x.fillStyle = shade(o.shoes, 0.22); x.beginPath(); smooth(x, SHOE.map(([a, b]): V => [a * 0.94 + 0.4, b * 0.9 - 0.4])); x.fill(); x.fillStyle = f; } x.restore(); };
   const leg = (Hp: V, K: V, A: V, ft: number, col: string) => { x.fillStyle = col;
     limb(x, Hp, K, 12.4, 13.6, 11, 1.2, 1.4 + cl * 1.3, 0.4); limb(x, K, vadd(A, [0, -2.5]), 12.2, 11.6, 8.4, 0.3, 1.4 + cl * 1.8, 0.3);
     const sd = ang(A[0] - K[0], A[1] - K[1]); x.save(); x.translate(A[0], A[1]); x.rotate(-sd * D); x.beginPath(); x.ellipse(0.4 - cl * 1.1, -3.4, 6.4 + cl * 0.6, 3.6, 0, 0, 7); x.fill();
@@ -79,13 +86,20 @@ export function drawHero(x: C2, p: Pose, soft: Soft) {
     const u = smooth01(g), pts = HAND_OPEN.map((q, i): V => [lerp(q[0], HAND_FIST[i][0], u), lerp(q[1], HAND_FIST[i][1], u)]);
     x.beginPath(); smooth(x, pts); x.fill(); x.restore(); };
   const arm = (Sh: V, E: V, W: V, col: string, ha: number, g: number) => { x.fillStyle = col;
-    limb(x, Sh, E, 10.6, 9.6, 7.4, 1.6, 1.0, 0.4); limb(x, E, W, 7.8, 7.6, 4.8, 0.8, 0.3, 0.3); hand(W, ha, g, col); };
+    limb(x, Sh, E, 10.6, 9.6, 7.4, 1.6, 1.0, 0.4); limb(x, E, W, 7.8, 7.6, 4.8, 0.8, 0.3, 0.3); hand(W, ha, g, col);
+    if (o.wraps) { const a0: V = [W[0] + (E[0] - W[0]) * 0.05, W[1] + (E[1] - W[1]) * 0.05], a1: V = [W[0] + (E[0] - W[0]) * 0.34, W[1] + (E[1] - W[1]) * 0.34];
+      x.strokeStyle = shade(o.wraps, col === FIG2 ? 0.5 : 0.3); x.lineWidth = 4.4; x.lineCap = 'round'; x.beginPath(); x.moveTo(a0[0], a0[1]); x.lineTo(a1[0], a1[1]); x.stroke(); } };
   leg(k.HB, k.K2, k.A2, p.ft2, FIG2); arm(k.SB, k.E2, k.W2, FIG2, p.fa2 + (p.h2 ?? 0), p.g2 ?? 1);
   x.fillStyle = FIG; const pt = (o: V, up: number, fw: number): V => (o === P ? vadd(vadd(o, u, up), n, fw) : vadd(vadd(o, u2, up), n2, fw));
   x.beginPath(); smooth(x, [pt(C, 4, -4.2), pt(S0, 1.6, -10.5), pt(S0, -1.8, -15.6), pt(S0, -8, -15.4), pt(S0, -15, -12.6), pt(P, 13, -8.4), pt(P, 6, -8.6), pt(P, -1, -9.4), pt(P, -7, -7.4), pt(P, -7, 7.4), pt(P, -1, 9), pt(P, 6, 8.2), pt(P, 13, 8.6), pt(S0, -10, 12.6), pt(S0, -3, 14), pt(S0, 1.8, 9.5), pt(C, 4, 4.6)]); x.fill();
+  if (o.coat) {   // a long coat: over the torso, its skirt swinging behind with his speed; the front arm and leg go over it
+    const sw = o.sway ?? 0, skirt = (up: number, fw: number, k: number): V => { const q = pt(P, up, fw); return [q[0] - sw * k, q[1]]; };
+    x.fillStyle = shade(o.coat); x.beginPath(); smooth(x, [pt(S0, 1.2, -11), pt(S0, -1.6, -16.2), pt(S0, -8, -16.2), pt(S0, -15, -13.4), pt(P, 13, -9.2), pt(P, -1, -10.2), skirt(-14, -11.6, 0.5), skirt(-27, -13.4, 1), skirt(-25, 9.6, 0.7), skirt(-10, 9, 0.3), pt(P, 6, 9), pt(P, 13, 9.4), pt(S0, -10, 13.4), pt(S0, -3, 14.8), pt(S0, 1.8, 10)]); x.fill();
+    x.strokeStyle = 'rgba(14,8,12,0.55)'; x.lineWidth = 0.7; x.beginPath(); const l0 = pt(S0, -1, 8), l1 = pt(P, -12, 8.6); x.moveTo(l0[0], l0[1]); x.lineTo(l1[0], l1[1]); x.stroke(); x.fillStyle = FIG; }
   leg(k.HF, k.K1, k.A1, p.ft1, FIG); arm(k.SF, k.E1, k.W1, FIG, p.fa1 + (p.h1 ?? 0), p.g1 ?? 1);
   limb(x, vadd(C, u2, -1), N, 9.6, 8.4, 8, 0.4, 0.4, 0.5);
-  const Cd = x.getTransform().transformPoint(new DOMPoint(C[0], C[1])), Pd = x.getTransform().transformPoint(new DOMPoint(P[0], P[1]));
+  if (o.scarf) { x.strokeStyle = shade(o.scarf); x.lineWidth = 5.6; x.lineCap = 'round'; const a0 = pt(C, 2.6, -6.4), a1 = pt(C, 3.6, 6.2); x.beginPath(); x.moveTo(a0[0], a0[1]); x.quadraticCurveTo(...pt(C, 0.6, 0), a1[0], a1[1]); x.stroke(); }
+  const Cd = x.getTransform().transformPoint(new DOMPoint(C[0], C[1])), Pd = x.getTransform().transformPoint(new DOMPoint(P[0], P[1])), scarfPin = x.getTransform().transformPoint(new DOMPoint(...pt(C, 2.4, -6.6)));
   x.translate(N[0], N[1]); x.rotate((180 - p.nk + p.look) * D); x.translate(0.8, -9.2); x.fillStyle = FIG;
   const jw = soft.jaw ?? 0, jr = jw * 20 * D, hinge: V = [-2.6, 2.6], jaw = (q: V): V => { const dx = q[0] - hinge[0], dy = q[1] - hinge[1]; return [hinge[0] + dx * Math.cos(jr) - dy * Math.sin(jr), hinge[1] + dx * Math.sin(jr) + dy * Math.cos(jr)]; };
   // a real profile, so a close-up reads as a face: brow, the dip of the eye, the nose, lips, chin and jaw
@@ -98,8 +112,10 @@ export function drawHero(x: C2, p: Pose, soft: Soft) {
   setSeed(12); for (let i = 0; i < 34; i++) { const a = rr(-3.35, -0.35), r = rr(7.6, 10.4), s = rr(2.1, 3.3), lag = (r - 7) / 4; x.beginPath(); x.arc(Math.cos(a) * r * 0.98 - 1.2 + cx * lag, Math.sin(a) * r - 0.6 + cy * lag, s, 0, 7); x.fill(); }
   for (let i = 0; i < 7; i++) { const a = rr(-3.1, -0.9), r = rr(10.2, 11.6); x.beginPath(); x.arc(Math.cos(a) * r - 1.2 + cx * 1.3, Math.sin(a) * r - 0.6 + cy * 1.3, rr(1.1, 1.7), 0, 7); x.fill(); }
   x.beginPath(); x.ellipse(-8.4, -2.8, 2.6, 2.1, 0.4, 0, 7); x.fill();
+  if (o.hood) { x.fillStyle = shade(o.hood); x.beginPath(); smooth(x, HOOD); x.fill(); }
+  else if (o.band) { x.strokeStyle = shade(o.band, 0.2); x.lineWidth = 2.6; x.lineCap = 'round'; x.beginPath(); x.moveTo(-8.6, -3.6); x.bezierCurveTo(-6.6, -7.4, 0, -9.6, 7.6, -5.4); x.stroke(); x.fillStyle = shade(o.band, 0.2); x.beginPath(); x.ellipse(-8.4, -2.8, 2.6, 2.1, 0.4, 0, 7); x.fill(); }
   const T = x.getTransform(), knot = T.transformPoint(new DOMPoint(-8.4, -2.8)), head = T.transformPoint(new DOMPoint(0, 0)), eye = T.transformPoint(new DOMPoint(6.5, -1.5)), eyeTip = T.transformPoint(new DOMPoint(8.7, -1.1)), cheek = T.transformPoint(new DOMPoint(5.2, 2.4));
-  x.restore(); return { knot, head, C: Cd, P: Pd, eye, eyeTip, cheek };
+  x.restore(); return { knot, head, C: Cd, P: Pd, eye, eyeTip, cheek, scarfPin };
 }
 
 /**
@@ -107,7 +123,7 @@ export function drawHero(x: C2, p: Pose, soft: Soft) {
  * is lifted into 3D (each side of the body pushed out to its own side) and seen by a camera in front of him, so legs
  * and arms swinging toward us foreshorten as they should. Returns the same key points as drawHero, plus the second eye.
  */
-export function drawHeroFront(x: C2, p: Pose, soft: Soft) {
+export function drawHeroFront(x: C2, p: Pose, soft: Soft, o: Outfit = {}) {
   const k = joints(p), F = 300, Yc = -105, Xc = k.P[0] + F;
   type V3 = [number, number, number];
   const pr = (q: V3): [V, number] => { const s = F / Math.max(40, Xc - q[0]); return [[q[2] * s, Yc + (q[1] - Yc) * s], s]; };
@@ -121,8 +137,10 @@ export function drawHeroFront(x: C2, p: Pose, soft: Soft) {
   x.save(); x.fillStyle = FIG2;
   // legs, the farther one first; a shoe seen from the front is a rounded block under the ankle
   for (const l of [...L].sort((a, b) => a.A[0] - b.A[0])) { x.fillStyle = l.A[0] < k.P[0] ? FIG2 : FIG; seg(l.H3, l.K, 13, 13, 11); seg(l.K, add(l.A, [0, -2]), 11.5, 10, 8);
-    const [pa, sa] = pr(add(l.A, [3, 3.2])); x.beginPath(); x.ellipse(pa[0], pa[1], 5.4 * sa, 3.6 * sa, 0, 0, 7); x.fill(); }
-  const arm = (l: (typeof L)[0], col: string) => { x.fillStyle = col; seg(l.Sh, l.E, 10, 9, 7.2); seg(l.E, l.W, 7.6, 7, 5); const [pw, sw] = pr(l.W); x.beginPath(); x.ellipse(pw[0], pw[1] + 2.4 * sw, (3.4 + 0.6 * l.g) * sw, (4.6 - 0.8 * l.g) * sw, 0, 0, 7); x.fill(); };
+    const [pa, sa] = pr(add(l.A, [3, 3.2])); x.beginPath(); x.ellipse(pa[0], pa[1], 5.4 * sa, 3.6 * sa, 0, 0, 7); x.fill();
+    if (o.shoes) { const f = x.fillStyle; x.fillStyle = shade(o.shoes, 0.28); x.beginPath(); x.ellipse(pa[0], pa[1] + 0.4 * sa, 4.6 * sa, 2.8 * sa, 0, 0, 7); x.fill(); x.fillStyle = f; } }
+  const arm = (l: (typeof L)[0], col: string) => { x.fillStyle = col; seg(l.Sh, l.E, 10, 9, 7.2); seg(l.E, l.W, 7.6, 7, 5); const [pw, sw] = pr(l.W); x.beginPath(); x.ellipse(pw[0], pw[1] + 2.4 * sw, (3.4 + 0.6 * l.g) * sw, (4.6 - 0.8 * l.g) * sw, 0, 0, 7); x.fill();
+    if (o.wraps) { x.fillStyle = shade(o.wraps, 0.32); const w0 = add(l.W, [0, 0]), w1 = add(l.W, [(l.E[0] - l.W[0]) * 0.32, (l.E[1] - l.W[1]) * 0.32], (l.E[2] - l.W[2]) * 0.32); seg(w0, w1, 5.4, 6.2, 6.6); } };
   for (const l of L) if (l.W[0] < k.C[0] - 2) arm(l, FIG2);
   // the torso: shoulders, a slight taper to the waist, the hips
   x.fillStyle = FIG; const T = (y: number, z: number, at: V3 = S3): V => pr([at[0], at[1] + y, z])[0];
@@ -136,6 +154,8 @@ export function drawHeroFront(x: C2, p: Pose, soft: Soft) {
   x.beginPath(); x.ellipse(-8.4, 0.6, 1.6, 2.8, 0, 0, 7); x.ellipse(8.4, 0.6, 1.6, 2.8, 0, 0, 7); x.fill();   // ears
   const [cx, cy] = soft.curl; setSeed(21);
   for (let i = 0; i < 40; i++) { const a = rr(-3.4, 0.25), r = rr(7.4, 10.6); x.beginPath(); x.arc(Math.cos(a) * r * 1.02 + cx * (r - 7) / 5, Math.sin(a) * r * 0.9 - 2.2 + cy * (r - 7) / 5, rr(2.1, 3.2), 0, 7); x.fill(); }
+  if (o.hood) { x.fillStyle = shade(o.hood); x.beginPath(); smooth(x, [[-10.4, 9], [-11.4, -2], [-8.6, -10.4], [0, -13.4], [8.6, -10.4], [11.4, -2], [10.4, 9], [7.6, 8], [8.4, -2], [6, -8.6], [0, -10.6], [-6, -8.6], [-8.4, -2], [-7.6, 8]]); x.fill(); }
+  else if (o.band) { x.strokeStyle = shade(o.band, 0.2); x.lineWidth = 2.6; x.beginPath(); x.moveTo(-8.4, -3.4 + tilt * 0.3); x.quadraticCurveTo(0, -6.4 + tilt * 0.3, 8.4, -3.4 + tilt * 0.3); x.stroke(); }
   const ey = -1.2 + tilt, Tm = x.getTransform(), D2 = (q: V) => Tm.transformPoint(new DOMPoint(q[0], q[1]));
   const out = { knot: D2([-8.6, -3]), head: D2([0, 0]), eye: D2([-3.3, ey]), eyeTip: D2([-1.3, ey]), eye2: D2([3.3, ey]), eyeTip2: D2([5.3, ey]), cheek: D2([3.6, 3]) };
   x.restore(); const tr = x.getTransform();

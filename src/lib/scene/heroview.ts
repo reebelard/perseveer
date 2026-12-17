@@ -5,7 +5,7 @@
  */
 import { type V, H, LEDGE, clamp, lerp, smooth01, canvas } from './paint';
 import { Spring, noise, G } from './physics';
-import { Mover, drawHero, drawHeroFront, joints, headCenter, type Pose } from './hero';
+import { Mover, drawHero, drawHeroFront, joints, headCenter, shade, JOG_V, type Pose, type Outfit } from './hero';
 /** the celebration's beat, in seconds (120 a minute); the app will take it from your song */
 export const BEAT = 0.5;
 import type { Scene, HeroHook } from './scene';
@@ -46,7 +46,10 @@ function strip(x: CanvasRenderingContext2D, p: Pt[], w0: number, w1: number) {
 }
 interface Mote { x: number; y: number; vx: number; vy: number; life: number; age: number; r: number }
 /** a spark of the aura: 'in' is pulled toward him while he charges, 'burst' flies out at the release, 'flame' rises off his body */
-interface Spark extends Mote { kind: 'in' | 'burst' | 'flame'; seed: number }
+interface Spark extends Mote { kind: 'in' | 'burst' | 'flame'; seed: number; col?: string }
+/** what he wears: the shop's items as colours (Glow tints his light, Trail colours his steps, Rooftop sets an object by him) */
+export type Look = Outfit & { aura?: string; trail?: string; prop?: string };
+const rgbOf = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
 
 export class HeroView implements HeroHook {
   mover = new Mover(); pose: Pose; tails = [{ ch: mkChain(7, 3.1), w: 4.4 }, { ch: mkChain(6, 3.0), w: 3.8 }]; tailsInit = false;
@@ -58,6 +61,9 @@ export class HeroView implements HeroHook {
   wraps = 0; wrapGlow = 0; private chestPt: [number, number] = [0, 0]; private eyePt2: [number, number, number, number] | null = null;
   /** what rose today, shown floating around him from the slow part on (the page fills it: "+86 Grit", "42 days won") */
   values: string[] = []; private valT = -1;
+  look: Look = {}; scarfCh = mkChain(8, 3.2); private scarfInit = false;
+  /** the fitting room: the camera comes in on him, head to shoes, while you try something on */
+  fit = false;
   /**
    * A won day: after the moment, the aura stays on him for the rest of the day and plays with the music. Set by
    * the release, or by the app when the day is already won. `music` is the band's analysis for this frame.
@@ -81,7 +87,7 @@ export class HeroView implements HeroHook {
     const cl = m.cel; this.dolly.step(0, dt); void cl;
     sc.cam.x = this.camX.x + this.dolly.x; this.heroX = sc.heroX + clamp(heroW - sc.cam.x, -70, 90);
     for (const ev of m.events) { const wx = heroW + ev.x * HS;
-      if (ev.kind === 'step') this.kick(wx, 0.55 * ev.power, 6); else if (ev.kind === 'dust') this.kick(wx, ev.power, 14);
+      if (ev.kind === 'step') { this.kick(wx, 0.55 * ev.power, 6); if (this.look.trail && !sc.reduced) for (let i = 0; i < 5; i++) this.sparks.push({ kind: 'flame', x: wx + (Math.random() - 0.5) * 10, y: LEDGE - 2 - Math.random() * 4, vx: (Math.random() - 0.5) * 30 - m.v * 0.2, vy: -20 - Math.random() * 40, life: 0.5 + Math.random() * 0.5, age: 0, r: 0.5 + Math.random() * 0.7, seed: Math.random() * 100, col: rgbOf(this.look.trail) }); } else if (ev.kind === 'dust') this.kick(wx, ev.power, 14);
       else if (ev.kind === 'burst') this.release(heroW, ev.power);
       else { this.kick(wx, ev.power * 1.3, 26); if (!sc.reduced) this.shake.v += 22 * ev.power; } }
     this.dustStep(d); this.shake.step(0, d); this.sparkStep(d, heroW);
@@ -91,9 +97,9 @@ export class HeroView implements HeroHook {
     this.beam *= Math.exp(-d / 0.5); this.glowPulse *= Math.exp(-dt / 0.18);
     this.feel(dt, heroW);
     const c = m.cel; this.eye += ((m.face.eye) - this.eye) * (1 - Math.exp(-dt * 14));   // never snaps on: about 70 ms to full
-    const fz = m.floatW, zT = sc.reduced ? 0 : Math.max(0.075 * smooth01(fz), c.zoom);
+    const fz = m.floatW, zT = sc.reduced ? 0 : Math.max(0.075 * smooth01(fz), c.zoom, this.fit && !m.power ? 0.42 : 0);
     sc.cam.zoom += (zT - sc.cam.zoom) * (1 - Math.exp(-dt * (c.zoom > 0.01 ? 5 : 2.2)));
-    const j0 = joints(this.pose); sc.cam.focus = c.zoom > 0.01 || sc.cam.zoom > 0.1 ? [this.heroX + j0.S0[0] * HS, LEDGE + (j0.S0[1] + 6) * HS] : [this.heroX + 10, LEDGE - 100];
+    const j0 = joints(this.pose); sc.cam.focus = this.fit && !m.power ? [this.heroX + j0.P[0] * HS, LEDGE + 4] : c.zoom > 0.01 || sc.cam.zoom > 0.1 ? [this.heroX + j0.S0[0] * HS, LEDGE + (j0.S0[1] + 6) * HS] : [this.heroX + 10, LEDGE - 100];
     this.wrapGlow *= Math.exp(-dt / 1.4);
     if (m.power && this.valT < 0 && (m.view === 'front' || (sc.reduced && m.power.t > m.power.snap - 1.2))) this.valT = 0; else if (this.valT >= 0) { this.valT += dt; if (this.valT > 5.2) this.valT = -1; }
     if (m.view === 'front') { sc.cam.zoom = 0.05 * smooth01(m.frontK); sc.cam.focus = [sc.view.Wv / 2, LEDGE - 120]; }
@@ -110,6 +116,7 @@ export class HeroView implements HeroHook {
     const p = this.pose, w = sc.world, P = w.P, S = sc.view.S, heroX = this.heroX, j = joints(p);
     if (this.S !== S) this.alloc(S);
     if (this.mover.view === 'front') { this.drawFrontShot(ctx, sc, dt); return; }
+    if (this.look.prop) this.propDraw(ctx, sc);
     this.eyePt2 = null;
     w.layerT(ctx, sc.cam, 1);
     // contact shadows: dark where a sole meets the ledge, fading as the foot lifts
@@ -137,6 +144,20 @@ export class HeroView implements HeroHook {
         ctx.fillStyle = `rgba(${tint},${a})`; ctx.beginPath(); ctx.arc(x, d.y, d.r * (1 + k * 1.5), 0, 7); ctx.fill(); } ctx.restore(); }
     if (fz > 0.01) this.motesDraw(ctx, p, fz);
     ctx.setTransform(1, 0, 0, 1, 0, 0); this.valuesDraw(ctx, S, heroX, LEDGE, 1);
+  }
+
+  /** a Rooftop item, standing on the roof by his spot (it stays there when he runs) */
+  private propDraw(ctx: CanvasRenderingContext2D, sc: Scene) {
+    const S = sc.view.S, x0 = sc.heroX - 52 - sc.cam.x, y = LEDGE, id = this.look.prop!, t = this.mover.t, pulse = 0.5 + 0.5 * (this.env.beat ? 1 : Math.sin(t * 2));
+    if (x0 < -60 || x0 > sc.view.Wv + 60) return;
+    void S; ctx.save(); sc.world.layerT(ctx, sc.cam, 1); ctx.translate(x0, y); ctx.fillStyle = '#0e080c'; ctx.strokeStyle = '#0e080c'; ctx.lineCap = 'round';
+    if (id.includes('bar')) { ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-18, 0); ctx.lineTo(-18, -92); ctx.moveTo(18, 0); ctx.lineTo(18, -92); ctx.moveTo(-22, -90); ctx.lineTo(22, -90); ctx.stroke(); }
+    else if (id.includes('plant')) { ctx.beginPath(); ctx.moveTo(-9, 0); ctx.lineTo(-11, -14); ctx.lineTo(11, -14); ctx.lineTo(9, 0); ctx.fill(); for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + (i - 3) * 0.32 + 0.06 * Math.sin(t * 1.3 + i); ctx.beginPath(); ctx.ellipse(Math.cos(a) * 12, -14 + Math.sin(a) * 12, 3, 9, a + Math.PI / 2, 0, 7); ctx.fill(); } }
+    else if (id.includes('speaker')) { ctx.fillRect(-13, -36, 26, 36); ctx.strokeStyle = `rgba(255,190,130,${0.25 + 0.35 * this.env.bass})`; ctx.lineWidth = 1; for (const [cy, r] of [[-25, 6], [-10, 8]] as const) { ctx.beginPath(); ctx.arc(0, cy, r * (1 + 0.08 * this.env.bass), 0, 7); ctx.stroke(); } }
+    else if (id.includes('bag')) { const sw = 0.05 * Math.sin(t * 1.1); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-30, -120); ctx.lineTo(30, -120); ctx.stroke(); ctx.translate(0, -120); ctx.rotate(sw); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 12); ctx.stroke(); ctx.beginPath(); ctx.roundRect(-11, 12, 22, 54, 9); ctx.fill(); }
+    else if (id.includes('sign')) { ctx.fillRect(-2, -60, 2.4, 60); ctx.translate(0, -78); ctx.font = `700 15px 'Barlow Condensed', sans-serif`; ctx.textAlign = 'center'; ctx.shadowColor = '#ff5ac8'; ctx.shadowBlur = 10 + 6 * pulse; ctx.fillStyle = `rgba(255,${120 + 50 * pulse | 0},220,0.95)`; ctx.fillText('ONWARD', 0, 0); }
+    else { ctx.fillRect(-10, -22, 20, 22); }
+    ctx.restore();
   }
 
   /* ---------- the turn: the camera in front of him ---------- */
@@ -265,7 +286,7 @@ export class HeroView implements HeroHook {
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     for (const s of this.sparks) { if ((s.kind === 'flame' || (s.kind === 'burst' && s.age < 0.22)) !== behind) continue; const k = s.age / s.life, x = sc.heroX + s.x - sc.cam.x, y = s.y;
       const a = s.kind === 'in' ? Math.min(1, s.age * 3) * 0.8 : (1 - k) * (s.kind === 'burst' ? 0.95 : 0.7) * (0.75 + 0.25 * Math.sin(s.seed + s.age * 30));
-      const hot = s.kind === 'flame' ? 1 - k : 1 - k * 0.7, col = `${255},${Math.round(150 + 90 * hot)},${Math.round(70 + 120 * hot * hot)}`;
+      const hot = s.kind === 'flame' ? 1 - k : 1 - k * 0.7, col = s.col ?? `${255},${Math.round(150 + 90 * hot)},${Math.round(70 + 120 * hot * hot)}`;
       const r = s.r * (s.kind === 'flame' ? 1.4 - k * 0.8 : 1);
       if (s.kind === 'burst' && k < 0.5) { ctx.strokeStyle = `rgba(${col},${a * 0.6})`; ctx.lineWidth = r * 0.9; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - s.vx * 0.022, y - s.vy * 0.022); ctx.stroke(); }
       ctx.fillStyle = `rgba(${col},${a})`; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
@@ -288,7 +309,7 @@ export class HeroView implements HeroHook {
   private silhouetteGlow(ctx: CanvasRenderingContext2D, dx: number, dy: number, glow: number, z: number) {
     const g = this.g3x, w = this.g3.width, h = this.g3.height;
     g.globalCompositeOperation = 'copy'; g.drawImage(this.hc, 0, 0, w, h);
-    g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgb(255,170,90)'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = this.look.aura ? `rgb(${rgbOf(this.look.aura)})` : 'rgb(255,170,90)'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; const W = this.hc.width, Hh = this.hc.height;
     const swell = this.env.bass * this.wonW * 0.06; for (const [s0, a] of [[1.06, 0.9], [1.16, 0.45], [1.34, 0.22]] as const) { const s = s0 + swell; ctx.globalAlpha = Math.min(1, glow * a); ctx.drawImage(this.g3, dx - (W * (s - 1)) / 2, dy - (Hh * (s - 1)) / 2 - Hh * (s - 1) * 0.2, W * s, Hh * s); }
     ctx.restore();
@@ -326,7 +347,7 @@ export class HeroView implements HeroHook {
   private render(p: Pose, z: number, dt: number, side: number, rimCol: string, wrapCol: string, rimA: number, opts: { center?: V; face?: number; front?: boolean } = {}) {
     const k = this.S * HS * z, rx = opts.center ? this.hc.width / 2 - opts.center[0] * k : HC.rx * k, ry = opts.center ? this.hc.height * 0.5 - opts.center[1] * k : HC.ry * k, toU = (d: DOMPoint): V => [(d.x - rx) / k, (d.y - ry) / k], hx = this.hx, hc = this.hc, m = this.mover;
     hx.setTransform(1, 0, 0, 1, 0, 0); hx.clearRect(0, 0, hc.width, hc.height); hx.setTransform(k, 0, 0, k, rx, ry);
-    const pts = opts.front ? drawHeroFront(hx, p, m.soft) : drawHero(hx, p, m.soft); this.eyePt = [pts.eye.x, pts.eye.y, pts.eyeTip.x, pts.eyeTip.y];
+    const fit: Outfit = { ...this.look, sway: clamp(m.v / JOG_V, 0, 1.4) * 7 + m.a * 0.004 }, pts = opts.front ? drawHeroFront(hx, p, m.soft, fit) : drawHero(hx, p, m.soft, fit); this.eyePt = [pts.eye.x, pts.eye.y, pts.eyeTip.x, pts.eyeTip.y];
     const p2 = pts as { eye2?: DOMPoint; eyeTip2?: DOMPoint }; this.eyePt2 = p2.eye2 && p2.eyeTip2 ? [p2.eye2.x, p2.eye2.y, p2.eyeTip2.x, p2.eyeTip2.y] : null; this.chestPt = [pts.C.x * 0.62 + pts.P.x * 0.38, pts.C.y * 0.62 + pts.P.y * 0.38];
     if (this.wraps > 0 && !opts.front) {   // ember wraps on both wrists: cloth bands just above the hands, lit as they appear
       const jw = joints(p); hx.lineCap = 'round';
@@ -337,7 +358,13 @@ export class HeroView implements HeroHook {
     if (!this.tailsInit) { for (const t of this.tails) t.ch.p.forEach((q, i) => { q.x = q.px = pin[0] - i * 2.6; q.y = q.py = pin[1] + i * 1.6; }); this.tailsInit = true; }
     const tt = m.t, air: V = [-95 - 90 * Math.max(0, noise(tt * 0.45, 9)) - 30 * noise(tt * 1.7, 10) - m.v, -12 * noise(tt * 0.9, 11) - 10];
     const n = Math.max(1, Math.ceil(dt * 240)), h = Math.max(1e-4, dt / n);
-    for (const t of this.tails) { for (let i = 0; i < n && dt > 0; i++) stepChain(t.ch, pin, h, air, m.a, [[head, 11.5]], [[C, P, 12.5]]); hx.fillStyle = '#0e080c'; strip(hx, t.ch.p, t.w, 1.4); }
+    const tailCol = this.look.band && !this.look.hood ? shade(this.look.band, 0.2) : '#0e080c';
+    for (const t of this.tails) { for (let i = 0; i < n && dt > 0; i++) stepChain(t.ch, pin, h, air, m.a, [[head, 11.5]], [[C, P, 12.5]]); hx.fillStyle = tailCol; strip(hx, t.ch.p, t.w, 1.4); }
+    const sp = (pts as { scarfPin?: DOMPoint }).scarfPin;
+    if (this.look.scarf && sp) {   // the scarf's tail: the same cloth physics as the headband, heavier, from the back of the neck
+      const sPin = toU(sp); if (!this.scarfInit) { this.scarfCh.p.forEach((q, i) => { q.x = q.px = sPin[0] - i * 2.8; q.y = q.py = sPin[1] + i * 1.2; }); this.scarfInit = true; }
+      for (let i = 0; i < n && dt > 0; i++) stepChain(this.scarfCh, sPin, h, air, m.a, [[head, 11.5]], [[C, P, 12.5]]); hx.fillStyle = shade(this.look.scarf); strip(hx, this.scarfCh.p, 5.2, 2.2);
+    } else this.scarfInit = false;
     hx.setTransform(1, 0, 0, 1, 0, 0); hx.globalCompositeOperation = 'source-atop';
     const g = hx.createLinearGradient(0, ry - 170 * k, 0, ry); g.addColorStop(0, 'rgba(110,90,160,0.16)'); g.addColorStop(1, 'rgba(40,20,40,0)'); hx.fillStyle = g; hx.fillRect(0, 0, hc.width, hc.height);
     const d1 = 1.1 * this.S * z, d2 = 3.2 * this.S * z, r1 = this.r1, r1x = this.r1x, r2 = this.r2, r2x = this.r2x, w2 = r2.width, h2 = r2.height;

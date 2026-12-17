@@ -44,6 +44,7 @@
   import AmountEdit from './lib/ui/AmountEdit.svelte';
   import TaskInfo from './lib/ui/TaskInfo.svelte';
   import GoalsPanel from './lib/ui/GoalsPanel.svelte';
+  import { haptic } from './lib/platform';
   import { goals } from './lib/goalsStore.svelte';
   import BodyPanel from './lib/ui/BodyPanel.svelte';
   import NotesSheet from './lib/ui/NotesSheet.svelte';
@@ -99,7 +100,7 @@
   const folded = $derived(phone && !showDone ? app.tasks.filter((t) => t.done && !fresh[t.uid!]).length : 0);
   // Food and Days need the room: the sheet opens up for them
   $effect(() => { if (tab !== 'day') up = true; });
-  let drag: { y: number; t: number } | null = null, dragged = 0;
+  let drag = $state<{ y: number; t: number } | null>(null), dragged = $state(0);
   function grabDown(e: PointerEvent) { drag = { y: e.clientY, t: performance.now() }; dragged = 0; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); }
   function grabMove(e: PointerEvent) { if (drag) dragged = e.clientY - drag.y; }
   function grabUp() {
@@ -393,6 +394,19 @@
   $effect(() => { void app.streak; void app.wonToday; if (app.ready) void econ.refresh(); });
   $effect(() => { void worldVersion; const l = econ.look(); if (world && 'setLook' in world) world.setLook(l); });
   $effect(() => { if (tab !== 'shop') econ.trying = null; });
+  /** the fitting room: trying something on shrinks the shop to a bar and brings the camera in on him */
+  const fitting = $derived(tab === 'shop' && !!econ.trying);
+  $effect(() => { const f = fitting; if (world && 'fit' in world) world.fit(f); if (f) up = false; });
+  /* swipe sideways on the sheet to move between Day, Goals, Food, Body, Shop and Days */
+  const TABS = ['day', 'goals', 'food', 'body', 'shop', 'days'] as const;
+  let tabDir = $state(1), sw0: { x: number; y: number; t: number } | null = null;
+  function swDown(e: PointerEvent) { const el = e.target as HTMLElement; sw0 = el.closest('input, textarea, select, [type=range], .fitting, .cards, .scrollx') ? null : { x: e.clientX, y: e.clientY, t: performance.now() }; }
+  function swUp(e: PointerEvent) {
+    if (!sw0 || fitting) return; const dx = e.clientX - sw0.x, dy = e.clientY - sw0.y, quick = performance.now() - sw0.t < 700; sw0 = null;
+    if (!quick || Math.abs(dx) < 56 || Math.abs(dx) < 1.7 * Math.abs(dy)) return;
+    const i = TABS.indexOf(tab), j = i + (dx < 0 ? 1 : -1); if (j < 0 || j >= TABS.length) return;
+    tabDir = dx < 0 ? 1 : -1; if (TABS[j] === 'food') foodDay = app.today; tab = TABS[j]; haptic();
+  }
   // the Goals tab reads fresh each time it opens, so what sync brought from the other device shows
   $effect(() => { if (tab === 'goals') void goals.load().then(measureSoon); });
   async function chapterLine() {
@@ -589,7 +603,7 @@
       {/if}
     </header>
 
-    <section class="day" class:up aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
+    <section class="day" class:up class:fit={fitting} class:dragging={!!drag} style:height={drag && phone ? `calc(${up ? 86 : 36}dvh - ${Math.round(dragged)}px)` : undefined} onpointerdown={swDown} onpointerup={swUp} aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
       {#if phone}<button class="grab" aria-label={up ? 'Show less' : 'Show more'} aria-expanded={up} onpointerdown={grabDown} onpointermove={grabMove} onpointerup={grabUp} onpointercancel={() => (drag = null)}><i></i></button>{/if}
       {#if phone && sealNudge && !cine && sheet !== 'seal'}
         <!-- on a phone the won moment's next step sits in the sheet, so the character stays clear -->
@@ -612,15 +626,15 @@
         </div>
       {/if}
       <div class="tabs" role="tablist" aria-label="Today">
-        <button role="tab" aria-selected={tab === 'day'} onclick={() => (tab = 'day')}>Day</button>
-        <button role="tab" aria-selected={tab === 'goals'} onclick={() => (tab = 'goals')}>Goals</button>
-        <button role="tab" aria-selected={tab === 'food'} onclick={() => { foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
-        <button role="tab" aria-selected={tab === 'body'} onclick={() => (tab = 'body')}>Body</button>
-        <button role="tab" aria-selected={tab === 'shop'} onclick={() => (tab = 'shop')}>Shop{#if waitingN}<small> · {waitingN > 9 ? '9+' : waitingN}</small>{/if}</button>
-        <button role="tab" aria-selected={tab === 'days'} onclick={() => (tab = 'days')}>Days{#if app.streak}<small> · {app.streak}</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'day'} onclick={() => { tabDir = TABS.indexOf('day') >= TABS.indexOf(tab) ? 1 : -1; tab = 'day'; }}>Day</button>
+        <button role="tab" aria-selected={tab === 'goals'} onclick={() => { tabDir = TABS.indexOf('goals') >= TABS.indexOf(tab) ? 1 : -1; tab = 'goals'; }}>Goals</button>
+        <button role="tab" aria-selected={tab === 'food'} onclick={() => { tabDir = TABS.indexOf('food') >= TABS.indexOf(tab) ? 1 : -1; foodDay = app.today; tab = 'food'; }}>Food{#if app.targets}<small> · {Math.round(app.totals.p)}/{app.targets.p} g</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'body'} onclick={() => { tabDir = TABS.indexOf('body') >= TABS.indexOf(tab) ? 1 : -1; tab = 'body'; }}>Body</button>
+        <button role="tab" aria-selected={tab === 'shop'} onclick={() => { tabDir = TABS.indexOf('shop') >= TABS.indexOf(tab) ? 1 : -1; tab = 'shop'; }}>Shop{#if waitingN}<small> · {waitingN > 9 ? '9+' : waitingN}</small>{/if}</button>
+        <button role="tab" aria-selected={tab === 'days'} onclick={() => { tabDir = TABS.indexOf('days') >= TABS.indexOf(tab) ? 1 : -1; tab = 'days'; }}>Days{#if app.streak}<small> · {app.streak}</small>{/if}</button>
       </div>
       {#key tab}
-        <div class="pane" in:fly={{ x: tab === 'day' ? -16 : 16, duration: dur(520), easing: attack }}>
+        <div class="pane" in:fly={{ x: 22 * tabDir, duration: dur(420), easing: attack }}>
           {#if tab === 'day'}
             <div class="focal" aria-label={`${app.mustsDoneAll} of ${app.mustsTotalAll} musts done`}><b>{app.mustsDoneAll}</b><span>/{app.mustsTotalAll}</span><em>{app.wonToday ? 'Won.' : app.mustsTotalAll - app.mustsDoneAll === 1 ? 'One left.' : 'musts'}</em></div>
             <div class="list">
@@ -859,6 +873,9 @@
       border-radius: 0; border-top: 1px solid var(--sky-dim); background: var(--ink); box-shadow: 0 -1px 0 rgba(0,0,0,.6), 0 -18px 30px -22px var(--sky-dim);
       transition: height 520ms var(--ease-attack); }
     .day.up { height: 86dvh; }
+    .day.dragging { transition: none; }
+    .day.fit { height: auto; max-height: 40dvh; }
+    .day.fit .tools.icons, .day.fit .askname, .day.fit .jar { display: none; }
     .day .tabs button { min-height: 36px; font-size: 16px; }
     .nudge.inline { position: static; max-width: none; padding: var(--space-3); gap: var(--space-2); backdrop-filter: none; }
     .nudge.inline .row button { flex: 1; padding: 0 8px; white-space: nowrap; }

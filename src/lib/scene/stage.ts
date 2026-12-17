@@ -83,7 +83,13 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
     /** Day One: he goes down on one knee, and rises */
     dayOne() { m.fall(); setTimeout(() => m.rise(), opts.reduce ? 200 : 1800); },
     setStory(s: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { hard = s.hard; kneel(); },
-    setLook(_l: unknown) { /* outfits: the ember wraps are the first piece */ },
+    /** what he wears from the shop (an item being tried on included), drawn on him as cloth and light */
+    setLook(l: Partial<Record<string, { id: string; color: string } | undefined>>) {
+      const c = (k: string) => l[k]?.color;
+      hv.look = { band: c('band'), hood: c('hood'), scarf: c('scarf'), coat: c('coat'), wraps: c('wraps'), shoes: c('shoes'), aura: c('aura'), trail: c('trail'), prop: l.prop?.id };
+    },
+    /** the fitting room: the camera comes in on him while something is being tried on */
+    fit(on: boolean) { hv.fit = on; },
     /** wear an unlocked piece (0 none, 1 on) */
     wraps(on: boolean) { hv.wraps = on ? 1 : 0; },
     seal() { hv.glowPulse = Math.max(hv.glowPulse, 0.6); },

@@ -15,13 +15,32 @@
   async function buy(it: Item) { busy = true; if (await econ.buy(it)) { sounds.play('confirm'); econ.trying = null; } busy = false; }
   async function craft(it: Item) { busy = true; if (await econ.craft(it)) sounds.play('confirm'); busy = false; }
   const art = (w: string) => (/^[AEIOU]/.test(w) ? 'An' : 'A');
+  const tryingId = () => econ.trying?.id;
   const tryOn = (it: Item) => (econ.trying = econ.trying?.id === it.id ? null : it);
   const wearing = (it: Item) => econ.equip[it.slot] === it.id;
   const shown = $derived(CATALOG.filter((i) => slot === 'all' || i.slot === slot));
   const owned = $derived(CATALOG.filter((i) => w.owned.has(i.id)).length);
+  /** the fitting room's run of items: today's four if the one on him is from there, else the shelf you were on */
+  const run = $derived(econ.trying && econ.today.some((i) => i.id === econ.trying!.id) ? econ.today : view === 'book' ? CATALOG.filter((i) => w.owned.has(i.id) || i.slot === econ.trying?.slot) : shown);
+  const at = $derived(Math.max(0, run.findIndex((i) => i.id === econ.trying?.id)));
+  const step = (d: number) => { if (run.length) econ.trying = run[(at + d + run.length) % run.length]; };
+  let sx = 0, sy = 0;
+  const swipe = (e: PointerEvent) => { const dx = e.clientX - sx, dy = e.clientY - sy; if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(dy)) step(dx < 0 ? 1 : -1); };
 </script>
 
 <div class="shop">
+  {#if econ.trying}
+    {@const it = econ.trying}
+    <!-- the fitting room: the shop steps aside so you can see it on him -->
+    <div class="fitting" style:--tc={TIER_COLOR[it.tier]} onpointerdown={(e) => { sx = e.clientX; sy = e.clientY; }} onpointerup={swipe} role="group" aria-label={'Trying on ' + it.name}>
+      <div class="fh"><button class="back" onclick={() => (econ.trying = null)}>‹ Shop</button><span class="tier">{TIERS[it.tier]} · {SLOTS.find((s) => s.k === it.slot)?.name}</span><span class="count">{at + 1}/{run.length}</span></div>
+      <div class="fi"><button class="nav" aria-label="Previous item" onclick={() => step(-1)}>‹</button><div class="nm"><strong>{it.name}</strong><p>{it.lore}</p></div><button class="nav" aria-label="Next item" onclick={() => step(1)}>›</button></div>
+      <div class="fa">
+        {#if w.owned.has(it.id)}<button class="buy" onclick={() => { void econ.wear(it.slot, wearing(it) ? null : it.id); econ.trying = null; }}>{wearing(it) ? 'Take it off' : 'Wear it'}</button>
+        {:else}<button class="buy" disabled={busy || w.grit < PRICE[it.tier]} onclick={() => buy(it)}>Buy · {PRICE[it.tier]} Grit</button><span class="have">You have {w.grit.toLocaleString()}</span>{/if}
+      </div>
+    </div>
+  {:else}
   <div class="wallet" aria-label="Wallet">
     <span><b>{w.grit.toLocaleString()}</b> Grit</span><span><b>{w.shards.toLocaleString()}</b> Shards</span><span><b>{w.embers}</b> Embers</span>
     <div class="seg" role="tablist"><button role="tab" aria-selected={view === 'shop'} onclick={() => (view = 'shop')}>Shop</button><button role="tab" aria-selected={view === 'book'} onclick={() => (view = 'book')}>Collection · {owned}/{CATALOG.length}</button></div>
@@ -41,11 +60,11 @@
       <p class="label">Today <small>4 items, new each day</small></p>
       <div class="cards">
         {#each econ.today as it (it.id)}
-          <div class="card" style:--tc={TIER_COLOR[it.tier]} class:trying={econ.trying?.id === it.id}>
+          <div class="card" style:--tc={TIER_COLOR[it.tier]} class:trying={tryingId() === it.id}>
             <span class="tier">{TIERS[it.tier]} · {SLOTS.find((s) => s.k === it.slot)?.name}</span><strong>{it.name}</strong><p>{it.lore}</p>
             <div class="acts">
               {#if w.owned.has(it.id)}<span class="own">Owned</span>
-              {:else}<button onclick={() => tryOn(it)}>{econ.trying?.id === it.id ? 'Take off' : 'Try on'}</button><button class="buy" disabled={busy || w.grit < PRICE[it.tier]} onclick={() => buy(it)}>Buy · {PRICE[it.tier]}</button>{/if}
+              {:else}<button onclick={() => tryOn(it)}>{tryingId() === it.id ? 'Take off' : 'Try on'}</button><button class="buy" disabled={busy || w.grit < PRICE[it.tier]} onclick={() => buy(it)}>Buy · {PRICE[it.tier]}</button>{/if}
             </div>
           </div>
         {/each}
@@ -99,9 +118,24 @@
       {/each}
     </div>
   {/if}
+  {/if}
 </div>
 
 <style>
+  .fitting { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 6px; touch-action: pan-y; }
+  .fh { display: flex; align-items: center; gap: 10px; }
+  .fh .tier { flex: 1; font: 500 11px var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--tc); }
+  .fh .count { font: 500 12px var(--body); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .back { min-height: 36px; padding: 0; border: 0; background: none; color: var(--text-secondary); font: 600 16px var(--display); cursor: pointer; }
+  .fi { display: flex; align-items: center; gap: 6px; }
+  .nm { flex: 1; min-width: 0; border-left: 2px solid var(--tc); padding-left: 12px; }
+  .nm strong { display: block; font: 600 24px/1.1 var(--display); color: var(--text-bright); }
+  .nm p { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nav { width: 40px; min-height: 48px; border: 0; background: none; color: var(--text-secondary); font-size: 28px; line-height: 1; cursor: pointer; }
+  .fa { display: flex; align-items: center; gap: 12px; }
+  .fa .buy { min-height: 46px; padding: 0 18px; border: 0; border-bottom: 2px solid var(--sky); border-radius: 0; background: none; color: var(--text-bright); font: 600 18px var(--display); letter-spacing: .02em; cursor: pointer; }
+  .fa .buy:disabled { opacity: .4; border-bottom-color: var(--line); }
+  .have { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
   .shop { display: flex; flex-direction: column; gap: var(--space-4); }
   section { display: flex; flex-direction: column; gap: var(--space-2); }
   .label { margin: 0; display: flex; justify-content: space-between; } .label small { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text-muted); }
