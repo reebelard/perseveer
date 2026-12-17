@@ -15,7 +15,12 @@ export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b
 export const smooth01 = (u: number) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
 export function hx(h: string) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
 export function rgba(h: string, a: number) { const [r, g, b] = hx(h); return `rgba(${r},${g},${b},${a})`; }
-export function canvas(w: number, h: number): [HTMLCanvasElement, C2] { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return [c, c.getContext('2d')!]; }
+/** a canvas to paint on; inside the painting worker (no page) it is an OffscreenCanvas, used the same way */
+export function canvas(w: number, h: number): [HTMLCanvasElement, C2] {
+  const W = Math.max(1, Math.ceil(w)), Hh = Math.max(1, Math.ceil(h));
+  if (typeof document === 'undefined') { const o = new OffscreenCanvas(W, Hh); return [o as unknown as HTMLCanvasElement, o.getContext('2d') as unknown as C2]; }
+  const c = document.createElement('canvas'); c.width = W; c.height = Hh; return [c, c.getContext('2d')!];
+}
 
 /** value noise, periodic over its own size, for painterly mottling */
 function noiseTile(n: number, s0: number): HTMLCanvasElement {
@@ -30,7 +35,7 @@ function noiseTile(n: number, s0: number): HTMLCanvasElement {
   }
   x.putImageData(d, 0, 0); return c;
 }
-export const NOISE = typeof document !== 'undefined' ? noiseTile(256, 9) : (null as unknown as HTMLCanvasElement);   // tests run without a page
+export const NOISE = typeof document !== 'undefined' || typeof OffscreenCanvas !== 'undefined' ? noiseTile(256, 9) : (null as unknown as HTMLCanvasElement);   // tests run without a page
 
 /** windows write their glow here, so it can bloom */
 let LX: C2 | null = null;
@@ -91,4 +96,16 @@ export function smooth(x: C2, pts: V[], close = true) {
   for (let i = 0; i < (close ? n : n - 1); i++) { const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
     x.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]); }
   if (close) x.closePath();
+}
+
+/**
+ * A soft blur without the canvas blur filter (very slow, worst on phones): shrink the picture, then draw it back up with
+ * smoothing. Looks the same for glows, haze and soft edges at a small fraction of the cost. r is the blur radius in px.
+ */
+export function softBlur(src: HTMLCanvasElement, r: number): HTMLCanvasElement {
+  if (r < 1) return src;
+  const k = Math.min(16, r / 1.1), w = Math.max(1, Math.round(src.width / k)), h = Math.max(1, Math.round(src.height / k));
+  const [a, ax] = canvas(w, h); ax.imageSmoothingEnabled = true; ax.imageSmoothingQuality = 'high'; ax.drawImage(src, 0, 0, w, h);
+  const [o, ox] = canvas(src.width, src.height); ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high'; ox.drawImage(a, 0, 0, src.width, src.height);
+  return o;
 }

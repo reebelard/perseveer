@@ -18,7 +18,7 @@ export async function run() {
     const tag = document.createElement('div'); tag.style.cssText = 'position:absolute;left:4px;top:3px;text-shadow:0 1px 3px #000'; box.appendChild(tag);
     document.body.appendChild(box);
     const sc = new Scene(cv, { dpr: 1 }); new HeroView(sc); sc.layout(); sc.setDay(look, i % 3 === 0);
-    const w = look.weather === 'rain' || look.weather === 'fog' ? 'overcast' : skies[i % 7]; sc.setMood(w); sc.fade = null;
+    const w = look.weather === 'rain' || look.weather === 'fog' ? 'overcast' : skies[i % 7]; sc.setMood(w); await sc.ready(); sc.fade = null;
     for (let f = 0; f < 90; f++) sc.frame(1 / 30);
     tag.textContent = `${d.slice(5)} · ${look.season} · ${look.weather} · ${look.framing} · ${sc.mood}`;
   }

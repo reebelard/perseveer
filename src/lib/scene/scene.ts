@@ -5,9 +5,12 @@
  * - View: the screen's height always maps to 873 units; width shows as much of the tiled world as fits.
  * - Speed: renders at up to 2.5x device pixels and steps down to 1.5x if frames run slow.
  * - Dusk and night follow the clock; a change crossfades over three seconds.
+ * - Painting a sky is slow (up to a second on a phone), so it happens in a worker and the frames keep running; without
+ *   a worker it is spread over frames, one layer each.
  */
 import { H, LEDGE, clamp } from './paint';
-import { World, type Cam, type View } from './world';
+import { World, bakeSteps, type Cam, type View, type Layers } from './world';
+import BakeWorker from './bake.worker?worker&inline';
 import { paletteOf, moodAt, skyAt, type Mood } from './palette';
 import { WeatherLayer } from './weather';
 import type { DayLook } from './director';
@@ -22,13 +25,16 @@ export interface HeroHook { step?: (dt: number) => number; shadow?: () => { x0: 
   /** a pass over the finished frame (the whip pan) */
   post?: (ctx: CanvasRenderingContext2D, scene: Scene) => void }
 
+/** a sky to paint: fit carries a new canvas size, applied when its layers land */
+interface Req { id: number; mood: Mood; fade: boolean; fit: { view: View; size: [number, number]; sc: number } | null }
+
 export class Scene {
   ctx: CanvasRenderingContext2D; world = new World(); view!: View; sc = 1; dpr: number; mood: Mood;
   cam: Cam = { x: 0, y: 0, zoom: 0, focus: [126, LEDGE - 100], dim: 0, grain: [0, 0] };
   hero: HeroHook | null = null; reduced: boolean;
   /** frame rate and cost over the last 30 frames, for the speed check */
   stats = { fps: 0, ms: 0 };
-  fade: { img: HTMLCanvasElement; t: number } | null = null; fadeSecs = 3; private last = 0; private raf = 0; private acc: number[] = []; private cost: number[] = []; private slow = 0; private moodCheck = 0;
+  fade: { img: HTMLCanvasElement; t: number; secs: number } | null = null; fadeSecs = 3; private last = 0; private raf = 0; private acc: number[] = []; private cost: number[] = []; private slow = 0; private moodCheck = 0;
 
   constructor(public canvas: HTMLCanvasElement, opts: { reduced?: boolean; mood?: Mood; dpr?: number } = {}) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
@@ -47,40 +53,87 @@ export class Scene {
   /** set today's look: the weather and season details change now, the sky crossfades to match */
   setDay(look: DayLook, dawn = false) { this.day = look; this.dawn = dawn; this.weather.set(look.weather, look.season); this.setMood(this.skyNow()); }
   /** seconds since the scene started; hold: true while a cinematic plays (no resolution change then) */
-  age = 0; hold = false;
+  age = 0; hold = false; private steppedDown = false;
+  /**
+   * Fit the canvas to its box. The new size is painted in the background: until it lands the browser stretches the old
+   * frame, then the canvas, the view and the world change together (never a world drawn at the wrong scale).
+   */
   layout() {
-    const r = this.canvas.getBoundingClientRect(), vw = r.width || innerWidth, vh = r.height || innerHeight; this.sc = vh / H;
-    const S = this.sc * this.dpr, Wv = vw / this.sc; this.view = { S, Wv, ox: (Wv - 393) / 2 };
-    this.canvas.width = Math.round(vw * this.dpr); this.canvas.height = Math.round(vh * this.dpr);
-    this.world.build(this.view, paletteOf(this.mood), this.ctx);
+    const r = this.canvas.getBoundingClientRect(), vw = r.width || innerWidth, vh = r.height || innerHeight, sc = vh / H;
+    const S = sc * this.dpr, Wv = vw / sc, view = { S, Wv, ox: (Wv - 393) / 2 }, size: [number, number] = [Math.round(vw * this.dpr), Math.round(vh * this.dpr)];
+    if (!this.world.v) { this.sc = sc; this.view = view; [this.canvas.width, this.canvas.height] = size; }
+    this.request(this.want?.mood ?? this.busy?.mood ?? this.mood, false, { view, size, sc });
   }
   setState(ws: WorldState, instant = false) { this.world.setStars(ws.stars, instant); }
-  /** switch dusk and night; the old look fades out over the new one */
-  setMood(m: Mood) {
-    if (m === this.mood) return;
-    const img = document.createElement('canvas'); img.width = this.canvas.width; img.height = this.canvas.height; img.getContext('2d')!.drawImage(this.canvas, 0, 0);
-    this.mood = m; this.world.build(this.view, paletteOf(m), this.ctx); if (!this.reduced) this.fade = { img, t: 1 };
+  /** change the sky: painted in the background; when it's ready the old world fades out over the new one, under him */
+  setMood(m: Mood) { if (m !== (this.want?.mood ?? this.busy?.mood ?? this.done?.mood ?? this.mood)) this.request(m, true); }
+
+  /*
+   * Painting: one sky at a time. `want` is the latest ask, `busy` the one being painted, `done` painted and waiting for the
+   * next frame to swap in. Asks that pile up while one paints collapse into the newest.
+   */
+  private want: Req | null = null; private busy: Req | null = null; private done: (Req & { layers: Layers }) | null = null;
+  private steps: Generator<void, Layers> | null = null; private reqs = 0; private static worker: Worker | null | undefined;
+  /** one painting worker for every scene; null where workers or OffscreenCanvas are missing (or it failed once) */
+  private static get painter() {
+    if (Scene.worker === undefined) { try { Scene.worker = typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined' ? new BakeWorker() : null; } catch { Scene.worker = null; } }
+    return Scene.worker;
+  }
+  private request(mood: Mood, fade: boolean, fit?: Req['fit']) {
+    const prev = this.want; this.want = { id: ++this.reqs, mood, fade: fade || (prev?.fade ?? false), fit: fit ?? prev?.fit ?? this.busy?.fit ?? this.done?.fit ?? null };
+    this.pump();
+  }
+  private pump() {
+    if (this.busy || !this.want) return;
+    const r = this.busy = this.want; this.want = null; const v = r.fit?.view ?? this.view, w = Scene.painter;
+    if (!w) { this.steps = bakeSteps(v, paletteOf(r.mood)); return; }
+    const on = (e: MessageEvent) => {
+      if (e.data.id !== r.id) return; w.removeEventListener('message', on); w.removeEventListener('error', fail);
+      if (e.data.layers) this.finish(r, e.data.layers); else fail();
+    };
+    const fail = () => { w.removeEventListener('message', on); w.removeEventListener('error', fail); Scene.worker = null; this.steps = bakeSteps(v, paletteOf(r.mood)); };
+    w.addEventListener('message', on); w.addEventListener('error', fail); w.postMessage({ id: r.id, v, mood: r.mood });
+  }
+  private finish(r: Req, layers: Layers) { this.busy = null; this.steps = null; this.done = { ...r, layers }; this.pump(); }
+  /** resolves once every sky asked for is painted and in (tests and the contact sheet wait on this) */
+  async ready() { while (this.want || this.busy || this.done) { await new Promise((r) => setTimeout(r, 16)); this.stepBuild(); } }
+  private stepBuild() {
+    if (this.steps && this.busy) { const r = this.steps.next(); if (r.done) this.finish(this.busy, r.value); }
+    const n = this.done; if (!n) return; this.done = null;
+    const first = !this.world.v;
+    let img: HTMLCanvasElement | null = null;
+    if (!this.reduced && (n.fade || first)) {   // the old world (or the dark, at the start) without him, for the crossfade
+      img = document.createElement('canvas'); img.width = this.canvas.width; img.height = this.canvas.height; const x = img.getContext('2d', { alpha: false })!;
+      if (first) { x.fillStyle = '#0b0809'; x.fillRect(0, 0, img.width, img.height); } else { this.world.drawBack(x, this.cam); this.world.drawGround(x, this.cam, null); }
+    }
+    if (n.fit) { this.sc = n.fit.sc; this.view = n.fit.view; if (this.canvas.width !== n.fit.size[0] || this.canvas.height !== n.fit.size[1]) [this.canvas.width, this.canvas.height] = n.fit.size; }
+    if (img) this.fade = { img, t: 1, secs: first ? 0.6 : this.fadeSecs };
+    this.world.commit(this.view, paletteOf(n.mood), this.ctx, n.layers); this.mood = n.mood;
   }
 
   frame(dt: number) {
     const t0 = performance.now(), ctx = this.ctx, raw = dt;
     dt *= this.hero?.step?.(dt) ?? 1;
+    this.stepBuild();
+    if (!this.world.v) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0b0809'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height); return; }
     this.world.update(dt);
     if (!this.reduced) this.cam.grain = [Math.random() * 160 | 0, Math.random() * 160 | 0];
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.world.drawBack(ctx, this.cam);
     if (!this.hero?.ground?.(ctx, this)) this.world.drawGround(ctx, this.cam, this.hero?.shadow?.() ?? null);
+    // the old sky fading out: over the world, under him
+    if (this.fade) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = clamp(this.fade.t, 0, 1); ctx.drawImage(this.fade.img, 0, 0, this.canvas.width, this.canvas.height); ctx.globalAlpha = 1; this.fade.t -= raw / this.fade.secs; if (this.fade.t <= 0) this.fade = null; }
     this.hero?.draw(ctx, this, dt);
     if (!this.hero?.noFront?.()) this.world.drawFront(ctx, this.cam);
     this.weather.draw(ctx, this, dt);
     this.hero?.post?.(ctx, this);
-    if (this.fade) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = clamp(this.fade.t, 0, 1); ctx.drawImage(this.fade.img, 0, 0); ctx.globalAlpha = 1; this.fade.t -= raw / this.fadeSecs; if (this.fade.t <= 0) this.fade = null; }
-    // speed check: drop the resolution a step if it can't hold about 46 frames a second
+    // speed check: if drawing itself costs too much for about three seconds running, drop the resolution one step, once.
+    // It reads the work per frame (not the frame rate, which a busy moment or a background tab also lowers), and never
+    // fires while the sky is changing, in a cinematic or in the first seconds; a step down rebuilds everything.
     this.acc.push(raw); this.cost.push(performance.now() - t0);
     if (this.acc.length >= 30) {
-      this.stats = { fps: 30 / this.acc.reduce((a, b) => a + b, 0), ms: this.cost.reduce((a, b) => a + b, 0) / 30 }; this.acc = []; this.cost = [];
-      // not in the first seconds (everything is still loading) and never in a cinematic (a rebuild there is a visible hitch)
-      if (this.age > 4 && !this.hold && this.stats.fps < 46 && this.dpr > 1.5) { if (++this.slow >= 3) { this.dpr = Math.max(1.5, this.dpr - 0.5); this.slow = 0; this.layout(); } } else this.slow = 0;
+      this.stats = { fps: 30 / this.acc.reduce((a, b) => a + b, 0), ms: [...this.cost].sort((a, b) => a - b)[15] }; this.acc = []; this.cost = [];
+      if (this.age > 6 && !this.hold && !this.busy && !this.want && !this.fade && !this.steppedDown && this.stats.ms > 18 && this.dpr > 1.5) { if (++this.slow >= 3) { this.steppedDown = true; this.dpr = Math.max(1.5, this.dpr - 0.5); this.slow = 0; this.layout(); } } else this.slow = 0;
     }
     this.age += raw; this.moodCheck += raw; if (this.moodCheck > 30) { this.moodCheck = 0; this.setMood(this.skyNow()); }
   }

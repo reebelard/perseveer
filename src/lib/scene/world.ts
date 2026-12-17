@@ -2,7 +2,7 @@
  * The dusk world: painted layers baked once at the screen's resolution, then moved every frame at their own depth.
  * Each band tiles seamlessly; its rim light is baked for both sides of the sun and faded by distance from it as it scrolls.
  */
-import { type C2, type V, H, LEDGE, FLOOR, NOISE, canvas, setSeed, rnd, rr, lerp, rgba, setGlow, glowCtx, win, tank, dish, palm, pole, wire, rooftops, smooth } from './paint';
+import { type C2, type V, H, LEDGE, FLOOR, NOISE, canvas, softBlur, setSeed, rnd, rr, lerp, rgba, setGlow, glowCtx, win, tank, dish, palm, pole, wire, rooftops, smooth } from './paint';
 import type { Palette } from './palette';
 import { shapeOf, drawLights, SLOTS, type Shape } from './landmarks';
 import type { WorldState } from '../measures';
@@ -11,7 +11,20 @@ export interface View { S: number; Wv: number; ox: number; }   // px per unit, v
 type Haze = [string, number, number, number, number];
 interface Spec { tw: number; y0: number; y1: number; p: number; depth: number; blur: number; gen: (x: C2, TW: number) => void; post?: (x: C2, TW: number) => void; haze?: Haze; mot?: [number, number]; rim?: [string, number, number]; casters?: [number, number, number][] }
 /** glow: the band's window light alone, so the city can flare and pulse live without re-baking */
-export interface Band { spec: Spec; TW: number; base: HTMLCanvasElement; rimL: HTMLCanvasElement | null; rimR: HTMLCanvasElement | null; glow: HTMLCanvasElement | null }
+/** a baked picture: a canvas here, or a bitmap handed over from the painting worker */
+export type Img = HTMLCanvasElement | ImageBitmap | OffscreenCanvas;
+export interface Band { spec: Spec; TW: number; base: Img; rimL: Img | null; rimR: Img | null; glow: Img | null }
+/** everything slow to paint for one sky, as plain pictures (no code), so a worker can paint it and hand it over */
+export interface Layers { bands: Omit<Band, 'spec'>[]; sky: Img; floor: Img; grade: Img; vignette: Img; grain: Img }
+const BANDS = (sp: ReturnType<typeof specs>) => [sp.FAR, sp.MIDFAR, sp.MID, sp.NEAR, sp.LEDGE_BAND, sp.PLANT];
+/** paint one sky's layers, one layer per step (the scene's fallback when there is no worker spreads them over frames) */
+export function* bakeSteps(v: View, P: Palette): Generator<void, Layers> {
+  const bands: Omit<Band, 'spec'>[] = [];
+  for (const b of BANDS(specs(P))) { const { spec: _s, ...rest } = bake(b, v.S, P); bands.push(rest); yield; }
+  const sky = bakeSky(v, P); yield; const floor = bakeFloor(v, P); yield; const gr = bakeGrade(v, P);
+  return { bands, sky, floor, grade: gr.grade, vignette: gr.vignette, grain: gr.grain };
+}
+export function bakeLayers(v: View, P: Palette): Layers { const g = bakeSteps(v, P); for (;;) { const r = g.next(); if (r.done) return r.value; } }
 
 /* ---------- baking ---------- */
 function bake(spec: Spec, S: number, P: Palette): Band {
@@ -27,10 +40,10 @@ function bake(spec: Spec, S: number, P: Palette): Band {
     mx.globalCompositeOperation = 'destination-in'; mx.drawImage(c, 0, 0); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'soft-light'; x.globalAlpha = spec.mot[0]; x.drawImage(m, 0, 0); x.restore(); }
   if (spec.post) for (let k = 0; k < 3; k++) { x.save(); x.setTransform(S, 0, 0, S, k * twPx, -spec.y0 * S); spec.post(x, TW); x.restore(); }
   // window glow blooms into the layer itself, so it travels with its building
-  x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.filter = `blur(${3 * S}px)`; x.globalAlpha = 0.7; x.drawImage(g, 0, 0); x.filter = `blur(${0.8 * S}px)`; x.globalAlpha = 0.4; x.drawImage(g, 0, 0); x.restore();
-  const crop = (src: HTMLCanvasElement) => { const [o, ox] = canvas(twPx, hPx); if (spec.blur > 0) ox.filter = `blur(${spec.blur * S}px)`; ox.drawImage(src, -twPx, 0); return o; };
+  x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.7; x.drawImage(softBlur(g, 3 * S), 0, 0); x.globalAlpha = 0.4; x.drawImage(softBlur(g, 0.8 * S), 0, 0); x.restore();
+  const crop = (src: HTMLCanvasElement) => { const [o, ox] = canvas(twPx, hPx); ox.drawImage(spec.blur > 0 ? softBlur(src, spec.blur * S) : src, -twPx, 0); return o; };
   let glow: HTMLCanvasElement | null = null;
-  if (spec.depth < 1) { const [o, ox] = canvas(twPx, hPx); ox.filter = `blur(${1.6 * S}px)`; ox.drawImage(g, -twPx, 0); ox.filter = 'none'; ox.globalCompositeOperation = 'lighter'; ox.drawImage(g, -twPx, 0); glow = o; }
+  if (spec.depth < 1) { const [o, ox] = canvas(twPx, hPx); ox.drawImage(softBlur(g, 1.6 * S), -twPx, 0); ox.globalCompositeOperation = 'lighter'; ox.drawImage(g, -twPx, 0); glow = o; }
   return { spec, TW, base: crop(c), rimL: rimL && crop(rimL), rimR: rimR && crop(rimR), glow };
 }
 /** the edges that face the sun, as a thin band of light: dir 1 lights right-hand edges (for things left of the sun) */
@@ -143,7 +156,7 @@ function bakeSky(v: View, P: Palette) {
     x.restore();
     const sg = x.createLinearGradient(0, light[1] - 22, 0, light[1] + 22); sg.addColorStop(0, '#fff0c8'); sg.addColorStop(1, '#ffc06a'); x.fillStyle = sg; x.beginPath(); x.arc(light[0], light[1], 22, 0, 7); x.fill();
     const [b, bx] = canvas(c.width, c.height); bx.setTransform(S, 0, 0, S, 0, 0); bx.fillStyle = 'rgba(255,200,120,0.9)'; bx.beginPath(); bx.arc(light[0], light[1], 26, 0, 7); bx.fill();
-    x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.filter = `blur(${9 * S}px)`; x.globalAlpha = 0.5; x.drawImage(b, 0, 0); x.restore();
+    x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.5; x.drawImage(softBlur(b, 9 * S), 0, 0); x.restore();
   } else {   // night: the city glows on the haze at the horizon
     const hg = x.createLinearGradient(0, 470, 0, 620); hg.addColorStop(0, 'rgba(120,70,110,0)'); hg.addColorStop(1, 'rgba(150,90,120,0.35)'); x.fillStyle = hg; x.fillRect(0, 470, Wv, 150);
   }
@@ -168,7 +181,7 @@ function bakeGrade(v: View, P: Palette) {
 }
 
 /* ---------- landmarks: one per North Star, its floors lit by its Momentum ---------- */
-interface Mark { id: string; colour: string; shape: Shape; slot: number; kind: string; pal: Palette; S: number; x0: number; y0: number; w: number; h: number; base: HTMLCanvasElement; rimL: HTMLCanvasElement; rimR: HTMLCanvasElement;
+interface Mark { small?: HTMLCanvasElement; id: string; colour: string; shape: Shape; slot: number; kind: string; pal: Palette; S: number; x0: number; y0: number; w: number; h: number; base: HTMLCanvasElement; rimL: HTMLCanvasElement; rimR: HTMLCanvasElement;
   lights: HTMLCanvasElement; lx: C2; glow: HTMLCanvasElement; gx: C2; lit: number[]; target: number; t: number; from: number; dirty: boolean; boost: number; stage: number }
 const LM_P = 0.1, LM_PERIOD = 1300, LM_DEPTH = 0.35;
 function bakeMark(S: number, P: Palette, id: string, colour: string, kind: WorldState['stars'][number]['shape'], slot: number): Mark {
@@ -181,7 +194,7 @@ function bakeMark(S: number, P: Palette, id: string, colour: string, kind: World
   const rR = rim(1), rL = rim(-1);
   { const [n, nx] = canvas(256 * S * 0.7, 256 * S * 0.7); nx.drawImage(NOISE, 0, 0, n.width, n.height); const [m, mx] = canvas(c.width, c.height); mx.fillStyle = mx.createPattern(n, 'repeat')!; mx.fillRect(0, 0, m.width, m.height); mx.globalCompositeOperation = 'destination-in'; mx.drawImage(c, 0, 0);
     x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'soft-light'; x.globalAlpha = 0.3; x.drawImage(m, 0, 0); x.restore(); }
-  const blur = (src: HTMLCanvasElement) => { const [o, ox] = canvas(src.width, src.height); ox.filter = `blur(${0.45 * S}px)`; ox.drawImage(src, 0, 0); return o; };
+  const blur = (src: HTMLCanvasElement) => softBlur(src, 0.45 * S);
   const [lights, lx] = canvas(c.width, c.height), [glow, glx] = canvas(c.width, c.height);
   return { id, colour, shape, slot, kind, pal: P, S, x0, y0, w, h, base: blur(c), rimL: blur(rL), rimR: blur(rR), lights, lx, glow, gx: glx, lit: shape.rows.map(() => 0), target: 0, t: 0, from: 0, dirty: true, boost: 0, stage: 0 };
 }
@@ -189,7 +202,7 @@ function bakeMark(S: number, P: Palette, id: string, colour: string, kind: World
 /* ---------- the world ---------- */
 export class World {
   v!: View; P!: Palette; bands: Band[] = []; far!: Band; midFar!: Band; mid!: Band; near!: Band; ledge!: Band; plant!: Band;
-  sky!: HTMLCanvasElement; floor!: HTMLCanvasElement; grade!: HTMLCanvasElement; vignette!: HTMLCanvasElement; grainPat!: CanvasPattern;
+  sky!: Img; floor!: Img; grade!: Img; vignette!: Img; grainPat!: CanvasPattern;
   light!: HTMLCanvasElement; lightX!: C2; marks: Mark[] = []; stars: WorldState['stars'] = [];
   birds = [[112, 470, 3.2, 0], [124, 462, 2.6, 1.3], [131, 474, 2.2, 2.1], [96, 482, 1.8, 0.7]].map(([x, y, s, ph]) => ({ x, y, s, ph, vx: 0, vy: 0 }));
   /** the city answering a celebration: excite flares every window, the wave runs outward from him, beats pulse the lights */
@@ -202,11 +215,15 @@ export class World {
   /** a beat of the music: the windows pulse (k 0 to 1) */
   beat(k: number) { this.pulse = Math.max(this.pulse, k); }
 
-  build(v: View, P: Palette, ctx: C2) {
-    this.v = v; this.P = P; const S = v.S, sp = specs(P);
-    [this.far, this.midFar, this.mid, this.near, this.ledge, this.plant] = [sp.FAR, sp.MIDFAR, sp.MID, sp.NEAR, sp.LEDGE_BAND, sp.PLANT].map((s) => bake(s, S, P));
-    this.sky = bakeSky(v, P); this.floor = bakeFloor(v, P); const gr = bakeGrade(v, P); this.grade = gr.grade; this.vignette = gr.vignette; this.grainPat = ctx.createPattern(gr.grain, 'repeat')!;
+  build(v: View, P: Palette, ctx: C2) { this.commit(v, P, ctx, bakeLayers(v, P)); }
+  /** swap in a sky's painted layers at once (the landmarks are quick and are baked here, keeping how lit each one is) */
+  commit(v: View, P: Palette, ctx: C2, L: Layers) {
+    const S = v.S, sp = BANDS(specs(P));
+    const marks = this.stars.filter((s) => s.id !== 'st-unsorted').slice(0, SLOTS.length).map((s, i) => bakeMark(S, P, s.id, s.colour, s.shape, SLOTS[i]));
+    this.v = v; this.P = P; [this.far, this.midFar, this.mid, this.near, this.ledge, this.plant] = L.bands.map((b, i) => ({ ...b, spec: sp[i] }));
+    this.sky = L.sky; this.floor = L.floor; this.grade = L.grade; this.vignette = L.vignette; this.grainPat = ctx.createPattern(L.grain, 'repeat')!;
     [this.light, this.lightX] = canvas(v.Wv * S / 2, (H - FLOOR + 4) * S / 2);   // soft light: half resolution is plenty
+    this.marks = marks.map((m) => { const prev = this.marks.find((k) => k.id === m.id); if (prev && prev.lit.length === m.lit.length) { m.lit = prev.lit; m.target = prev.target; m.stage = prev.stage; m.boost = prev.boost; } return m; });
     this.setStars(this.stars);
   }
 
@@ -257,7 +274,12 @@ export class World {
     for (const k of [m.lx, m.gx]) { k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, m.lights.width, m.lights.height); k.setTransform(S, 0, 0, S, -m.x0 * S, -m.y0 * S); }
     setGlow(m.gx); drawLights(m.lx, m.shape.rows, m.lit, this.P.win); setGlow(null);
     const x = m.lx; x.save(); x.globalCompositeOperation = 'source-atop'; const hz = x.createLinearGradient(0, 380, 0, 630); hz.addColorStop(0, rgba(this.P.haze.landmark, 0.12)); hz.addColorStop(1, rgba(this.P.haze.landmark, 0.5)); x.fillStyle = hz; x.fillRect(m.x0, m.y0, m.w, m.h); x.restore();
-    x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.filter = `blur(${2.4 * S}px)`; x.globalAlpha = 0.8; x.drawImage(m.glow, 0, 0); x.restore();
+    // the windows' bloom: through a small canvas (shrunk and drawn back up), not the blur filter, which made every
+    // floor lighting up during a stage change a hitch
+    const k = Math.max(1, 2.2 * S), sw = Math.max(1, Math.round(m.glow.width / k)), sh = Math.max(1, Math.round(m.glow.height / k));
+    if (!m.small || m.small.width !== sw || m.small.height !== sh) m.small = canvas(sw, sh)[0];
+    const sx = m.small.getContext('2d')!; sx.clearRect(0, 0, sw, sh); sx.imageSmoothingQuality = 'high'; sx.drawImage(m.glow, 0, 0, sw, sh);
+    x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.8; x.imageSmoothingQuality = 'high'; x.drawImage(m.small, 0, 0, m.glow.width, m.glow.height); x.restore();
     m.dirty = false;
   }
 
@@ -304,13 +326,13 @@ export class World {
       const L = this.lightX; L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(0, 0, this.light.width, this.light.height); L.setTransform(S / 2, 0, 0, S / 2, 0, -(FLOOR - 1) * S / 2);
       const g = L.createRadialGradient(VPx, FLOOR, 0, VPx, FLOOR, 190); g.addColorStop(0, `rgba(${P.floor.tint},${P.floor.a})`); g.addColorStop(0.5, `rgba(220,105,95,${P.floor.a * 0.38})`); g.addColorStop(1, 'rgba(160,70,90,0)');
       L.fillStyle = g; L.beginPath(); L.moveTo(VPx - 116, FLOOR); L.lineTo(VPx + 124, FLOOR); L.lineTo(VPx + 204, H); L.lineTo(VPx - 216, H); L.closePath(); L.fill();
-      L.globalCompositeOperation = 'destination-out'; L.filter = `blur(${0.6 * S}px)`;
+      L.globalCompositeOperation = 'destination-out';   // the half-size canvas already softens the shadows' edges
       const shadow = (x0: number, x1: number, a: number) => { if (x1 < VPx - 260 || x0 > VPx + 260) return; const f = (px: number) => px + (px - VPx) / (FLOOR - VPy) * (H - FLOOR);
         L.fillStyle = `rgba(0,0,0,${a})`; L.beginPath(); L.moveTo(x0, FLOOR); L.lineTo(x1, FLOOR); L.lineTo(f(x1) + 8, H + 60); L.lineTo(f(x0) - 8, H + 60); L.closePath(); L.fill(); };
       const b = this.ledge, off = ((cam.x % b.TW) + b.TW) % b.TW;
       for (let t = -1; t < Math.ceil(Wv / b.TW) + 1; t++) { const sx = t * b.TW - off + ox; for (const [a0, a1, a] of b.spec.casters!) shadow(sx + a0, sx + a1, a); }
       if (heroShadow) shadow(heroShadow.x0, heroShadow.x1, heroShadow.a);
-      L.filter = 'none'; L.globalCompositeOperation = 'source-over';
+      L.globalCompositeOperation = 'source-over';
       ctx.drawImage(this.light, 0, FLOOR - 1, Wv, H - FLOOR + 4);
     }
     this.band(ctx, cam, this.ledge, P.light[0] + ox);
@@ -330,7 +352,7 @@ export class World {
   private hz(ctx: C2, cam: Cam, depth: number, top: number, bot: number, col: string, a: number) { this.layerT(ctx, cam, depth); const g = ctx.createLinearGradient(0, top, 0, bot); g.addColorStop(0, rgba(col, 0)); g.addColorStop(0.6, rgba(col, a)); g.addColorStop(1, rgba(col, 0)); ctx.fillStyle = g; ctx.fillRect(-40, top, this.v.Wv + 80, bot - top); }
   private band(ctx: C2, cam: Cam, b: Band, lightX: number) {
     this.layerT(ctx, cam, b.spec.depth); const { Wv, ox } = this.v, TW = b.TW, hb = b.spec.y1 - b.spec.y0, off = (((cam.x * b.spec.p) % TW) + TW) % TW;
-    const tiles = (img: HTMLCanvasElement) => { for (let t = -1; t * TW - off + ox < Wv + 60; t++) { const sx = t * TW - off + ox; if (sx + TW < -60) continue; ctx.drawImage(img, sx, b.spec.y0, TW, hb); } };
+    const tiles = (img: Img) => { for (let t = -1; t * TW - off + ox < Wv + 60; t++) { const sx = t * TW - off + ox; if (sx + TW < -60) continue; ctx.drawImage(img, sx, b.spec.y0, TW, hb); } };
     tiles(b.base);
     this.flare(ctx, b, tiles);
     if (!b.rimL || !b.rimR) return;
@@ -341,7 +363,7 @@ export class World {
     }
   }
   /** live window light on top of the baked band: an overall flare, the beat's pulse, and the wave's bright ring */
-  private flare(ctx: C2, b: Band, tiles: (img: HTMLCanvasElement) => void) {
+  private flare(ctx: C2, b: Band, tiles: (img: Img) => void) {
     if (!b.glow) return; const base = Math.min(1.1, this.excite * 0.55 + this.pulse * 0.4), hb = b.spec.y1 - b.spec.y0;
     if (base < 0.01 && !this.wave) return;
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
