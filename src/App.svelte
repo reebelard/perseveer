@@ -47,6 +47,7 @@
   import { sheet as sheetMotion, type Snap } from './lib/ui/sheet';
   import { goals } from './lib/goalsStore.svelte';
   import { freshStart } from './lib/measures';
+  import { dayLook } from './lib/scene/director';
   import BodyPanel from './lib/ui/BodyPanel.svelte';
   import NotesSheet from './lib/ui/NotesSheet.svelte';
   import LensView from './lib/ui/LensView.svelte';
@@ -158,6 +159,9 @@
   function runUndo() { app.runUndo(); sounds.play('taskUndo'); pushDay(); setTimeout(() => pushDay(), 80); }
   /** the world's landmarks and the Goals screen's Momentum, from the measures (a moment after a change, so ticks stay instant) */
   let measureT = 0;
+  /** today's look (weather, season, framing) from the director, once per day */
+  let lookOf = '';
+  $effect(() => { const d = app.today; if (worldReady && world && 'setDayLook' in world && lookOf !== d) { lookOf = d; world.setDayLook(dayLook(d), app.streak > 0); } });
   function measureSoon() { clearTimeout(measureT); measureT = window.setTimeout(async () => { const ws = await goals.measure(app.today, $state.snapshot(app.routines)); if (world && 'setState' in world) world.setState(ws); }, 400); }
   function pushDay(instant = false) {
     measureSoon();

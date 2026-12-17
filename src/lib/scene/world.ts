@@ -147,8 +147,8 @@ function bakeSky(v: View, P: Palette) {
   } else {   // night: the city glows on the haze at the horizon
     const hg = x.createLinearGradient(0, 470, 0, 620); hg.addColorStop(0, 'rgba(120,70,110,0)'); hg.addColorStop(1, 'rgba(150,90,120,0.35)'); x.fillStyle = hg; x.fillRect(0, 470, Wv, 150);
   }
-  // the moon: thin at dusk, fuller and brighter at night
-  { const mx = 72 + ox, my = 168, mr = P.sun ? 8.5 : 10.5, gw = P.sun ? 46 : 90; const gr = x.createRadialGradient(mx, my, 0, mx, my, gw); gr.addColorStop(0, `rgba(200,190,255,${P.moonGlow})`); gr.addColorStop(1, 'rgba(200,190,255,0)'); x.fillStyle = gr; x.fillRect(mx - gw, my - gw, gw * 2, gw * 2);
+  // the moon: thin at dusk, fuller and brighter at night; not in a day sky or behind cloud
+  if (P.mood === 'dusk' || P.mood === 'night' || P.mood === 'blue') { const mx = 72 + ox, my = 168, mr = P.sun ? 8.5 : 10.5, gw = P.sun ? 46 : 90; const gr = x.createRadialGradient(mx, my, 0, mx, my, gw); gr.addColorStop(0, `rgba(200,190,255,${P.moonGlow})`); gr.addColorStop(1, 'rgba(200,190,255,0)'); x.fillStyle = gr; x.fillRect(mx - gw, my - gw, gw * 2, gw * 2);
     const [mc, mcx] = canvas(c.width, c.height); mcx.setTransform(S, 0, 0, S, 0, 0); mcx.fillStyle = '#f3ead8'; mcx.beginPath(); mcx.arc(mx, my, mr, 0, 7); mcx.fill(); mcx.globalCompositeOperation = 'destination-out'; mcx.beginPath(); mcx.arc(mx - (P.sun ? 3.6 : 5.2), my - (P.sun ? 2.2 : 3), mr * 0.95, 0, 7); mcx.fill();
     x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(mc, 0, 0); x.restore(); }
   return c;

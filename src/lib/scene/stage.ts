@@ -8,6 +8,7 @@ import { HeroView } from './heroview';
 import { M_SNAP } from './hero';
 import type { AudioFrame } from '../audio/band';
 import type { WorldState } from '../measures';
+import type { DayLook } from './director';
 
 export interface StageOptions {
   music?: () => AudioFrame;
@@ -40,7 +41,7 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
     const k = m.cel.tape; if (k > 0.001 || tapeOn) { opts.tape?.(k); tapeOn = k > 0.001; }
     scene.hold = !!cine;
     if (cine && !m.power && clock > 0.5) { const end = cine.onEnd; cine = null; end?.(); }
-    if (scene.mood !== skyOf) { skyOf = scene.mood; const [c, d] = skyOf === 'night' ? ['#9fb4e6', 'rgba(159,180,230,.3)'] : ['#e8a45c', 'rgba(232,164,92,.32)']; document.documentElement.style.setProperty('--sky', c); document.documentElement.style.setProperty('--sky-dim', d); }
+    if (scene.mood !== skyOf) { skyOf = scene.mood; const [c, d] = skyOf === 'night' || skyOf === 'blue' ? ['#9fb4e6', 'rgba(159,180,230,.3)'] : skyOf === 'overcast' ? ['#c9c4cc', 'rgba(201,196,204,.28)'] : skyOf === 'dawn' ? ['#f4b0a4', 'rgba(244,176,164,.3)'] : ['#e8a45c', 'rgba(232,164,92,.32)']; document.documentElement.style.setProperty('--sky', c); document.documentElement.style.setProperty('--sky-dim', d); }
     if (!readyDone) { readyDone = true; queueMicrotask(() => ready?.()); }
   };
   const start = () => { if (!paused && !disposed) scene.start(onFrame); };
@@ -85,7 +86,9 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
     grade(_k: 'gold' | 'dawn' | null) { /* the day's grade arrives with the real sky */ },
     /** Day One: he goes down on one knee, and rises */
     dayOne() { m.fall(); setTimeout(() => m.rise(), opts.reduce ? 200 : 1800); },
-    setStory(s: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { hard = s.hard; kneel(); },
+    setStory(s: { streak: number; wonTotal: number; hard: boolean; low?: boolean }) { hard = s.hard; kneel(); if (s.streak > 0 !== scene.dawn && scene.day) scene.setDay(scene.day, s.streak > 0); },
+    /** today's look from the director; dawn only when earned (a run of won days is alive) */
+    setDayLook(look: DayLook, dawn: boolean) { scene.setDay(look, dawn); },
     /** what he wears from the shop (an item being tried on included), drawn on him as cloth and light */
     setLook(l: Partial<Record<string, { id: string; color: string } | undefined>>) {
       const c = (k: string) => l[k]?.color;

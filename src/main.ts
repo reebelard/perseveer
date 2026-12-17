@@ -22,6 +22,7 @@ if (perfMode) void (async () => {
 })();
 
 if (location.search.includes('scene')) import('./lib/scene/preview').then((m) => m.run());
+else if (location.search.includes('variety')) import('./lib/scene/variety').then((m) => m.run());
 else {
   // a copy of every table is kept before the database upgrades; the app (and the database) load after it
   await beforeUpgrade();

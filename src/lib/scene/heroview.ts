@@ -97,7 +97,7 @@ export class HeroView implements HeroHook {
     this.beam *= Math.exp(-d / 0.5); this.glowPulse *= Math.exp(-dt / 0.18);
     this.feel(dt, heroW);
     const c = m.cel; this.eye += ((m.face.eye) - this.eye) * (1 - Math.exp(-dt * 14));   // never snaps on: about 70 ms to full
-    const fz = m.floatW, zT = sc.reduced ? 0 : Math.max(0.075 * smooth01(fz), c.zoom, this.fit && !m.power ? 0.42 : 0);
+    const fz = m.floatW, zT = sc.reduced ? 0 : Math.max(0.075 * smooth01(fz), c.zoom, this.fit && !m.power ? 0.42 : 0, sc.baseZoom);
     sc.cam.zoom += (zT - sc.cam.zoom) * (1 - Math.exp(-dt * (c.zoom > 0.01 ? 5 : 2.2)));
     const j0 = joints(this.pose); sc.cam.focus = this.fit && !m.power ? [this.heroX + j0.P[0] * HS, LEDGE + 4] : c.zoom > 0.01 || sc.cam.zoom > 0.1 ? [this.heroX + j0.S0[0] * HS, LEDGE + (j0.S0[1] + 6) * HS] : [this.heroX + 10, LEDGE - 100];
     this.wrapGlow *= Math.exp(-dt / 1.4);
