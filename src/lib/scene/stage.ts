@@ -20,13 +20,14 @@ interface DayLight { musts: number; mustsTotal: number; extras: number; extrasTo
 
 export function createStage(host: HTMLElement, opts: StageOptions = {}) {
   const canvas = document.createElement('canvas');
-  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none';
+  canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none';
+  host.style.overflow = 'hidden';
   host.appendChild(canvas);
   const scene = new Scene(canvas, { reduced: opts.reduce }), hv = new HeroView(scene), m = hv.mover;
   let ready: (() => void) | null = null, readyDone = false, paused = false, disposed = false, phase = 'intro';
   let cine: { at: number; onEnd?: () => void; snapped: boolean } | null = null, clock = 0, tapeOn = false;
   /** Back.: after a missed day he's down on one knee when you open the app, until your first tick gets him up */
-  let hard = false, knelt = false, none = false;
+  let hard = false, knelt = false, none = false, skyOf = '';
   const kneel = () => { if (hard && none && !knelt && phase === 'day') { knelt = true; m.fall(true); } };
   hv.onBurst = () => { if (cine && !cine.snapped) { cine.snapped = true; opts.snap?.(); } };
 
@@ -34,11 +35,19 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
     clock += dt;
     hv.music = opts.music?.() ?? null;
     const k = m.cel.tape; if (k > 0.001 || tapeOn) { opts.tape?.(k); tapeOn = k > 0.001; }
+    scene.hold = !!cine;
     if (cine && !m.power && clock > 0.5) { const end = cine.onEnd; cine = null; end?.(); }
+    if (scene.mood !== skyOf) { skyOf = scene.mood; const [c, d] = skyOf === 'night' ? ['#9fb4e6', 'rgba(159,180,230,.3)'] : ['#e8a45c', 'rgba(232,164,92,.32)']; document.documentElement.style.setProperty('--sky', c); document.documentElement.style.setProperty('--sky-dim', d); }
     if (!readyDone) { readyDone = true; queueMicrotask(() => ready?.()); }
   };
   const start = () => { if (!paused && !disposed) scene.start(onFrame); };
-  const ro = new ResizeObserver(() => scene.layout()); ro.observe(host);
+  // A phone's keyboard shrinks the screen while you type a goal: rebuilding every painted layer then cost 2 to 3 s each
+  // way. The canvas keeps its tallest height (the keyboard just covers the bottom) and only rebuilds when the screen
+  // gets wider, narrower or taller.
+  let lw = 0, lh = 0;
+  const fit = () => { const w = host.clientWidth, h = host.clientHeight; if (!w || !h) return; if (w === lw && h <= lh) return;
+    lh = w === lw ? Math.max(lh, h) : h; lw = w; canvas.style.height = lh + 'px'; scene.layout(); };
+  const ro = new ResizeObserver(fit); ro.observe(host); fit();
   start();
 
   return {

@@ -1,8 +1,9 @@
 /* Perseveer design tokens (from the Perseveer design system, darkroom theme). */
 @import '@fontsource/barlow-condensed/500.css';
 @import '@fontsource/barlow-condensed/600.css';
-@import '@fontsource/inter/400.css';
-@import '@fontsource/inter/500.css';
+@import '@fontsource/barlow/400.css';
+@import '@fontsource/barlow/500.css';
+@import '@fontsource/barlow/600.css';
 
 :root {
   color-scheme: dark;
@@ -14,7 +15,9 @@
   /* one colour per macro, everywhere: food, Days, insights */
   --m-kcal: #e6b061; --m-p: #6fc2b0; --m-c: #8fa8e0; --m-f: #e0897a;
   --display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-  --body: Inter, system-ui, sans-serif;
+  --body: 'Barlow', 'Arial', sans-serif;
+  /* Ledge and Light: the accent is the scene's light (the world sets it: warm at dusk, cold at night) */
+  --sky: #e8a45c; --sky-dim: rgba(232,164,92,.32); --ink: #0b0809;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
   --radius-sm: 6px; --radius-md: 10px; --radius-lg: 12px; --radius-full: 9999px;
   --attack-instant: 8ms; --attack-slow: 320ms; --decay: 180ms; --release-bar: 3200ms;

@@ -14,20 +14,22 @@
   <button class="go" type="submit" disabled={!title.trim()} aria-label="Add task">Add</button>
 </form>
 <style>
-  .add { display: flex; gap: 6px; }
-  input { flex: 1; min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text); font: inherit; }
+  /* Ledge and Light: writing on a line, not in a box; the kind is a word you tap, lit by the sky */
+  .add { display: flex; gap: 4px; align-items: stretch; border-bottom: 1px solid var(--line); }
+  input { flex: 1; min-width: 0; min-height: 48px; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 16px; }
   input::placeholder { color: var(--text-muted); }
-  .kind { display: flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
-  .kind button { border: 0; background: rgba(13,12,11,.62); color: var(--text-muted); padding: 0 12px; cursor: pointer; font-size: 13px; }
-  .kind button[aria-pressed='true'] { background: var(--surface-raised); color: var(--text); }
-  .go { min-width: 56px; border-radius: var(--radius-sm); border: 1px solid var(--id); background: transparent; color: var(--text); cursor: pointer; font-weight: 500; transition: background 180ms var(--ease-attack), opacity 180ms; }
+  input:focus { outline: none; } .add:focus-within { border-bottom-color: var(--sky); }
+  .kind { display: flex; gap: 2px; }
+  .kind button { border: 0; background: none; color: var(--text-muted); padding: 0 8px; cursor: pointer; font: 500 11px var(--body); letter-spacing: .12em; text-transform: uppercase; }
+  .kind button[aria-pressed='true'] { color: var(--sky); }
+  .go { min-width: 48px; border: 0; border-radius: 0; background: transparent; color: var(--sky); cursor: pointer; font: 600 16px var(--display); letter-spacing: .04em; transition: opacity 180ms; }
+  .go:disabled { opacity: .35; }
   @media (hover: hover) {
-    input { transition: border-color var(--hover-t) var(--ease-attack); } input:hover { border-color: var(--line-strong); }
     .kind button { transition: color var(--hover-t), background-color var(--hover-t); } .kind button:hover { color: var(--text); }
-    .go:not(:disabled):hover { background: var(--id); color: var(--on-light); }
+    .go:not(:disabled):hover { color: var(--text-bright); }
   }
   .go:not(:disabled):active, .kind button:active { transform: scale(.97); }
-  .rep { width: 44px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-muted); cursor: pointer; font-size: 17px; }
+  .rep { width: 40px; border: 0; border-radius: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 17px; }
   @media (hover: hover) { .rep:hover { color: var(--text); border-color: var(--line-strong); } }
   .go:disabled { opacity: .35; border-color: var(--line); cursor: default; }
 </style>

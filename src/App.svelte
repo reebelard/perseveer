@@ -622,6 +622,7 @@
       {#key tab}
         <div class="pane" in:fly={{ x: tab === 'day' ? -16 : 16, duration: dur(520), easing: attack }}>
           {#if tab === 'day'}
+            <div class="focal" aria-label={`${app.mustsDoneAll} of ${app.mustsTotalAll} musts done`}><b>{app.mustsDoneAll}</b><span>/{app.mustsTotalAll}</span><em>{app.wonToday ? 'Won.' : app.mustsTotalAll - app.mustsDoneAll === 1 ? 'One left.' : 'musts'}</em></div>
             <div class="list">
               {#each app.musts.filter(shown) as t (t.uid)}<div in:fly={{ y: 8, duration: dur(420), easing: attack }} out:slide={{ duration: dur(360), easing: attack }}><TaskBand task={t} ontoggle={() => toggle(t)} onremove={() => { app.removeTask(t); pushDay(); }} streak={t.routine ? app.habits[t.routine] : undefined} onamount={() => (amountOpen = amountOpen === t.uid ? null : t.uid!)} oninfo={() => (infoOpen = infoOpen === t.uid ? null : t.uid!)} />{#if amountOpen === t.uid}<AmountEdit task={t} onset={(g) => setAmount(t, g)} onclose={() => (amountOpen = null)} />{/if}{#if infoOpen === t.uid}<TaskInfo task={t} onsave={(info) => app.setTaskInfo(t, info)} onclose={() => (infoOpen = null)} />{/if}</div>{/each}
               {#if app.foodCounts && app.targets}
@@ -760,19 +761,25 @@
   .day { position: fixed; right: max(3vw, 20px); top: 50%; transform: translateY(-50%); width: min(420px, 44vw); max-height: 92vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-4); padding: 2px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .list { display: flex; flex-direction: column; gap: var(--space-2); }
   .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
+  /* one number leads: musts done, in the condensed face; the label small and spaced */
+  .focal { display: flex; align-items: baseline; gap: 2px; margin: 2px 0 -2px; font-family: var(--display); font-variant-numeric: tabular-nums; }
+  .focal b { font-size: 44px; line-height: 1; font-weight: 600; color: var(--text-bright); }
+  .focal span { font-size: 22px; color: var(--text-muted); }
+  .focal em { margin-left: 10px; font: 500 11px var(--body); letter-spacing: .14em; text-transform: uppercase; font-style: normal; color: var(--sky); }
   .tabs button { min-height: 38px; padding: 0 var(--space-3); border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--text-muted); cursor: pointer; font: 600 17px var(--display);
     transition: color 300ms var(--ease-attack), border-color 400ms var(--ease-attack); }
-  .tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--id); }
+  .tabs button[aria-selected='true'] { color: var(--text); border-bottom-color: var(--sky); }
   .tabs small { font: 400 12px var(--body); color: var(--text-muted); }
-  .foodband { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 46px; padding: 6px var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); color: var(--text-secondary); text-align: left; cursor: pointer;
-    background: linear-gradient(100deg, var(--id) 0 48%, rgba(13,12,11,.62) 52% 100%) 100% 0 / 220% 100% no-repeat; transition: background-position 520ms var(--ease-attack), color 320ms, border-color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack); }
+  .foodband { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 48px; padding: 6px 2px 6px 30px; border: 0; border-bottom: 1px solid rgba(255,236,210,.07); border-radius: 0; color: var(--text-secondary); text-align: left; cursor: pointer; background: none;
+    box-shadow: inset 2px 0 0 -0px transparent; transition: color 320ms, box-shadow 420ms var(--ease-attack); }
   .foodband small { font-size: 12px; color: var(--text-muted); }
-  .foodband[aria-pressed='true'] { background-position: 0 0; color: var(--on-light); border-color: var(--id); }
-  .foodband[aria-pressed='true'] small { color: var(--on-light); }
-  .askname { display: flex; flex-direction: column; gap: 6px; padding: var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line); background: rgba(13,12,11,.62); font-size: 13px; color: var(--text-secondary); }
+  .foodband[aria-pressed='true'] { color: var(--text-muted); box-shadow: inset 2px 0 0 0 var(--sky); }
+  .foodband[aria-pressed='true'] small { color: var(--sky); }
+  .askname { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 4px 14px; border: 0; border-left: 2px solid var(--sky-dim); border-radius: 0; background: none; font-size: 14px; color: var(--text-secondary); }
   .askname .row { display: flex; gap: 6px; }
-  .askname input { flex: 1; min-height: 38px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text); font: inherit; }
-  .askname button { min-height: 38px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--id); background: none; color: var(--text); cursor: pointer; }
+  .askname input { flex: 1; min-height: 40px; padding: 0 2px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font: inherit; font-size: 16px; }
+  .askname input:focus { outline: none; border-bottom-color: var(--sky); }
+  .askname button { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--sky); cursor: pointer; font: 600 16px var(--display); }
   .tools { display: flex; flex-wrap: wrap; gap: 6px; }
   .tools button { position: relative; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.62); color: var(--text-secondary); font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
     transition: border-color var(--hover-t) var(--ease-attack), color var(--hover-t) var(--ease-attack), transform var(--hover-t) var(--ease-attack), background-color var(--hover-t) var(--ease-attack); }
@@ -834,19 +841,22 @@
   .tools button:active, .foodband:active, .primary:active, .miss button:active { transform: scale(.97); transition-duration: 80ms; }
   @media (prefers-reduced-motion: reduce) { .eq i { animation: none; height: 70%; } }
   /* phone: the day's header sits at the top over the world, the panel at the bottom, so neither covers the other */
-  .fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: 13px; cursor: pointer; }
+  .fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 2px; border: 0; border-radius: 0; background: none; color: var(--text-muted); font: 500 11px var(--body); letter-spacing: .12em; text-transform: uppercase; cursor: pointer; }
   .pline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .pline .label { font-size: 14px; line-height: 18px; letter-spacing: .02em; text-transform: none; color: var(--text); font-variant-numeric: tabular-nums; }
   .pline .label.won { color: var(--won-text); }
   .set { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--radius-sm); background: rgba(13,12,11,.55); color: var(--text-secondary); cursor: pointer; }
-  .grab { position: sticky; top: 0; z-index: 1; flex: none; height: 24px; margin: 0 -16px; display: grid; place-items: center; border: 0; background: rgba(13,12,11,.94); cursor: grab; touch-action: none; }
-  .grab i { width: 40px; height: 4px; border-radius: 2px; background: var(--line-strong); }
-  .tools.icons { position: sticky; bottom: 0; margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 0 calc(env(safe-area-inset-bottom, 0px) + 8px); background: rgba(13,12,11,.94); }
-  .tools.icons button { justify-content: center; min-height: 44px; padding: 0; }
+  /* the ledge: a parapet cap the sheet hangs from; dragging it lifts the roof's edge */
+  .grab { position: sticky; top: 0; z-index: 1; flex: none; height: 22px; margin: 0 -16px; display: grid; place-items: center; border: 0; background: var(--ink); cursor: grab; touch-action: none; }
+  .grab i { width: 28px; height: 2px; border-radius: 0; background: var(--sky-dim); transition: width 320ms var(--ease-attack), background 320ms; }
+  .grab:active i { width: 44px; background: var(--sky); }
+  .tools.icons { position: sticky; bottom: 0; margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 4px 0 calc(env(safe-area-inset-bottom, 0px) + 6px); background: var(--ink); border-top: 1px solid rgba(255,236,210,.05); }
+  .tools.icons button { justify-content: center; min-height: 46px; padding: 0; border: 0; background: none; color: var(--text-muted); }
+  .tools.icons button[aria-pressed='true'], .tools.icons button.glow { color: var(--sky); }
   /* the phone: one line on top, the character in the middle, the day in a sheet that covers a third */
   @media (max-width: 760px) { .head { top: calc(env(safe-area-inset-top, 0px) + 12px); bottom: auto; left: 16px; right: 16px; max-width: none; }
     .day { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; height: 36dvh; max-height: none; gap: var(--space-3); padding: 0 16px; overflow-y: auto;
-      border-radius: 16px 16px 0 0; border-top: 1px solid var(--line); background: rgba(13,12,11,.9); backdrop-filter: blur(6px);
+      border-radius: 0; border-top: 1px solid var(--sky-dim); background: var(--ink); box-shadow: 0 -1px 0 rgba(0,0,0,.6), 0 -18px 30px -22px var(--sky-dim);
       transition: height 520ms var(--ease-attack); }
     .day.up { height: 86dvh; }
     .day .tabs button { min-height: 36px; font-size: 16px; }

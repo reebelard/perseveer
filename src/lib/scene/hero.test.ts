@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Mover, joints, B, type Pose } from './hero';
+import { Mover, joints, B, M_BACK, type Pose } from './hero';
 
 const DT = 1 / 120;
 const sim = (m: Mover, s: number, each?: (p: Pose, m: Mover) => void) => { let p = m.last; for (let t = 0; t < s; t += DT) { p = m.step(DT); each?.(p, m); } return p; };
@@ -74,17 +74,17 @@ describe('the won-day moment', () => {
   it('he walks, time slows, his eyes light, and it snaps back once, on the beat it was given', () => {
     const m = new Mover(); sim(m, 0.5); m.celebrate('day', { snap: 2.9 });
     let bursts = 0, at = -1, t = 0, worstLift = 0, slowest = 1, eyeAtSnap = 0, front = [9, 0];
-    sim(m, 7, (p, mv) => { t += DT; if (mv.view === 'front') { front[0] = Math.min(front[0], t); front[1] = t; } slowest = Math.min(slowest, mv.timeScale); for (const e of mv.events) if (e.kind === 'burst') { bursts++; at = t; eyeAtSnap = mv.face.eye; }
+    sim(m, 8, (p, mv) => { t += DT; if (mv.view === 'front') { front[0] = Math.min(front[0], t); front[1] = t; } slowest = Math.min(slowest, mv.timeScale); for (const e of mv.events) if (e.kind === 'burst') { bursts++; at = t; eyeAtSnap = mv.face.eye; }
       worstLift = Math.max(worstLift, Math.min(...soles(p).map((s) => s.h))); });
     expect(bursts).toBe(1); expect(Math.abs(at - 2.9)).toBeLessThan(0.02);
     expect(slowest).toBeLessThan(0.32); expect(eyeAtSnap).toBeGreaterThan(0.9);
-    expect(front[0]).toBeLessThan(1.4); expect(front[1]).toBeGreaterThan(3.5); expect(front[1]).toBeLessThan(3.7);   // the camera turns to face him before the snap and back after it
+    expect(front[0]).toBeLessThan(1.4); expect(front[1]).toBeGreaterThan(2.9 + M_BACK - 0.1); expect(front[1]).toBeLessThan(2.9 + M_BACK + 0.1);   // the camera turns to face him before the snap and back after it
     expect(worstLift).toBeLessThan(2.6);   // walking: a foot is always on the roof (the trailing heel rises before the other foot lands)
     sim(m, 3); expect(m.power).toBeNull(); expect(m.view).toBe('side'); expect(m.timeScale).toBe(1); expect(m.face.eye).toBeLessThan(0.05); expect(m.cel.zoom).toBeLessThan(0.05); expect(m.v).toBeLessThan(1);
   });
   it('a tap snaps it now, and he stops soon after', () => {
     const m = new Mover(); sim(m, 0.5); m.celebrate('day'); sim(m, 1.4); m.skip(); let bursts = 0; sim(m, 0.05, (_, mv) => (bursts += mv.events.filter((e) => e.kind === 'burst').length));
-    expect(bursts).toBe(1); expect(m.timeScale).toBe(1); sim(m, 3.2); expect(m.power).toBeNull();
+    expect(bursts).toBe(1); expect(m.timeScale).toBe(1); sim(m, 4.6); expect(m.power).toBeNull();
   });
   it('with reduced motion nothing slows and the camera stays put', () => {
     const m = new Mover(); m.reduced = true; sim(m, 0.5); m.celebrate('day'); let slowest = 1, zoom = 0;

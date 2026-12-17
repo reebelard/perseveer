@@ -289,7 +289,7 @@ export const FLOW = { ky: 0.3, ka: 4, k: 1 };   // k scales the whole pass (the 
  * camera whips round to face him M_TURN into that, and whips back M_BACK after the snap, which lands on `snap` (the song's
  * downbeat when there is one). Then he strolls on for M_AFTER (short) or M_AFTER_FULL (something unlocked) and stops.
  */
-export const M_SLOW = 1.8, M_IN = 0.5, M_MIN = 0.3, M_SNAP = 3.0, M_AFTER = 1.8, M_AFTER_FULL = 2.6, M_TURN = 0.15, M_BACK = 0.7;
+export const M_SLOW = 1.8, M_IN = 0.5, M_MIN = 0.3, M_SNAP = 3.0, M_AFTER = 1.8, M_AFTER_FULL = 2.6, M_TURN = 0.15, M_BACK = 2.4;
 /** the relaxed hand and the fist, point for point (14 each) so one blends into the other */
 const HAND_OPEN: V[] = [[-0.6, -2.3], [2.0, -3.1], [4.2, -4.3], [5.4, -4.0], [5.6, -3.0], [8.4, -2.6], [11.2, -2.1], [12.6, -0.9], [12.2, 0.4], [11.4, 0.6], [11.6, 1.4], [10.2, 2.5], [5.4, 2.9], [-0.6, 2.3]];
 const HAND_FIST: V[] = [[-0.6, -2.4], [1.8, -3.2], [3.8, -3.8], [5.8, -3.8], [6.6, -3.3], [7.8, -2.9], [8.7, -1.8], [8.9, 0.2], [8.5, 1.8], [7.9, 2.6], [7.0, 3.2], [5.8, 3.4], [3.0, 3.1], [-0.6, 2.4]];

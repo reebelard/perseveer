@@ -176,7 +176,7 @@ export class HeroView implements HeroHook {
   post(ctx: CanvasRenderingContext2D, sc: Scene) {
     const w = this.mover.whip; if (Math.abs(w) < 0.02 || sc.reduced) return;
     const cv = ctx.canvas, d = Math.sign(w) * cv.width * 0.035 * Math.abs(w); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    for (let i = 1; i <= 3; i++) { ctx.globalAlpha = 0.42 * Math.abs(w); ctx.drawImage(cv, d * i, 0); }
+    for (let i = 1; i <= 2; i++) { ctx.globalAlpha = 0.45 * Math.abs(w); ctx.drawImage(cv, d * i * 1.4, 0); }
     ctx.globalAlpha = 0.1 * Math.abs(w); ctx.fillStyle = '#ffd9b0'; ctx.fillRect(0, 0, cv.width, cv.height); ctx.globalAlpha = 1;
   }
   /** what rose today, floating around him: each fades in on its own beat, drifts up, stays long enough to read */

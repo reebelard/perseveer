@@ -31,12 +31,15 @@ export class Scene {
   constructor(public canvas: HTMLCanvasElement, opts: { reduced?: boolean; mood?: Mood; dpr?: number } = {}) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.reduced = opts.reduced ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.dpr = opts.dpr ?? Math.min(devicePixelRatio || 1, 2.5);
+    // phones start at 2× (sharp on a 6-inch screen, and the Poco holds 120 Hz there); laptops up to 2.5×
+    this.dpr = opts.dpr ?? Math.min(devicePixelRatio || 1, typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 2 : 2.5);
     this.mood = opts.mood ?? moodAt();
     this.layout();
   }
   /** the hero's spot on the ledge in screen units (frame B's composition, kept centred on wide screens) */
   get heroX() { return 126 + this.view.ox; }
+  /** seconds since the scene started; hold: true while a cinematic plays (no resolution change then) */
+  age = 0; hold = false;
   layout() {
     const r = this.canvas.getBoundingClientRect(), vw = r.width || innerWidth, vh = r.height || innerHeight; this.sc = vh / H;
     const S = this.sc * this.dpr, Wv = vw / this.sc; this.view = { S, Wv, ox: (Wv - 393) / 2 };
@@ -67,9 +70,10 @@ export class Scene {
     this.acc.push(raw); this.cost.push(performance.now() - t0);
     if (this.acc.length >= 30) {
       this.stats = { fps: 30 / this.acc.reduce((a, b) => a + b, 0), ms: this.cost.reduce((a, b) => a + b, 0) / 30 }; this.acc = []; this.cost = [];
-      if (this.stats.fps < 46 && this.dpr > 1.5) { if (++this.slow >= 3) { this.dpr = Math.max(1.5, this.dpr - 0.5); this.slow = 0; this.layout(); } } else this.slow = 0;
+      // not in the first seconds (everything is still loading) and never in a cinematic (a rebuild there is a visible hitch)
+      if (this.age > 4 && !this.hold && this.stats.fps < 46 && this.dpr > 1.5) { if (++this.slow >= 3) { this.dpr = Math.max(1.5, this.dpr - 0.5); this.slow = 0; this.layout(); } } else this.slow = 0;
     }
-    this.moodCheck += raw; if (this.moodCheck > 30) { this.moodCheck = 0; this.setMood(moodAt()); }
+    this.age += raw; this.moodCheck += raw; if (this.moodCheck > 30) { this.moodCheck = 0; this.setMood(moodAt()); }
   }
   start(onFrame?: (dt: number) => void) {
     const loop = (now: number) => { const dt = clamp((now - this.last) / 1000, 0, 1 / 20); this.last = now; onFrame?.(dt); this.frame(dt); this.raf = requestAnimationFrame(loop); };
