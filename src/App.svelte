@@ -44,7 +44,9 @@
   import AmountEdit from './lib/ui/AmountEdit.svelte';
   import TaskInfo from './lib/ui/TaskInfo.svelte';
   import GoalsPanel from './lib/ui/GoalsPanel.svelte';
+  import Loadout from './lib/ui/Loadout.svelte';
   import { haptic } from './lib/platform';
+  import { sheet as sheetMotion, type Snap } from './lib/ui/sheet';
   import { goals } from './lib/goalsStore.svelte';
   import BodyPanel from './lib/ui/BodyPanel.svelte';
   import NotesSheet from './lib/ui/NotesSheet.svelte';
@@ -90,7 +92,7 @@
   const left = $derived(app.mustsTotalAll - app.mustsDoneAll);
   /* ---------- the phone: a compact line on top, the day in a sheet below, the character between ---------- */
   const narrow = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
-  let phone = $state(!!narrow?.matches), up = $state(false), showDone = $state(false);
+  let phone = $state(!!narrow?.matches), up = $state(false), peek = $state(false), showDone = $state(false);
   narrow?.addEventListener('change', (e) => (phone = e.matches));
   /** the one line a phone shows on top: the real number, always */
   const line = $derived(app.wonToday ? `Won. ${app.mustsDoneAll} / ${app.mustsTotalAll} musts` : app.mustsTotalAll ? `Day ${app.dayNumber} · ${app.mustsDoneAll} / ${app.mustsTotalAll} musts` : `Day ${app.dayNumber} · not planned yet`);
@@ -99,16 +101,10 @@
   const shown = (t: { uid?: string; done?: boolean }) => !phone || !t.done || showDone || !!fresh[t.uid!];
   const folded = $derived(phone && !showDone ? app.tasks.filter((t) => t.done && !fresh[t.uid!]).length : 0);
   // Food and Days need the room: the sheet opens up for them
-  $effect(() => { if (tab !== 'day') up = true; });
-  let drag = $state<{ y: number; t: number } | null>(null), dragged = $state(0);
-  function grabDown(e: PointerEvent) { drag = { y: e.clientY, t: performance.now() }; dragged = 0; (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); }
-  function grabMove(e: PointerEvent) { if (drag) dragged = e.clientY - drag.y; }
-  function grabUp() {
-    if (!drag) return;
-    const fast = Math.abs(dragged) / Math.max(1, performance.now() - drag.t) > 0.35; drag = null;
-    if (Math.abs(dragged) < 8) up = !up; else if (dragged < 0 && (fast || dragged < -40)) up = true; else if (dragged > 0 && (fast || dragged > 40)) up = false;
-    if (!up && tab !== 'day') tab = 'day';
-  }
+  $effect(() => { if (tab !== 'day') { up = true; peek = false; } });
+  /** where the sheet rests: peek (just the tabs and the number), day, or full */
+  const snap = $derived<Snap>(peek ? 'peek' : up ? 'full' : 'day');
+  function onsnap(s: Snap) { up = s === 'full'; peek = s === 'peek'; if (s !== 'full' && tab !== 'day' && !fitting) tab = 'day'; haptic(); }
   const statement = $derived(
     !app.mustsTotalAll ? 'Your day starts quiet. Add what has to happen.'
     : app.wonToday ? 'Won. Everything after this is extra.'
@@ -393,10 +389,12 @@
   $effect(() => { if (app.ready) void econ.load(); });
   $effect(() => { void app.streak; void app.wonToday; if (app.ready) void econ.refresh(); });
   $effect(() => { void worldVersion; const l = econ.look(); if (world && 'setLook' in world) world.setLook(l); });
-  $effect(() => { if (tab !== 'shop') econ.trying = null; });
+  /** the Loadout: everything he wears and the numbers behind him, full screen over the world */
+  let loadout = $state(false);
+  $effect(() => { if (tab !== 'shop' && !loadout) econ.trying = null; });
   /** the fitting room: trying something on shrinks the shop to a bar and brings the camera in on him */
   const fitting = $derived(tab === 'shop' && !!econ.trying);
-  $effect(() => { const f = fitting; if (world && 'fit' in world) world.fit(f); if (f) up = false; });
+  $effect(() => { const f = fitting || loadout; if (world && 'fit' in world) world.fit(f); if (fitting) up = false; });
   /* swipe sideways on the sheet to move between Day, Goals, Food, Body, Shop and Days */
   const TABS = ['day', 'goals', 'food', 'body', 'shop', 'days'] as const;
   let tabDir = $state(1), sw0: { x: number; y: number; t: number } | null = null;
@@ -549,7 +547,7 @@
 <div bind:this={host} class="world" class:on={worldReady && !showSelect} class:lift={stick && phone && !cine} aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 
-<div class="root" class:cinema={!!cine} class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
+<div class="root" class:cinema={!!cine} class:loadout class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if restoreOffer}
@@ -603,8 +601,8 @@
       {/if}
     </header>
 
-    <section class="day" class:up class:fit={fitting} class:dragging={!!drag} style:height={drag && phone ? `calc(${up ? 86 : 36}dvh - ${Math.round(dragged)}px)` : undefined} onpointerdown={swDown} onpointerup={swUp} aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
-      {#if phone}<button class="grab" aria-label={up ? 'Show less' : 'Show more'} aria-expanded={up} onpointerdown={grabDown} onpointermove={grabMove} onpointerup={grabUp} onpointercancel={() => (drag = null)}><i></i></button>{/if}
+    <section class="day" class:up class:fit={fitting} use:sheetMotion={{ snap, enabled: phone, onsnap, reduce: renderPrefs.reduce }} onpointerdown={swDown} onpointerup={swUp} aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
+      {#if phone}<button class="grab" aria-label={up ? 'Show less' : 'Show more'} aria-expanded={up} onclick={() => { peek = false; up = !up; if (!up && tab !== 'day') tab = 'day'; }}><i></i></button>{/if}
       {#if phone && sealNudge && !cine && sheet !== 'seal'}
         <!-- on a phone the won moment's next step sits in the sheet, so the character stays clear -->
         <div class="nudge inline" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:slide={{ duration: dur(300), easing: attack }}>
@@ -670,15 +668,7 @@
         </form>
       {/if}
       {#if library.blocked}<p class="hint">Tap anywhere to start your song.</p>{/if}
-      {#if phone}
-        <!-- one row of icons on a phone; each says what it is to a screen reader and on a long look -->
-        <div class="tools icons">
-          <button class:glow={isEvening() && !app.tomorrowSealed} aria-label={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} title={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} onclick={() => (sheet = 'seal')}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/>{#if app.tomorrowSealed}<path fill="none" stroke="currentColor" stroke-width="1.6" d="m14 8 2 2 4-4"/>{/if}</svg></button>
-          <button class="song" aria-label={songName ? 'Music: ' + songName : 'Add songs'} title={songName ?? 'Add songs'} onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>{/if}</button>
-          <button aria-label="Focus" title="Focus" onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
-          <button aria-label="Wall" title="Wall" onclick={openWall}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button>
-        </div>
-      {:else}
+      {#if !phone}
       <div class="tools">
         <button class:glow={isEvening() && !app.tomorrowSealed} onclick={() => (sheet = 'seal')}>{app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'}</button>
         <button class="song" onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}♪{/if}<span class="sn">{songName ?? 'Add songs'}</span></button>
@@ -688,6 +678,16 @@
       </div>
       {/if}
     </section>
+    {#if phone && !fitting}
+        <div class="tools icons">
+          <button class:glow={isEvening() && !app.tomorrowSealed} aria-label={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} title={app.tomorrowSealed ? 'Tomorrow sealed' : 'Set tomorrow'} onclick={() => (sheet = 'seal')}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/>{#if app.tomorrowSealed}<path fill="none" stroke="currentColor" stroke-width="1.6" d="m14 8 2 2 4-4"/>{/if}</svg></button>
+          <button class="song" aria-label={songName ? 'Music: ' + songName : 'Add songs'} title={songName ?? 'Add songs'} onclick={() => (sheet = 'music')}>{#if library.playing}<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>{:else}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>{/if}</button>
+          <button aria-label="Focus" title="Focus" onclick={() => (focusPick = !focusPick)} aria-pressed={focusPick}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+          <button aria-label="Loadout" title="Loadout" aria-pressed={loadout} onclick={() => (loadout = true)}><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12.4 3.2c1.7.1 2.7 1.5 2.5 3-.2 1.4-1.4 2.4-2.8 2.3M9.6 5.6c.4-1.4 1.6-2.4 2.8-2.4M8.4 4.8 6.6 3.6M12 9.4 10.6 14l-3 6.6M10.6 14l3.6 2.8 1.2 3.8M11.6 10.6l-3.8 1.6-1.4 2.6M11.8 10.4l3.6.8 2.2 3.2"/></svg></button>
+          <button aria-label="Wall" title="Wall" onclick={openWall}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></button>
+        </div>
+    {/if}
+    {#if loadout}<Loadout onclose={() => (loadout = false)} onshop={() => { tab = 'shop'; up = true; peek = false; }} />{/if}
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
     {#if sheet === 'habits'}<RoutineSheet title={repeatDraft?.title} kind={repeatDraft?.kind} onclose={() => { sheet = null; repeatDraft = null; pushDay(); }} />{/if}
     {#if sheet === 'music'}<MusicSheet onclose={() => (sheet = null)} onplay={play} />{/if}
@@ -737,6 +737,7 @@
 <style>
   .world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1600ms var(--ease-release); }
   .world.on { opacity: 1; }
+  .root.loadout .day, .root.loadout .tools.icons, .root.loadout :global(.head) { opacity: 0; pointer-events: none; transition: opacity 260ms var(--ease-attack); }
   /* the 2D world on a phone: lifted so he stands just above the day's sheet; the won-day moment brings it back down to full screen */
   .world { transition: opacity 1600ms var(--ease-release), transform 900ms var(--ease-release); }
   .world.lift { transform: translateY(-24dvh); }
@@ -864,18 +865,15 @@
   .grab { position: sticky; top: 0; z-index: 1; flex: none; height: 22px; margin: 0 -16px; display: grid; place-items: center; border: 0; background: var(--ink); cursor: grab; touch-action: none; }
   .grab i { width: 28px; height: 2px; border-radius: 0; background: var(--sky-dim); transition: width 320ms var(--ease-attack), background 320ms; }
   .grab:active i { width: 44px; background: var(--sky); }
-  .tools.icons { position: sticky; bottom: 0; margin-top: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 4px 0 calc(env(safe-area-inset-bottom, 0px) + 6px); background: var(--ink); border-top: 1px solid rgba(255,236,210,.05); }
+  .tools.icons { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; margin-top: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; padding: 4px 0 calc(env(safe-area-inset-bottom, 0px) + 6px); background: var(--ink); border-top: 1px solid rgba(255,236,210,.05); }
   .tools.icons button { justify-content: center; min-height: 46px; padding: 0; border: 0; background: none; color: var(--text-muted); }
   .tools.icons button[aria-pressed='true'], .tools.icons button.glow { color: var(--sky); }
   /* the phone: one line on top, the character in the middle, the day in a sheet that covers a third */
   @media (max-width: 760px) { .head { top: calc(env(safe-area-inset-top, 0px) + 12px); bottom: auto; left: 16px; right: 16px; max-width: none; }
-    .day { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; height: 36dvh; max-height: none; gap: var(--space-3); padding: 0 16px; overflow-y: auto;
+    .day { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; height: 88dvh; max-height: none; gap: var(--space-3); padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 72px); overflow-y: hidden; will-change: transform; overscroll-behavior: contain;
       border-radius: 0; border-top: 1px solid var(--sky-dim); background: var(--ink); box-shadow: 0 -1px 0 rgba(0,0,0,.6), 0 -18px 30px -22px var(--sky-dim);
-      transition: height 520ms var(--ease-attack); }
-    .day.up { height: 86dvh; }
-    .day.dragging { transition: none; }
-    .day.fit { height: auto; max-height: 40dvh; }
-    .day.fit .tools.icons, .day.fit .askname, .day.fit .jar { display: none; }
+      }
+    .day.fit .askname, .day.fit .jar { display: none; }
     .day .tabs button { min-height: 36px; font-size: 16px; }
     .nudge.inline { position: static; max-width: none; padding: var(--space-3); gap: var(--space-2); backdrop-filter: none; }
     .nudge.inline .row button { flex: 1; padding: 0 8px; white-space: nowrap; }

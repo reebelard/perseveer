@@ -5,7 +5,7 @@
  */
 import { db } from './db';
 import { addDays } from './time';
-import { worldState, momentum, type Inputs } from './measures';
+import { worldState, momentum, type Inputs, type WorldState } from './measures';
 import { canAddStar, canActivate, newId, UNSORTED, MAX_STARS, type Star, type Expedition, type ExpStatus, type Landmark } from './goals';
 import type { Routine } from './routines';
 
@@ -21,6 +21,8 @@ class Goals {
   /** Momentum by North Star over the last 28 days, from the measures */
   momentum = $state<Record<string, number>>({});
   loaded = false;
+  /** the last world state the measures gave (Consistency, Momentum, Drift) */
+  ws = $state<WorldState | null>(null);
 
   live = $derived(this.stars.filter((s) => !s.archived).sort((a, b) => a.order - b.order));
   /** Expeditions you can link an action to: active first, then paused */
@@ -87,7 +89,7 @@ class Goals {
     if (!this.loaded) await this.load();
     const inp = await this.inputs(today, routines), m = momentum(inp);
     this.momentum = Object.fromEntries([...m.byStar].map(([k, v]) => [k, Math.round(v * 10) / 10]));
-    return worldState(inp);
+    this.ws = worldState(inp); return this.ws;
   }
 }
 export const goals = new Goals();
