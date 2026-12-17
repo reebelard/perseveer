@@ -2,6 +2,17 @@
 
 ## Unreleased · The Next Level
 
+### 18 Dec 2026 · As smooth as it gets, and four sections
+- **No more freezes:** a change of sky, a new screen size or the resolution step-down is painted in a background worker
+  and swapped in whole; frames never wait for it (each used to freeze the screen for 1 to 2 seconds). The slow canvas
+  blur filters are gone, and a landmark lighting its floors no longer blurs every frame.
+- **Four sections in a bottom bar:** Today (the world and the day's sheet), Goals (North Stars, Days), Fuel (Food,
+  Body), You (him, close; days won, Grit, the streak; Loadout, Shop, Wall, Songs, Focus, Settings). Swipe between them;
+  the screens follow the finger. Each keeps its scroll. Shop slides in from the right; swipe from the left edge to go back.
+- **The + button:** log a task, a meal, your weight or a set in two taps. On a laptop it's beside the sections (or press +).
+- **Today:** Musts, then Habits and extras, under small sky-coloured labels; "Tonight: Set tomorrow" as a row; the song
+  in a small chip at the top. One spacing scale (4 to 48), one type scale (12, 14, 16, 20, 44), tap targets of 48 px.
+
 ### 11 Dec 2026 · The tracker, the climb, the shop and Wall mode
 - **The hero is the stickman:** drawn by our own 2D engine with key poses and locked feet. He runs and jumps the gap
   between two roofs when you win a day, in five places that change as your days won add up: Streets (Ink), Rooftops
