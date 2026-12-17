@@ -28,7 +28,7 @@ export class Scene {
   hero: HeroHook | null = null; reduced: boolean;
   /** frame rate and cost over the last 30 frames, for the speed check */
   stats = { fps: 0, ms: 0 };
-  fade: { img: HTMLCanvasElement; t: number } | null = null; private last = 0; private raf = 0; private acc: number[] = []; private cost: number[] = []; private slow = 0; private moodCheck = 0;
+  fade: { img: HTMLCanvasElement; t: number } | null = null; fadeSecs = 3; private last = 0; private raf = 0; private acc: number[] = []; private cost: number[] = []; private slow = 0; private moodCheck = 0;
 
   constructor(public canvas: HTMLCanvasElement, opts: { reduced?: boolean; mood?: Mood; dpr?: number } = {}) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
@@ -74,7 +74,7 @@ export class Scene {
     if (!this.hero?.noFront?.()) this.world.drawFront(ctx, this.cam);
     this.weather.draw(ctx, this, dt);
     this.hero?.post?.(ctx, this);
-    if (this.fade) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = clamp(this.fade.t, 0, 1); ctx.drawImage(this.fade.img, 0, 0); ctx.globalAlpha = 1; this.fade.t -= dt / 3; if (this.fade.t <= 0) this.fade = null; }
+    if (this.fade) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = clamp(this.fade.t, 0, 1); ctx.drawImage(this.fade.img, 0, 0); ctx.globalAlpha = 1; this.fade.t -= raw / this.fadeSecs; if (this.fade.t <= 0) this.fade = null; }
     // speed check: drop the resolution a step if it can't hold about 46 frames a second
     this.acc.push(raw); this.cost.push(performance.now() - t0);
     if (this.acc.length >= 30) {
