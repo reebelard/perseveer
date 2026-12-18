@@ -62,6 +62,7 @@
   import Wall from './lib/ui/Wall.svelte';
   import LogSheet from './lib/ui/LogSheet.svelte';
   import Tour, { type Step } from './lib/ui/Tour.svelte';
+  import { say, type Day as VoiceDay } from './lib/voice';
 
   let host: HTMLDivElement;
   /** the lights on the old world's ledge, one per finished task (kept for the call; the 2D scene uses the measures) */
@@ -103,7 +104,13 @@
     { target: '.layer.fuel .scr', title: 'Fuel.', body: 'Set your targets once, then log meals. Hitting them can count as one of your musts.', before: () => go('food') },
     { target: '.layer.you .stats, .layer.you .rows', title: 'You.', body: 'Days won and Grit, which only real work earns. Dress him in the Loadout, spend Grit in the Shop, keep your reasons on the Wall.', before: () => go('you') }
   ];
-  function endTour(_done: boolean) { tourOpen = false; void setSetting('tourDone', true); go('today'); }
+  function endTour(_done: boolean) { tourOpen = false; void setSetting('tourDone', true); go('today'); setTimeout(greet, 900); }
+  /* his voice on the stage: a greeting when the app opens, a word when a tick is worth noticing (lib/voice.ts) */
+  let said = $state(''), saidT = 0, greeted = false;
+  function speak(s: string | null) { if (!s || cine || tourOpen) return; said = s; clearTimeout(saidT); saidT = window.setTimeout(() => (said = ''), 5200); }
+  function voiceDay(): VoiceDay { const next = app.musts.find((t) => !t.done)?.title; return { hour: new Date().getHours(), done: app.mustsDoneAll, total: app.mustsTotalAll, next, won: app.wonToday, away, slipped: app.hardDay, streak: app.streak, name: app.name || undefined }; }
+  function greet() { if (greeted || cine || tourOpen) return; greeted = true; speak(say({ kind: 'open', day: voiceDay() })); }
+  $effect(() => { if (!greeted && intro === 'done' && worldReady && !cine) setTimeout(greet, 2200); });
   $effect(() => {
     if (tourChecked || intro !== 'done' || !worldReady || cine) return; tourChecked = true;
     void (async () => { if (!(await getSetting('tourDone', false)) && app.wonTotal === 0) setTimeout(() => { if (!cine) tourOpen = true; }, 1400); })();
@@ -382,6 +389,7 @@
     if (t.done && t.uid) { const k = t.uid; fresh[k] = true; setTimeout(() => delete fresh[k], 1500); }
     const all = app.tasks.length, done = app.tasks.filter((x) => x.done).length;
     if (t.done) onBeat(() => { world?.react(all ? done / all : 0.5); if (!won) sounds.play('taskDone'); }); else sounds.play('taskUndo');
+    if (t.done && !won) { const must = app.musts.includes(t), run = t.routine && app.habits[t.routine]?.unit === 'days' ? app.habits[t.routine].current : 0; speak(say({ kind: 'tick', day: voiceDay(), title: t.title, must, run, first: must && app.mustsDoneAll === 1 })); }
     after(won);
   }
   async function onSong(f: File) {
@@ -841,6 +849,7 @@
         <div class="dscr"><ShopPanel onopen={openPack} onopenmany={openMany} /></div>
       </div>
     {/if}
+    {#if said && !cine}<p class="says" aria-live="polite" in:fly={{ y: 8, duration: dur(420), easing: attack }} out:fade={{ duration: dur(500) }}>{said}</p>{/if}
     {#if tourOpen}<Tour steps={TOUR} onclose={endTour} />{/if}
     {#if logOpen}<LogSheet onclose={() => (logOpen = false)} ontask={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} onmeal={logMeal} onset={logSet} />{/if}
     {#if loadout}<Loadout onclose={() => (loadout = false)} onshop={() => { loadout = false; go('shop'); }} />{/if}
@@ -899,6 +908,10 @@
   .world { transition: opacity 1600ms var(--ease-release), transform 900ms var(--ease-release); }
   .world.lift { transform: translateY(-42dvh); }
   .world.lift.fitlift { transform: translateY(-26dvh); }   /* zoomed in on him (fitting room, loadout): his feet stay above the deck */
+  /* what he says: a line of plain text on the stage, near him, gone after a few seconds; no bubble */
+  .says { position: fixed; z-index: 6; left: max(4vw, 24px); top: 9vh; max-width: min(440px, 40vw); margin: 0; font: 500 var(--t-16)/1.4 var(--body); color: var(--text-bright); text-shadow: 0 1px 10px rgba(0,0,0,.7); pointer-events: none; }
+  .says::before { content: ''; display: block; width: 16px; height: 2px; margin-bottom: var(--space-2); background: var(--sky); }
+  @media (max-width: 760px) { .says { left: 16px; right: 16px; max-width: none; top: calc(env(safe-area-inset-top, 0px) + 52px); } }
   .stagebox { position: fixed; left: 18vw; right: 18vw; top: 8dvh; height: 31dvh; pointer-events: none; }
   @media (min-width: 761px) { .stagebox { left: 4vw; right: auto; width: 40vw; top: 14vh; height: 64vh; } }
   .scrim { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1600ms var(--ease-release);
