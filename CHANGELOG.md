@@ -12,6 +12,8 @@
 - **The + button:** log a task, a meal, your weight or a set in two taps. On a laptop it's beside the sections (or press +).
 - **Today:** Musts, then Habits and extras, under small sky-coloured labels; "Tonight: Set tomorrow" as a row; the song
   in a small chip at the top. One spacing scale (4 to 48), one type scale (12, 14, 16, 20, 44), tap targets of 48 px.
+- **Food, Body and Shop in the same language:** no boxes, rows on hairlines, underlined fields, sky labels, round
+  actions. Food leads with kcal left, then the log field, then the day's diet; Shop's items are rows with their tier's line.
 
 ### 11 Dec 2026 · The tracker, the climb, the shop and Wall mode
 - **The hero is the stickman:** drawn by our own 2D engine with key poses and locked feet. He runs and jumps the gap
