@@ -61,9 +61,7 @@
   import { updateWidget } from './lib/widget';
   import Wall from './lib/ui/Wall.svelte';
   import LogSheet from './lib/ui/LogSheet.svelte';
-  import { wonLine, shotOf } from './lib/lines';
-  /** dev only: ?shot=0|1|2 forces the won-day camera, to check each one */
-  const devShot = (import.meta as unknown as { env: { DEV: boolean } }).env.DEV ? ((n) => (n === '0' || n === '1' || n === '2' ? (+n as 0 | 1 | 2) : null))(new URLSearchParams(location.search).get('shot')) : null;
+  import Tour, { type Step } from './lib/ui/Tour.svelte';
 
   let host: HTMLDivElement;
   /** the lights on the old world's ledge, one per finished task (kept for the call; the 2D scene uses the measures) */
@@ -91,8 +89,27 @@
     else section = w;
   }
   let logOpen = $state(false);
+  /*
+   * The first-run tour: seven lights on the parts that matter, then it's yours. Shown once to someone new (no day won yet),
+   * after the opening; "How it works" under You plays it again.
+   */
+  let tourOpen = $state(false), tourChecked = false;
+  const TOUR: Step[] = [
+    { target: '.stagebox', title: 'This is you.', body: 'He climbs when you do. Win a day and he moves further up; miss one and he falls, then gets back up.', before: () => go('today') },
+    { target: '.day .focal', title: 'Win the day.', body: 'Your musts are the few things that decide today. Finish all of them and the day is won.' },
+    { target: '.day .list > div:first-child', title: 'Tap it when it\'s done.', body: 'One tap logs it, no confirm. The small buttons on the line add an amount or notes.' },
+    { target: '.tabbar .plus, .topnav .plus', title: 'Log anything.', body: 'A task, a meal, your weight or a set, in two taps, from any screen.' },
+    { target: '.layer.goals .scr', title: 'Goals.', body: 'North Stars are what you\'re becoming; each one raises a landmark in your city. Days keeps every day you\'ve won.', before: () => go('goals') },
+    { target: '.layer.fuel .scr', title: 'Fuel.', body: 'Set your targets once, then log meals. Hitting them can count as one of your musts.', before: () => go('food') },
+    { target: '.layer.you .stats, .layer.you .rows', title: 'You.', body: 'Days won and Grit, which only real work earns. Dress him in the Loadout, spend Grit in the Shop, keep your reasons on the Wall.', before: () => go('you') }
+  ];
+  function endTour(_done: boolean) { tourOpen = false; void setSetting('tourDone', true); go('today'); }
+  $effect(() => {
+    if (tourChecked || intro !== 'done' || !worldReady || cine) return; tourChecked = true;
+    void (async () => { if (!(await getSetting('tourDone', false)) && app.wonTotal === 0) setTimeout(() => { if (!cine) tourOpen = true; }, 1400); })();
+  });
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | 'jar' | 'mirror' | null>(null), wallOpen = $state(false);
-  let verdict = $state(false), revealing = $state(false), reselect = $state(false), spoken = $state(''), cineLine = '';
+  let verdict = $state(false), revealing = $state(false), reselect = $state(false);
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean; grade?: 'gold' | 'dawn' | null } | null>(null), sealNudge = $state(false);
   let cineTimer = 0, daysOpen = $state<string | undefined>();
@@ -236,10 +253,8 @@
     // the 2D hero: what rose today floats around him in the slow part (real numbers, from the same rules as the wallet)
     if ('setValues' in world) { const done = app.tasks.filter((t) => t.done).length; world.setValues(replay ? [] : [`+${Math.min(8, done) * 4 + 40} Grit`, `${app.wonTotal} days won`, `${app.streak} day streak`, `${app.mustsDoneAll} of ${app.mustsTotalAll} musts`]); }
     cine = { milestone: m, count, replay, grade };
-    // what he says to the camera, and which camera the day gets: both from the date, so a replay is the same film
-    const line = reduce ? '' : wonLine({ date, count, streak: app.streak, milestone: m, grade, hour: new Date().getHours() });
-    const at = world.cinematic({ ...script, line, shot: devShot ?? shotOf(date, plusDays(date, -1)) }, land?.at ?? null, land?.period ?? null, () => {
-      cine = null; verdict = false; clearTimeout(cineTimer); spoken = ''; cineLine = '';
+    const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
+      cine = null; verdict = false; clearTimeout(cineTimer);
       // the won moment belongs to the celebration and the seal, nothing else (no wall pictures)
       if (!replay && !app.tomorrowSealed) sealNudge = true;
       if (!replay) void chapterLine();
@@ -249,9 +264,7 @@
     // no song playing: a short default bed builds to the beat instead, so the moment never lands in silence
     if (!land && !reduce) sounds.bed(at, VICTORY[c]);
     // the sound and the verdict arrive with the climax: one low hit, tuned to this world, under the song
-    cineTimer = window.setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
-    // his line: the film's subtitle in the bottom bar while he speaks (the stage says when, on his own clock)
-    cineLine = line;
+    cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
     // the frame where the slow motion settles is kept: for the reel in Days, and to save (taken without stopping)
     if (mode === 'live') { const fa = world.lingerAt; setTimeout(async () => { const b = await world?.snapshot(); if (b) void app.saveFrame(date, b, grade ?? undefined); }, ((fa ?? at + 1.4) + 0.35) * 1000); }
   }
@@ -393,7 +406,7 @@
     world?.dispose(); worldReady = false; worldOf = key;
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
-    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); haptic('medium'); }, rise: () => haptic('medium'), speaking: (on) => (spoken = on && cine ? cineLine : '') });
+    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); haptic('medium'); }, rise: () => haptic('medium') });
     world = w; worldVersion++;
     w.frame(1.1);
     w.onReady(() => {
@@ -434,7 +447,7 @@
   /** the fitting room: trying something on shrinks the shop to a bar and brings the camera in on him */
   const fitting = $derived(tab === 'shop' && !!econ.trying);
   /** You shows him close: the same framing as the fitting room, under the screen's clear top */
-  $effect(() => { const f = fitting || loadout || (section === 'you' && !detail); if (world && 'fit' in world) world.fit(f); });
+  $effect(() => { const f = fitting || loadout || (section === 'you' && !detail && !phone); if (world && 'fit' in world) world.fit(f); });
   /*
    * Swiping between sections: the screens follow the finger (rubber at the ends) and settle on release by distance and
    * speed. Only a clearly sideways move takes over; anything vertical stays with the sheet or the scroll.
@@ -623,7 +636,9 @@
   });
 </script>
 
-<div bind:this={host} class="world" class:on={worldReady && !showSelect} class:lift={stick && phone && !cine} aria-hidden="true"></div>
+<div bind:this={host} class="world" class:on={worldReady && !showSelect} class:lift={stick && phone && !cine} class:fitlift={phone && (fitting || loadout)} aria-hidden="true"></div>
+<!-- where he stands: the tour's first light points here -->
+<div class="stagebox" aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 
 <div class="root" class:cinema={!!cine} class:loadout class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
@@ -660,7 +675,7 @@
       {#if !revealing}<button class="primary" onclick={reveal}>Reveal today</button>{/if}
     </section>
   {:else if intro !== 'on'}
-    <header class="head" class:away={section !== 'today'} in:fly={{ y: 14, duration: dur(1000), delay: dur(200), easing: attack }}>
+    <header class="head" class:away={section !== 'today' && !phone} in:fly={{ y: 14, duration: dur(1000), delay: dur(200), easing: attack }}>
       {#if phone}
         <div class="pline">
           <span class="label" class:won={app.wonToday}>{line}</span>
@@ -695,8 +710,8 @@
     <div class="pager" class:drag={dragging} class:phone use:touch={{ start: pgStart, move: pgMove, end: pgEnd }} style:--dx={dragX + 'px'}>
       <!-- Today: the world and the day's sheet -->
       <div class="layer today" style:--i={0 - cur} inert={section !== 'today'}>
-        <section class="day" class:up class:fit={fitting} use:sheetMotion={{ snap, enabled: phone, onsnap, reduce: renderPrefs.reduce }} aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
-          {#if phone}<button class="grab" aria-label={up ? 'Show less' : 'Show more'} aria-expanded={up} onclick={() => { peek = false; up = !up; }}><i></i></button>{/if}
+        <section class="day" class:up class:fit={fitting} use:sheetMotion={{ snap, enabled: false, onsnap, reduce: renderPrefs.reduce }} aria-label="Today" in:fly={phone ? { y: 40, duration: dur(800), delay: dur(300), easing: attack } : { x: 28, duration: dur(1000), delay: dur(380), easing: attack }}>
+          {#if false}<button class="grab" aria-label={up ? 'Show less' : 'Show more'} aria-expanded={up} onclick={() => { peek = false; up = !up; }}><i></i></button>{/if}
           {#if phone && sealNudge && !cine && sheet !== 'seal'}
             <div class="nudge inline" role="status" in:fly={{ y: 10, duration: dur(520), easing: attack }} out:slide={{ duration: dur(300), easing: attack }}>
               <p>The day is won. Seal it and set tomorrow.</p>
@@ -801,6 +816,7 @@
               <button onclick={() => (sheet = 'music')}><span>Songs</span><small>{songName ?? 'Add your music'}</small><i>›</i></button>
               <button onclick={() => (focusPick = true)}><span>Focus</span><small>Deep work, timed</small><i>›</i></button>
               <button onclick={() => (sheet = 'settings')}><span>Settings</span><small>Sync, backup, comfort</small><i>›</i></button>
+              <button onclick={() => { go('today'); setTimeout(() => (tourOpen = true), 480); }}><span>How it works</span><small>The tour, seven steps</small><i>›</i></button>
             </nav>
           </div>
         {/if}
@@ -825,6 +841,7 @@
         <div class="dscr"><ShopPanel onopen={openPack} onopenmany={openMany} /></div>
       </div>
     {/if}
+    {#if tourOpen}<Tour steps={TOUR} onclose={endTour} />{/if}
     {#if logOpen}<LogSheet onclose={() => (logOpen = false)} ontask={(title, kind) => { void app.addTask(app.today, title, kind); sounds.play('confirm'); pushDay(); }} onmeal={logMeal} onset={logSet} />{/if}
     {#if loadout}<Loadout onclose={() => (loadout = false)} onshop={() => { loadout = false; go('shop'); }} />{/if}
     {#if sheet === 'seal'}<SealSheet onclose={() => (sheet = null)} onsealed={() => world?.seal()} />{/if}
@@ -836,7 +853,6 @@
 </div>
 {#if cine}
   <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>
-  <p class="subtitle" class:on={!!spoken} aria-live="polite">{spoken}</p>
   <button class="skip" onclick={skipCine} aria-label="Skip the cinematic"><span>Tap to skip</span></button>
 {/if}
 <svelte:window onkeydown={(e) => { if (cine && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); skipCine(); return; } shortcut(e); }} />
@@ -879,9 +895,12 @@
   .world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1600ms var(--ease-release); }
   .world.on { opacity: 1; }
   .root.loadout > :global(.pager), .root.loadout > :global(.tabbar), .root.loadout > :global(.topnav), .root.loadout > :global(.head) { opacity: 0; pointer-events: none; transition: opacity 260ms var(--ease-attack); }
-  /* the 2D world on a phone: lifted so he stands just above the day's sheet; the won-day moment brings it back down to full screen */
+  /* the 2D world on a phone: lifted so he stands on the deck's edge, always in view; the won-day moment brings it back down to full screen */
   .world { transition: opacity 1600ms var(--ease-release), transform 900ms var(--ease-release); }
-  .world.lift { transform: translateY(-24dvh); }
+  .world.lift { transform: translateY(-42dvh); }
+  .world.lift.fitlift { transform: translateY(-26dvh); }   /* zoomed in on him (fitting room, loadout): his feet stay above the deck */
+  .stagebox { position: fixed; left: 18vw; right: 18vw; top: 8dvh; height: 31dvh; pointer-events: none; }
+  @media (min-width: 761px) { .stagebox { left: 4vw; right: auto; width: 40vw; top: 14vh; height: 64vh; } }
   .scrim { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1600ms var(--ease-release);
     background: linear-gradient(270deg, rgba(7,7,6,.82) 0 24%, rgba(7,7,6,0) 52%), linear-gradient(0deg, rgba(7,7,6,.7), rgba(7,7,6,0) 40%); }
   .scrim.on { opacity: 1; }
@@ -959,7 +978,7 @@
   .jar p { flex: 1; margin: 0; font-size: 14px; color: var(--text); } .jar .label { display: block; margin-bottom: 2px; }
   .jar button { min-height: 40px; padding: 0; border: 0; border-bottom: 1px solid var(--sky-dim); border-radius: 0; background: none; color: var(--sky); font: 600 16px var(--display); cursor: pointer; white-space: nowrap; }
   .chapter { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 10vw; border: 0; cursor: pointer;
-    background: radial-gradient(ellipse at 50% 55%, rgba(8,7,10,.55), rgba(8,7,10,.9)); color: var(--text-bright, #ece6da); text-align: center; }
+    background: radial-gradient(ellipse at 50% 50%, rgba(8,7,10,.88), rgba(8,7,10,.97)); color: var(--text-bright, #ece6da); text-align: center; }
   .chapter .cl { font: 600 clamp(26px, 4.6vw, 46px)/1.15 var(--display); max-width: 22ch; letter-spacing: .01em; }
   /* the last log, for 10 seconds, with a way back; a hairline runs out with the time */
   .undo { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 92px); transform: translateX(-50%); z-index: 30; display: flex; align-items: center; gap: 12px;
@@ -974,13 +993,7 @@
   .verdict { position: fixed; left: max(4vw, 24px); top: 16vh; margin: 0; font: 600 clamp(72px, 11vw, 112px)/.9 var(--display); color: var(--text-bright); opacity: 0; transform: translateY(10px);
     transition: opacity 900ms var(--ease-release), transform 1200ms var(--ease-attack); pointer-events: none; }
   .verdict.on { opacity: 1; transform: none; }
-  /* in the film the verdict sits in the top bar like a title card, out of the way of his line in the bottom bar */
-  .verdict.film { z-index: 7; top: calc(env(safe-area-inset-top, 0px) + 14px); bottom: auto; font-size: clamp(40px, 6vw, 60px); pointer-events: none; }
-  .verdict.film small { font-size: 12px; margin-top: 4px; }
-  /* his line: a plain film subtitle in the bottom bar. No box, no typing effect; it cuts in and out like a subtitle does */
-  .subtitle { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; height: 9vh; margin: 0; padding: 0 8vw env(safe-area-inset-bottom, 0px); display: flex; align-items: center; justify-content: center;
-    text-align: center; font: 500 clamp(15px, 2.2vw, 20px)/1.3 var(--body); color: #f2ede4; letter-spacing: .01em; pointer-events: none; opacity: 0; transition: opacity 160ms linear; }
-  .subtitle.on { opacity: 1; transition-duration: 120ms; }
+  .verdict.film { z-index: 7; top: auto; bottom: calc(9vh + 28px); pointer-events: none; }
   .verdict.gold::after { content: ''; display: block; width: 96px; height: 2px; margin-top: 14px; background: linear-gradient(90deg, #d8b060, #c8902a 70%, transparent); }
   .verdict .who { display: block; font: 500 13px var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: 10px; }
   .verdict.film { font-size: clamp(48px, 6vw, 64px); }
@@ -1083,5 +1096,17 @@
     .nudge.inline { position: static; max-width: none; padding: var(--space-3); gap: var(--space-2); backdrop-filter: none; }
     .nudge.inline .row button { flex: 1; padding: 0 8px; white-space: nowrap; }
     .scrim { background: linear-gradient(180deg, rgba(7,7,6,.7) 0, rgba(7,7,6,0) 14%); }
-    .verdict.film { left: 16px; bottom: calc(10vh + 22px); font-size: 44px; } }
+    .verdict.film { left: 16px; bottom: calc(10vh + 22px); font-size: 44px; }
+    /*
+     * Stage and deck (19 Dec): the phone splits in two. The top 40% is the stage, where he always stands; everything you do
+     * happens on the deck under him (every section, the Shop, the + sheet), so he's in view whatever you're doing.
+     */
+    .pager.phone { top: 40dvh; bottom: 0; background: var(--ink); border-top: 1px solid var(--sky-dim); box-shadow: 0 -24px 32px -26px var(--sky-dim); }
+    .pager.phone::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 1px; background: linear-gradient(90deg, transparent, var(--sky) 50%, transparent); opacity: .5; }
+    .pager.phone .day { position: absolute; inset: 0; height: auto; border-top: 0; box-shadow: none; overflow-y: auto; padding-top: var(--space-4); will-change: auto; }
+    .layer.screen, .layer.you { background: none; }
+    .scr { padding-top: var(--space-4); }
+    .portrait { display: none; }
+    .detail { top: 40dvh; padding-top: 0; border-top: 1px solid var(--sky-dim); box-shadow: 0 -24px 32px -26px var(--sky-dim); }
+    .detail.fit { top: auto; } }
 </style>

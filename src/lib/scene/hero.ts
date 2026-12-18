@@ -7,8 +7,8 @@ import { type C2, type V, lerp, clamp, smooth01, smooth, setSeed, rr } from './p
 import { Spring, noise, G } from './physics';
 
 /** `bd`: the chest's bend from the lower back (degrees, + toward his front); absent = a straight spine */
-/** pt: pointing at the camera (0..1, the won-day talk). optional finer bones: bd chest bend; s1/s2 shoulder lift and c1/c2 shoulder reach (the clavicles); h1/h2 wrist bend; g1/g2 finger curl (0 open, 1 fist) */
-export interface Pose { pt?: number; bd?: number; s1?: number; s2?: number; c1?: number; c2?: number; h1?: number; h2?: number; g1?: number; g2?: number; px: number; py: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; th1: number; sh1: number; ft1: number; th2: number; sh2: number; ft2: number; rot: number }
+/** optional finer bones: bd chest bend; s1/s2 shoulder lift and c1/c2 shoulder reach (the clavicles); h1/h2 wrist bend; g1/g2 finger curl (0 open, 1 fist) */
+export interface Pose { bd?: number; s1?: number; s2?: number; c1?: number; c2?: number; h1?: number; h2?: number; g1?: number; g2?: number; px: number; py: number; sp: number; nk: number; look: number; ua1: number; fa1: number; ua2: number; fa2: number; th1: number; sh1: number; ft1: number; th2: number; sh2: number; ft2: number; rot: number }
 /** what the body's soft parts and face are doing this frame: eye light, open jaw and set brow, each 0 to 1 */
 export interface Soft { curl: V; cloth: number; eye?: number; jaw?: number; brow?: number }
 /** What he wears from the shop, as colours: drawn as cloth over the silhouette, in the body's own depth order. */
@@ -19,7 +19,7 @@ export function shade(hex: string, k = 0.34) { const n = parseInt(hex.slice(1), 
 const HOOD: V[] = [[-10.6, 7.5], [-12.2, 0], [-10.4, -7.6], [-4.6, -12.6], [2.2, -13], [7.4, -10.2], [9.6, -6.4], [7.0, -6.6], [3.6, -9.2], [-1.6, -9.6], [-6, -7], [-7.6, -1.4], [-6.6, 5.8]];
 type Fine = 'bd' | 's1' | 's2' | 'c1' | 'c2' | 'h1' | 'h2' | 'g1' | 'g2';
 const FINE: Fine[] = ['bd', 's1', 's2', 'c1', 'c2', 'h1', 'h2', 'g1', 'g2'];
-type AngKey = Exclude<keyof Pose, Fine | 'pt' | 'px' | 'py' | 'rot'>;
+type AngKey = Exclude<keyof Pose, Fine | 'px' | 'py' | 'rot'>;
 const ANG: AngKey[] = ['sp', 'nk', 'look', 'ua1', 'fa1', 'ua2', 'fa2', 'th1', 'sh1', 'ft1', 'th2', 'sh2', 'ft2'];
 export const B = { spine: 37, neck: 6.5, ua: 27, fa: 25, th: 39.5, sl: 38, sole: 6.2 };
 export const FIG = '#0e080c', FIG2 = '#1b1018';
@@ -130,9 +130,8 @@ export function drawHeroFront(x: C2, p: Pose, soft: Soft, o: Outfit = {}) {
   const add = (a: V3, b: V, z = 0): V3 => [a[0] + b[0], a[1] + b[1], a[2] + z], sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1]];
   const P3: V3 = [k.P[0], k.P[1], 0], S3: V3 = [k.S0[0], k.S0[1], 0];
   const side = (i: 0 | 1) => { const z = i ? 1 : -1, H3: V3 = [k.P[0], k.P[1], 6.5 * z], K = add(H3, sub(i ? k.K2 : k.K1, i ? k.HB : k.HF), 0.6 * z), A = add(K, sub(i ? k.A2 : k.A1, i ? k.K2 : k.K1), -0.4 * z);
-    const pt = i ? 0 : (p.pt ?? 0);   // pointing: the near hand reaches toward us and a little out, so it reads beside his head, not over his body
-    const Sh: V3 = [k.S0[0], (i ? k.SB : k.SF)[1] + 1, 12 * z], E = add(Sh, sub(i ? k.E2 : k.E1, i ? k.SB : k.SF), (2.6 + 1.2 * pt) * z), W = add(E, sub(i ? k.W2 : k.W1, i ? k.E2 : k.E1), (1.2 + 1.4 * pt) * z);
-    return { H3, K, A, Sh, E, W, g: (i ? p.g2 : p.g1) ?? 0.4, pt }; };
+    const Sh: V3 = [k.S0[0], (i ? k.SB : k.SF)[1] + 1, 12 * z], E = add(Sh, sub(i ? k.E2 : k.E1, i ? k.SB : k.SF), 2.6 * z), W = add(E, sub(i ? k.W2 : k.W1, i ? k.E2 : k.E1), 1.2 * z);
+    return { H3, K, A, Sh, E, W, g: (i ? p.g2 : p.g1) ?? 0.4 }; };
   const L = [side(0), side(1)];
   const seg = (a: V3, b: V3, w0: number, w1: number, w2: number) => { const [pa, sa] = pr(a), [pb, sb] = pr(b); limb(x, pa, pb, w0 * sa, w1 * (sa + sb) / 2, w2 * sb, 0.3, 0.3, 0.4); };
   x.save(); x.fillStyle = FIG2;
@@ -141,14 +140,6 @@ export function drawHeroFront(x: C2, p: Pose, soft: Soft, o: Outfit = {}) {
     const [pa, sa] = pr(add(l.A, [3, 3.2])); x.beginPath(); x.ellipse(pa[0], pa[1], 5.4 * sa, 3.6 * sa, 0, 0, 7); x.fill();
     if (o.shoes) { const f = x.fillStyle; x.fillStyle = shade(o.shoes, 0.28); x.beginPath(); x.ellipse(pa[0], pa[1] + 0.4 * sa, 4.6 * sa, 2.8 * sa, 0, 0, 7); x.fill(); x.fillStyle = f; } }
   const arm = (l: (typeof L)[0], col: string) => { x.fillStyle = col; seg(l.Sh, l.E, 10, 9, 7.2); seg(l.E, l.W, 7.6, 7, 5); const [pw, sw] = pr(l.W); x.beginPath(); x.ellipse(pw[0], pw[1] + 2.4 * sw, (3.4 + 0.6 * l.g) * sw, (4.6 - 0.8 * l.g) * sw, 0, 0, 7); x.fill();
-    // pointing at us: the fist, the knuckles' ridge, and the index finger coming straight at the lens (short, foreshortened, its pad lit)
-    if (l.pt > 0.05) { const [pf, sf] = pr(add(l.W, [3 * l.pt, -2.4 * l.pt], 0)), dir = Math.sign(pf[0] - pr(l.Sh)[0][0]) || -1; x.save(); x.globalAlpha = Math.min(1, l.pt * 1.4);
-      // the index finger: a short taper from the fist, angled up and in toward the lens, so the point reads even as a silhouette
-      const fx = pf[0] - dir * 2.2 * sf, fy = pf[1] - 3.6 * sf; x.beginPath(); x.moveTo(pf[0] - 1.5 * sf, pf[1] + 0.6 * sf); x.quadraticCurveTo(fx - 1.4 * sf * dir, fy + 1.2 * sf, fx, fy); x.quadraticCurveTo(fx + 1.6 * sf * dir, fy + 0.6 * sf, pf[0] + 1.6 * sf, pf[1] + 0.2 * sf); x.closePath(); x.fill();
-      x.beginPath(); x.ellipse(pf[0], pf[1] + 1.4 * sf, 3.2 * sf, 3.4 * sf, 0, 0, 7); x.fill();
-      // a thin rim of the city's light round the hand and forearm, so they read in front of his body
-      x.globalAlpha = 0.5 * l.pt; x.strokeStyle = 'rgba(255,212,168,0.55)'; x.lineWidth = 0.7 * sf; x.beginPath(); x.ellipse(pf[0], pf[1] + 1.4 * sf, 3.2 * sf, 3.4 * sf, 0, Math.PI * 1.05, Math.PI * 1.95); x.stroke();   // lit along its top only, like the rest of him
-      const [pe] = pr(l.E); x.beginPath(); x.moveTo(pe[0], pe[1] - 3 * sf); x.lineTo(pf[0], pf[1] - 2 * sf); x.stroke(); x.restore(); x.fillStyle = col; }
     if (o.wraps) { x.fillStyle = shade(o.wraps, 0.32); const w0 = add(l.W, [0, 0]), w1 = add(l.W, [(l.E[0] - l.W[0]) * 0.32, (l.E[1] - l.W[1]) * 0.32], (l.E[2] - l.W[2]) * 0.32); seg(w0, w1, 5.4, 6.2, 6.6); } };
   for (const l of L) if (l.W[0] < k.C[0] - 2) arm(l, FIG2);
   // the torso: shoulders, a slight taper to the waist, the hips
@@ -319,14 +310,6 @@ export const FLOW = { ky: 0.3, ka: 4, k: 1 };   // k scales the whole pass (the 
  * downbeat when there is one). Then he strolls on for M_AFTER (short) or M_AFTER_FULL (something unlocked) and stops.
  */
 export const M_SLOW = 1.8, M_IN = 0.5, M_MIN = 0.3, M_SNAP = 3.0, M_AFTER = 1.8, M_AFTER_FULL = 2.6, M_TURN = 0.15, M_BACK = 2.4;
-/**
- * After the snap he talks (18 Dec): a hard cut to him close, from the front; he plants, points at the lens and says his
- * line (the view puts it in the film's bottom bar), then the camera whips back and he walks on. Three cameras, one a day:
- * 0 the turn (side, whip round to the front wide, then the cut), 1 the push-in (side all the way in, then the cut),
- * 2 the long front (the whip comes early and he walks at us longer). M_TALK is the default length of the talk.
- */
-export const M_TALK = 2.8;
-export type Shot = 0 | 1 | 2;
 /** the relaxed hand and the fist, point for point (14 each) so one blends into the other */
 const HAND_OPEN: V[] = [[-0.6, -2.3], [2.0, -3.1], [4.2, -4.3], [5.4, -4.0], [5.6, -3.0], [8.4, -2.6], [11.2, -2.1], [12.6, -0.9], [12.2, 0.4], [11.4, 0.6], [11.6, 1.4], [10.2, 2.5], [5.4, 2.9], [-0.6, 2.3]];
 const HAND_FIST: V[] = [[-0.6, -2.4], [1.8, -3.2], [3.8, -3.8], [5.8, -3.8], [6.6, -3.3], [7.8, -2.9], [8.7, -1.8], [8.9, 0.2], [8.5, 1.8], [7.9, 2.6], [7.0, 3.2], [5.8, 3.4], [3.0, 3.1], [-0.6, 2.4]];
@@ -339,11 +322,7 @@ export class Mover {
   elbow = [new Spring(11, 3.6, 0.55), new Spring(10, 3.6, 0.55)];
   prevPy = 0; prevVy = 0; strideVar = 1; strideVarT = 1; nodT = 0;
   /** the won-day moment: he walks, time slows, his eyes light, the snap. ts is the time speed it asks for (1 = normal) */
-  power: { t: number; snap: number; full: boolean; fired: boolean; ts: number; end: number; shot: Shot; talk: number; cut: number } | null = null;
-  /** the talk: how far in (0..1), -1 when he isn't talking; speaking is when the line is on screen (the jaw moves with it) */
-  talkK = -1; speaking = false;
-  /** the push in to his face as his line comes (0 the medium shot, 1 his face) */
-  closeK = 0;
+  power: { t: number; snap: number; full: boolean; fired: boolean; ts: number; end: number } | null = null;
   /** the turn: which way the camera faces him, how hard it's whipping (0..1, + going round, - coming back), and how far into the front shot (0..1) */
   view: 'side' | 'front' = 'side'; whip = 0; frontK = 0;
   /**
@@ -369,19 +348,13 @@ export class Mover {
   /** an action toward a North Star: run toward its landmark for a few seconds */
   run(seconds: number) { if (this.fl || this.down || this.flip) return; this.wantJog = true; this.mode = 'jog'; this.runUntil = this.t + seconds; }
   /** a won day is the power moment (no jump); a kept week flips */
-  celebrate(kind: 'day' | 'week', o: { snap?: number; full?: boolean; shot?: Shot; talk?: number } = {}) {
+  celebrate(kind: 'day' | 'week', o: { snap?: number; full?: boolean } = {}) {
     if (this.down || this.fl || this.power) return; if (kind === 'week') { this.startFlip(); return; }
-    this.wantJog = false; this.runUntil = 0; this.wantWalk = true; const snap = clamp(o.snap ?? M_SNAP, 1.8, 4.6), shot = o.shot ?? 0, talk = clamp(o.talk ?? M_TALK, 1.8, 4.5);
-    const cut = snap + (shot === 1 ? 0.35 : 0.5);
-    this.power = { t: 0, snap, full: !!o.full, fired: false, ts: 1, shot, talk, cut, end: cut + talk + 0.15 + (o.full ? M_AFTER_FULL : M_AFTER) };
+    this.wantJog = false; this.runUntil = 0; this.wantWalk = true; const snap = clamp(o.snap ?? M_SNAP, 1.8, 4.6);
+    this.power = { t: 0, snap, full: !!o.full, fired: false, ts: 1, end: snap + M_BACK + (o.full ? M_AFTER_FULL : M_AFTER) };
   }
-  /** a tap during the moment: before the snap, it snaps now; during the talk, it ends the line; after it, he stops soon */
-  skip() {
-    const W = this.power; if (!W) return; this.slowT = 0;
-    if (W.t < W.snap) { W.t = W.snap; return; }
-    if (W.t < W.cut + W.talk) { const left = Math.max(0.45, Math.min(W.cut + W.talk - W.t, 0.45)); W.talk = W.t + left - W.cut; }
-    W.end = Math.min(W.end, W.cut + W.talk + 0.15 + 1.2);
-  }
+  /** a tap during the moment: before the snap, it snaps now; after it, he stops soon */
+  skip() { const W = this.power; if (!W) return; if (W.t < W.snap) W.t = W.snap; W.end = Math.min(W.end, W.snap + M_BACK + 1.2); this.slowT = 0; }
   /** a landmark reached a stage: he looks up at it */
   lookUp(seconds = 2.8) { this.lookUntil = this.t + seconds; this.nextGlance = this.lookUntil + 2; }
   /** a logged run or hard session: he's breathing hard for a while */
@@ -503,22 +476,14 @@ export class Mover {
    */
   private doPower(p: Pose, dt: number, real: number): Pose {
     const W = this.power, c = this.cel, f = this.face, ease = (k: number) => 1 - Math.exp(-real * k);
-    if (!W) { this.view = 'side'; this.whip = 0; this.frontK = 0; this.talkK = -1; this.speaking = false; for (const k of ['charge', 'zoom', 'dim', 'tape', 'flash'] as const) c[k] += (0 - c[k]) * ease(3); c.aura += (0 - c.aura) * ease(1.2); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
-    W.t += real; const t = W.t, S = W.snap, s0 = Math.max(0.4, S - M_SLOW), s1 = s0 + M_IN, cut = W.cut, tEnd = cut + W.talk, tOut = tEnd + 0.15;
-    // the camera: when it first comes round to the front (never for the push-in), the cut to him close, the whip back
-    const tIn = W.shot === 1 ? cut : W.shot === 2 ? Math.max(0.35, s0 - 0.55) : s0 + M_TURN;
+    if (!W) { this.view = 'side'; this.whip = 0; this.frontK = 0; for (const k of ['charge', 'zoom', 'dim', 'tape', 'flash'] as const) c[k] += (0 - c[k]) * ease(3); c.aura += (0 - c.aura) * ease(1.2); f.eye += (0 - f.eye) * ease(1.5); f.jaw += (0 - f.jaw) * ease(6); f.brow += (0 - f.brow) * ease(3); return p; }
+    W.t += real; const t = W.t, S = W.snap, s0 = Math.max(0.4, S - M_SLOW), s1 = s0 + M_IN, tIn = s0 + M_TURN, tOut = S + M_BACK;
     const bump = (u: number) => Math.max(0, 1 - Math.abs(u) / 0.16);
-    this.view = !this.reduced && t >= tIn && t < tOut ? 'front' : 'side';
-    this.whip = this.reduced ? 0 : (W.shot === 1 ? 0 : bump(t - tIn)) - bump(t - tOut);
-    this.frontK = clamp((t - tIn) / Math.max(0.3, cut - tIn), 0, 1);
-    this.talkK = t >= cut && t < tOut ? clamp((t - cut) / W.talk, 0, 1) : -1;
-    // the line is on screen (the app shows it) from 0.35 s into the cut until just before he lowers his hand
-    this.speaking = t > cut + 0.35 && t < tEnd - 0.12;
-    this.closeK = this.reduced || t < cut || t >= tOut ? 0 : smooth01((t - cut - 0.26) / 0.5);
+    this.view = !this.reduced && t >= tIn && t < tOut ? 'front' : 'side'; this.whip = this.reduced ? 0 : bump(t - tIn) - bump(t - tOut); this.frontK = clamp((t - tIn) / (tOut - tIn), 0, 1);
     if (t < S) {
       const u = smooth01((t - s0) / M_IN);
       W.ts = lerp(1, M_MIN, u); c.tape = u; c.dim = 0.32 * u; c.flash = 0; c.aura = 0;
-      c.zoom = W.shot === 1 && !this.reduced ? 0.62 * smooth01((t - s0) / (S - s0)) : 0;
+      c.zoom = 0;
       c.charge = smooth01((t - s1) / (S - s1));
       // the eyes: a flicker of light, then they catch just before the beat
       const e0 = S - 0.62, e1 = S - 0.2; f.eye = t < e0 ? 0 : t < e1 ? 0.3 * smooth01((t - e0) / 0.2) * (0.75 + 0.25 * Math.sin(t * 37)) : 0.3 + 0.7 * smooth01((t - e1) / 0.16);
@@ -527,17 +492,10 @@ export class Mover {
       if (!W.fired) { W.fired = true; this.events.push({ kind: 'burst', x: 4, power: 0.5 }); this.chest.v -= 45; this.arms[0].v -= 40; this.arms[2].v -= 40; }
       const s = t - S;
       W.ts = 1; c.tape = 0; c.flash = Math.exp(-s * 5); c.charge = Math.max(0, 1 - s * 2.5); c.dim = 0;
-      c.zoom = W.shot === 1 && t < cut && !this.reduced ? 0.62 : 0; c.aura = 0.38 * Math.exp(-s / 0.9);
-      f.eye = 1 - smooth01((t - tOut - 0.6) / 1.0); f.brow = 0.4 * (1 - smooth01(s / 1.5)) + 0.25 * (this.talkK >= 0 ? 1 : 0); this.conf = 1;
-      // the talk: he plants, the near arm comes up and points at the lens (the arm's springs give it its weight), the jaw moves with the words
-      if (this.talkK >= 0) {
-        this.wantWalk = false;
-        const up = smooth01((t - cut - 0.18) / 0.3) * (1 - smooth01((t - tEnd + 0.3) / 0.35));
-        if (!this.reduced && up > 0) { p = { ...p, ua1: lerp(p.ua1, 80, up), fa1: lerp(p.fa1, 98, up), g1: 1, pt: up, look: lerp(p.look, -4, up) }; }
-        f.jaw = this.speaking ? 0.18 + 0.16 * Math.abs(Math.sin(t * 10.5)) * (0.6 + 0.4 * Math.sin(t * 3.1)) : f.jaw * Math.exp(-real * 10);
-      } else { f.jaw *= Math.exp(-real * 10); if (t >= tOut && t < W.end - 1.1) this.wantWalk = true; }
+      c.zoom = 0; c.aura = 0.38 * Math.exp(-s / 0.9);
+      f.eye = 1 - smooth01((s - M_BACK - 0.6) / 1.0); f.brow = 0.4 * (1 - smooth01(s / 1.5)); this.conf = 1;
       if (t > W.end - 1.1) this.wantWalk = false;
-      if (t > W.end && this.v < 3) { this.power = null; this.wantWalk = false; this.talkK = -1; this.speaking = false; this.e = Math.max(this.e, 0.2); this.lookUp(2.2); }
+      if (t > W.end && this.v < 3) { this.power = null; this.wantWalk = false; this.e = Math.max(this.e, 0.2); this.lookUp(2.2); }
     }
     if (this.reduced) { W.ts = 1; c.tape = 0; c.zoom = 0; c.flash = 0; this.view = 'side'; }
     return p;

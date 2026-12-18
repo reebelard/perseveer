@@ -2,10 +2,16 @@
 
 ## Unreleased · The Next Level
 
+### 19 Dec 2026 · Stage and deck, the tour, a balanced aura
+- **Stage and deck (phone):** the top 40% is the stage where he always stands; every section, the Shop and the + sheet
+  live on the deck under him, so he's in view whatever you're doing. Trying on or the Loadout zooms in on him there.
+- **The tour:** seven steps for someone new (him, winning the day, ticking, the +, Goals, Fuel, You), a light gliding
+  between the parts; skip at any step. "How it works" under You plays it again.
+- **The aura:** a soft glow that hugs his outline (no copies of him), driven hard by the music: the kick, a flash on each
+  beat, the song's loudness; the mids warm it toward white. Fewer flame puffs on the beat.
+- **The won-day cinematic** is back to the earlier version (no talking scene or face close-up).
+
 ### 18 Dec 2026 · He talks, and the Wall is film
-- **The won day, with a line:** after the snap the film cuts to him close; he plants, points at you and says one short
-  line that fits the day (a comeback, a milestone, every target hit, a run, an early or late finish), shown as a subtitle
-  in the bottom bar. Three cameras, one a day: the turn, the push-in, the long front. The same day always gets the same film.
 - **Wall mode is film:** your pictures on strips of half-frame 35mm (sprocket holes, frame numbers, the stock name on the
   edge), five strips running on loops at their own pace. Drag or throw the whole field any way, like the Apple Watch's
   app grid; the middle is full size and the edges shrink and dim. Tap a frame to bring it up close; swipe through.

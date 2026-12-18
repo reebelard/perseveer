@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Mover, joints, B, M_BACK, M_TALK, type Pose } from './hero';
+import { Mover, joints, B, M_BACK, type Pose } from './hero';
 
 const DT = 1 / 120;
 const sim = (m: Mover, s: number, each?: (p: Pose, m: Mover) => void) => { let p = m.last; for (let t = 0; t < s; t += DT) { p = m.step(DT); each?.(p, m); } return p; };
@@ -78,21 +78,13 @@ describe('the won-day moment', () => {
       worstLift = Math.max(worstLift, Math.min(...soles(p).map((s) => s.h))); });
     expect(bursts).toBe(1); expect(Math.abs(at - 2.9)).toBeLessThan(0.02);
     expect(slowest).toBeLessThan(0.32); expect(eyeAtSnap).toBeGreaterThan(0.9);
-    expect(front[0]).toBeLessThan(1.4); expect(front[1]).toBeGreaterThan(2.9 + 0.5 + M_TALK + 0.15 - 0.1); expect(front[1]).toBeLessThan(2.9 + 0.5 + M_TALK + 0.15 + 0.1);   // the camera turns to face him before the snap, cuts in for his line, whips back after it
+    expect(front[0]).toBeLessThan(1.4); expect(front[1]).toBeGreaterThan(2.9 + M_BACK - 0.1); expect(front[1]).toBeLessThan(2.9 + M_BACK + 0.1);   // the camera turns to face him before the snap and back after it
     expect(worstLift).toBeLessThan(2.6);   // walking: a foot is always on the roof (the trailing heel rises before the other foot lands)
     sim(m, 3); expect(m.power).toBeNull(); expect(m.view).toBe('side'); expect(m.timeScale).toBe(1); expect(m.face.eye).toBeLessThan(0.05); expect(m.cel.zoom).toBeLessThan(0.05); expect(m.v).toBeLessThan(1);
   });
-  it('a tap snaps it now; a second ends his line, and he stops soon after', () => {
+  it('a tap snaps it now, and he stops soon after', () => {
     const m = new Mover(); sim(m, 0.5); m.celebrate('day'); sim(m, 1.4); m.skip(); let bursts = 0; sim(m, 0.05, (_, mv) => (bursts += mv.events.filter((e) => e.kind === 'burst').length));
-    expect(bursts).toBe(1); expect(m.timeScale).toBe(1); sim(m, 0.7); expect(m.talkK).toBeGreaterThanOrEqual(0); m.skip(); sim(m, 4.2); expect(m.power).toBeNull();
-  });
-  it('after the snap he plants, points at the lens and speaks, then whips back and walks on', () => {
-    for (const shot of [0, 1, 2] as const) {
-      const m = new Mover(); sim(m, 0.5); m.celebrate('day', { snap: 2.9, shot, talk: 3 }); let pointed = 0, spoke = 0, talkFront = true, v = 9;
-      sim(m, 9, (p, mv) => { if (mv.talkK >= 0) { pointed = Math.max(pointed, p.pt ?? 0); if (mv.speaking) spoke += DT; if (mv.view !== 'front') talkFront = false; if (mv.talkK > 0.5) v = Math.min(v, mv.v); } });
-      expect(pointed).toBeGreaterThan(0.95); expect(spoke).toBeGreaterThan(2.3); expect(spoke).toBeLessThan(3); expect(talkFront).toBe(true); expect(v).toBeLessThan(2);   // standing while he talks
-      expect(m.view).toBe('side');
-    }
+    expect(bursts).toBe(1); expect(m.timeScale).toBe(1); sim(m, 4.6); expect(m.power).toBeNull();
   });
   it('with reduced motion nothing slows and the camera stays put', () => {
     const m = new Mover(); m.reduced = true; sim(m, 0.5); m.celebrate('day'); let slowest = 1, zoom = 0;
