@@ -147,7 +147,7 @@ export function drawHeroFront(x: C2, p: Pose, soft: Soft, o: Outfit = {}) {
       const fx = pf[0] - dir * 2.2 * sf, fy = pf[1] - 3.6 * sf; x.beginPath(); x.moveTo(pf[0] - 1.5 * sf, pf[1] + 0.6 * sf); x.quadraticCurveTo(fx - 1.4 * sf * dir, fy + 1.2 * sf, fx, fy); x.quadraticCurveTo(fx + 1.6 * sf * dir, fy + 0.6 * sf, pf[0] + 1.6 * sf, pf[1] + 0.2 * sf); x.closePath(); x.fill();
       x.beginPath(); x.ellipse(pf[0], pf[1] + 1.4 * sf, 3.2 * sf, 3.4 * sf, 0, 0, 7); x.fill();
       // a thin rim of the city's light round the hand and forearm, so they read in front of his body
-      x.globalAlpha = 0.5 * l.pt; x.strokeStyle = 'rgba(255,212,168,0.55)'; x.lineWidth = 0.7 * sf; x.stroke();
+      x.globalAlpha = 0.5 * l.pt; x.strokeStyle = 'rgba(255,212,168,0.55)'; x.lineWidth = 0.7 * sf; x.beginPath(); x.ellipse(pf[0], pf[1] + 1.4 * sf, 3.2 * sf, 3.4 * sf, 0, Math.PI * 1.05, Math.PI * 1.95); x.stroke();   // lit along its top only, like the rest of him
       const [pe] = pr(l.E); x.beginPath(); x.moveTo(pe[0], pe[1] - 3 * sf); x.lineTo(pf[0], pf[1] - 2 * sf); x.stroke(); x.restore(); x.fillStyle = col; }
     if (o.wraps) { x.fillStyle = shade(o.wraps, 0.32); const w0 = add(l.W, [0, 0]), w1 = add(l.W, [(l.E[0] - l.W[0]) * 0.32, (l.E[1] - l.W[1]) * 0.32], (l.E[2] - l.W[2]) * 0.32); seg(w0, w1, 5.4, 6.2, 6.6); } };
   for (const l of L) if (l.W[0] < k.C[0] - 2) arm(l, FIG2);
@@ -342,6 +342,8 @@ export class Mover {
   power: { t: number; snap: number; full: boolean; fired: boolean; ts: number; end: number; shot: Shot; talk: number; cut: number } | null = null;
   /** the talk: how far in (0..1), -1 when he isn't talking; speaking is when the line is on screen (the jaw moves with it) */
   talkK = -1; speaking = false;
+  /** the push in to his face as his line comes (0 the medium shot, 1 his face) */
+  closeK = 0;
   /** the turn: which way the camera faces him, how hard it's whipping (0..1, + going round, - coming back), and how far into the front shot (0..1) */
   view: 'side' | 'front' = 'side'; whip = 0; frontK = 0;
   /**
@@ -512,6 +514,7 @@ export class Mover {
     this.talkK = t >= cut && t < tOut ? clamp((t - cut) / W.talk, 0, 1) : -1;
     // the line is on screen (the app shows it) from 0.35 s into the cut until just before he lowers his hand
     this.speaking = t > cut + 0.35 && t < tEnd - 0.12;
+    this.closeK = this.reduced || t < cut || t >= tOut ? 0 : smooth01((t - cut - 0.26) / 0.5);
     if (t < S) {
       const u = smooth01((t - s0) / M_IN);
       W.ts = lerp(1, M_MIN, u); c.tape = u; c.dim = 0.32 * u; c.flash = 0; c.aura = 0;
