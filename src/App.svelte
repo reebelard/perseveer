@@ -61,6 +61,9 @@
   import { updateWidget } from './lib/widget';
   import Wall from './lib/ui/Wall.svelte';
   import LogSheet from './lib/ui/LogSheet.svelte';
+  import { wonLine, shotOf } from './lib/lines';
+  /** dev only: ?shot=0|1|2 forces the won-day camera, to check each one */
+  const devShot = (import.meta as unknown as { env: { DEV: boolean } }).env.DEV ? ((n) => (n === '0' || n === '1' || n === '2' ? (+n as 0 | 1 | 2) : null))(new URLSearchParams(location.search).get('shot')) : null;
 
   let host: HTMLDivElement;
   /** the lights on the old world's ledge, one per finished task (kept for the call; the 2D scene uses the measures) */
@@ -89,7 +92,7 @@
   }
   let logOpen = $state(false);
   let worldReady = $state(false), sheet = $state<'seal' | 'music' | 'settings' | 'habits' | 'jar' | 'mirror' | null>(null), wallOpen = $state(false);
-  let verdict = $state(false), revealing = $state(false), reselect = $state(false);
+  let verdict = $state(false), revealing = $state(false), reselect = $state(false), spoken = $state(''), cineLine = '';
   /* the all-done cinematic and the nudge to seal the day after it */
   let cine = $state<{ milestone: boolean; count: number; replay: boolean; grade?: 'gold' | 'dawn' | null } | null>(null), sealNudge = $state(false);
   let cineTimer = 0, daysOpen = $state<string | undefined>();
@@ -233,8 +236,10 @@
     // the 2D hero: what rose today floats around him in the slow part (real numbers, from the same rules as the wallet)
     if ('setValues' in world) { const done = app.tasks.filter((t) => t.done).length; world.setValues(replay ? [] : [`+${Math.min(8, done) * 4 + 40} Grit`, `${app.wonTotal} days won`, `${app.streak} day streak`, `${app.mustsDoneAll} of ${app.mustsTotalAll} musts`]); }
     cine = { milestone: m, count, replay, grade };
-    const at = world.cinematic(script, land?.at ?? null, land?.period ?? null, () => {
-      cine = null; verdict = false; clearTimeout(cineTimer);
+    // what he says to the camera, and which camera the day gets: both from the date, so a replay is the same film
+    const line = reduce ? '' : wonLine({ date, count, streak: app.streak, milestone: m, grade, hour: new Date().getHours() });
+    const at = world.cinematic({ ...script, line, shot: devShot ?? shotOf(date, plusDays(date, -1)) }, land?.at ?? null, land?.period ?? null, () => {
+      cine = null; verdict = false; clearTimeout(cineTimer); spoken = ''; cineLine = '';
       // the won moment belongs to the celebration and the seal, nothing else (no wall pictures)
       if (!replay && !app.tomorrowSealed) sealNudge = true;
       if (!replay) void chapterLine();
@@ -244,7 +249,9 @@
     // no song playing: a short default bed builds to the beat instead, so the moment never lands in silence
     if (!land && !reduce) sounds.bed(at, VICTORY[c]);
     // the sound and the verdict arrive with the climax: one low hit, tuned to this world, under the song
-    cineTimer = setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
+    cineTimer = window.setTimeout(() => { if (!cine) return; sounds.play(m ? 'milestone' : 'allDone', undefined, VICTORY[c]); verdict = true; }, Math.max(0, at * 1000 - 25));
+    // his line: the film's subtitle in the bottom bar while he speaks (the stage says when, on his own clock)
+    cineLine = line;
     // the frame where the slow motion settles is kept: for the reel in Days, and to save (taken without stopping)
     if (mode === 'live') { const fa = world.lingerAt; setTimeout(async () => { const b = await world?.snapshot(); if (b) void app.saveFrame(date, b, grade ?? undefined); }, ((fa ?? at + 1.4) + 0.35) * 1000); }
   }
@@ -386,7 +393,7 @@
     world?.dispose(); worldReady = false; worldOf = key;
     if (app.motion === 'system') delete document.documentElement.dataset.motion; else document.documentElement.dataset.motion = app.motion;
     renderPrefs.reduce = reduced(); // the world reads this once, when it's built
-    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); haptic('medium'); }, rise: () => haptic('medium') });
+    const w = createStage(host, { music: () => band.analyse(), reduce: renderPrefs.reduce, tape: (k) => band.tape(k), snap: () => { band.snap(); band.setProgress(1, 0, true, true); haptic('medium'); }, rise: () => haptic('medium'), speaking: (on) => (spoken = on && cine ? cineLine : '') });
     world = w; worldVersion++;
     w.frame(1.1);
     w.onReady(() => {
@@ -829,6 +836,7 @@
 </div>
 {#if cine}
   <div class="bars" aria-hidden="true" transition:fade={{ duration: dur(160) }}><i></i><i></i></div>
+  <p class="subtitle" class:on={!!spoken} aria-live="polite">{spoken}</p>
   <button class="skip" onclick={skipCine} aria-label="Skip the cinematic"><span>Tap to skip</span></button>
 {/if}
 <svelte:window onkeydown={(e) => { if (cine && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); skipCine(); return; } shortcut(e); }} />
@@ -966,7 +974,13 @@
   .verdict { position: fixed; left: max(4vw, 24px); top: 16vh; margin: 0; font: 600 clamp(72px, 11vw, 112px)/.9 var(--display); color: var(--text-bright); opacity: 0; transform: translateY(10px);
     transition: opacity 900ms var(--ease-release), transform 1200ms var(--ease-attack); pointer-events: none; }
   .verdict.on { opacity: 1; transform: none; }
-  .verdict.film { z-index: 7; top: auto; bottom: calc(9vh + 28px); pointer-events: none; }
+  /* in the film the verdict sits in the top bar like a title card, out of the way of his line in the bottom bar */
+  .verdict.film { z-index: 7; top: calc(env(safe-area-inset-top, 0px) + 14px); bottom: auto; font-size: clamp(40px, 6vw, 60px); pointer-events: none; }
+  .verdict.film small { font-size: 12px; margin-top: 4px; }
+  /* his line: a plain film subtitle in the bottom bar. No box, no typing effect; it cuts in and out like a subtitle does */
+  .subtitle { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; height: 9vh; margin: 0; padding: 0 8vw env(safe-area-inset-bottom, 0px); display: flex; align-items: center; justify-content: center;
+    text-align: center; font: 500 clamp(15px, 2.2vw, 20px)/1.3 var(--body); color: #f2ede4; letter-spacing: .01em; pointer-events: none; opacity: 0; transition: opacity 160ms linear; }
+  .subtitle.on { opacity: 1; transition-duration: 120ms; }
   .verdict.gold::after { content: ''; display: block; width: 96px; height: 2px; margin-top: 14px; background: linear-gradient(90deg, #d8b060, #c8902a 70%, transparent); }
   .verdict .who { display: block; font: 500 13px var(--body); letter-spacing: .14em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: 10px; }
   .verdict.film { font-size: clamp(48px, 6vw, 64px); }

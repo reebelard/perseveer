@@ -2,6 +2,15 @@
 
 ## Unreleased · The Next Level
 
+### 18 Dec 2026 · He talks, and the Wall is film
+- **The won day, with a line:** after the snap the film cuts to him close; he plants, points at you and says one short
+  line that fits the day (a comeback, a milestone, every target hit, a run, an early or late finish), shown as a subtitle
+  in the bottom bar. Three cameras, one a day: the turn, the push-in, the long front. The same day always gets the same film.
+- **Wall mode is film:** your pictures on strips of half-frame 35mm (sprocket holes, frame numbers, the stock name on the
+  edge), five strips running on loops at their own pace. Drag or throw the whole field any way, like the Apple Watch's
+  app grid; the middle is full size and the edges shrink and dim. Tap a frame to bring it up close; swipe through.
+  The Wall opens straight into it; Edit takes you to add, arrange, pin and caption.
+
 ### 18 Dec 2026 · As smooth as it gets, and four sections
 - **No more freezes:** a change of sky, a new screen size or the resolution step-down is painted in a background worker
   and swapped in whole; frames never wait for it (each used to freeze the screen for 1 to 2 seconds). The slow canvas

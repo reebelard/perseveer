@@ -124,7 +124,7 @@ export class HeroView implements HeroHook {
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(5,2,4,${a})`); g.addColorStop(1, 'rgba(5,2,4,0)');
       ctx.save(); ctx.translate(heroX + (A[0] + 4) * HS, LEDGE + 0.4); ctx.scale(10 * HS * (1 + Math.max(0, hgt) / 16), 2.2); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 1, 0, 7); ctx.fill(); ctx.restore(); }
     const fz = this.mover.floatW; if (fz > 0.01) this.aura(ctx, p, fz);
-    const zH = 1 + sc.cam.zoom; if (zH > this.zcap - 0.02 || (zH < 1.1 && this.zcap > 1.2)) { this.zcap = zH > 1.1 ? 1.95 : 1.12; this.S = 0; this.alloc(S); }
+    const zH = 1 + sc.cam.zoom; this.capFor(S, zH);
     const side = heroX < P.light[0] + sc.view.ox ? 1 : -1, { rx, ry } = this.render(p, zH, dt, side, P.rim.hero, P.rim.wrap, P.sun ? 1 : 0.6);
     const c = this.mover.cel, glow = Math.min(1.4, Math.max(c.aura * 0.95 + c.charge * 0.25, this.wonGlow()) + this.glowPulse * 0.35);
     if (glow > 0.01 || this.beam > 0.01 || this.shock >= 0) this.light(ctx, p, glow);
@@ -162,7 +162,16 @@ export class HeroView implements HeroHook {
 
   /* ---------- the turn: the camera in front of him ---------- */
   /** how big he is and where his feet are, as he walks toward us (the camera eases in a little faster than he comes) */
-  private frontPlace(sc: Scene) { const k = smooth01(this.mover.frontK); return { z: lerp(1.0, 1.75, k), x: sc.view.Wv / 2, y: LEDGE + 34 + 56 * k }; }
+  private frontPlace(sc: Scene) {
+    const m = this.mover, Wv = sc.view.Wv;
+    if (m.talkK >= 0 && m.power) {
+      // the talk, cut in close: his head about a third down, legs going out under the bottom bar; a slow push all the way
+      const k = smooth01(m.talkK), sh = m.power.shot, z = sh === 1 ? lerp(2.28, 2.46, k) : sh === 2 ? lerp(2.12, 2.24, k) : lerp(2.2, 2.34, k);
+      const x = sh === 2 ? Wv * lerp(0.37, 0.4, k) : Wv / 2;
+      return { z, x, y: 0.37 * H + 200.6 * z };
+    }
+    const k = smooth01(m.frontK); return { z: lerp(1.0, 1.75, k), x: Wv / 2, y: LEDGE + 34 + 56 * k };
+  }
   noFront() { return this.mover.view === 'front'; }
   /** the roof seen along its length: dark, its seams running to the far edge and sliding toward us as he walks */
   ground(ctx: CanvasRenderingContext2D, sc: Scene) {
@@ -181,7 +190,7 @@ export class HeroView implements HeroHook {
   }
   private drawFrontShot(ctx: CanvasRenderingContext2D, sc: Scene, dt: number) {
     const S = sc.view.S, f = this.frontPlace(sc), c = this.mover.cel, P = sc.world.P;
-    const zH = f.z; if (zH > this.zcap - 0.02 || (zH < 1.1 && this.zcap > 1.2)) { this.zcap = zH > 1.1 ? 1.95 : 1.12; this.S = 0; this.alloc(S); }
+    const zH = f.z; this.capFor(S, zH);
     const { rx, ry } = this.render(this.pose, zH, dt, -1, P.rim.hero, P.rim.wrap, 1, { front: true, face: 0.12 + 0.3 * this.eye });
     const dx = S * f.x - rx, dy = S * f.y - ry;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -214,6 +223,15 @@ export class HeroView implements HeroHook {
     ctx.restore();
   }
 
+  /**
+   * His canvas is sized for how close the camera can get: small for the home, bigger when zoomed, biggest for the whole
+   * won-day moment, allocated once when it starts (never mid-shot, where a new canvas would cost a frame).
+   */
+  private capFor(S: number, zH: number) {
+    const want = this.mover.power ? 2.5 : zH > 1.1 ? 1.95 : 1.12;
+    if (want !== this.zcap && zH <= want - 0.02) { this.zcap = want; this.S = 0; this.alloc(S); }
+    else if (zH > this.zcap - 0.02) { this.zcap = Math.max(want, 2.5); this.S = 0; this.alloc(S); }
+  }
   private alloc(S: number) {
     this.S = S; [this.hc, this.hx] = canvas(HC.w * S * HS * this.zcap, HC.h * S * HS * this.zcap);
     [this.r1, this.r1x] = canvas(this.hc.width, this.hc.height); [this.r2, this.r2x] = canvas(this.hc.width / 2, this.hc.height / 2); [this.g3, this.g3x] = canvas(this.hc.width / 3, this.hc.height / 3);

@@ -12,7 +12,8 @@
   import { attack, release, dur, reduced } from '../motion';
   import Admire from './Admire.svelte';
   import WallMode from './WallMode.svelte';
-  let mode = $state(false), capText = $state('');
+  /** the Wall opens as the film (wall mode); Edit drops into the room to add, arrange, pin and caption */
+  let mode = $state(false), capText = $state(''), entered = $state(false);
 
   let { onclose, onnotes }: { onclose: () => void; onnotes?: () => void } = $props();
   let arrange = $state(false), lit = $state<number | null>(null), focus = $state<Pic | null>(null), full = $state<string | null>(null);
@@ -78,7 +79,7 @@
   function step2(d: number) { if (!focus) return; saveCap(); const i = shown.findIndex((p) => p.id === focus!.id); const n = shown[(i + d + shown.length) % shown.length]; if (full) URL.revokeObjectURL(full); focus = n; full = null; void loadCap(n.id); wall.full(n.id).then((u) => (full = u)); }
 
   onMount(() => {
-    wall.load().then(nextLit);
+    wall.load().then(() => { nextLit(); if (!entered) { entered = true; if (wall.pics.length) mode = true; } });
     const t = setInterval(nextLit, rm ? 12000 : 7000);
     const key = (e: KeyboardEvent) => {
       if (admire != null || mode) return;
@@ -96,7 +97,7 @@
 </script>
 
 <div class="wallroom" role="dialog" tabindex="-1" aria-modal="true" aria-label="Motivation wall" in:fade={{ duration: dur(700), easing: release }} out:fade={{ duration: dur(450), easing: release }}
-  onpointermove={move} ondragover={(e) => e.preventDefault()} ondrop={drop} bind:this={room}>
+  onpointermove={move} ondragover={(e) => e.preventDefault()} ondrop={drop} bind:this={room} style:visibility={entered && !mode ? 'visible' : 'hidden'}>
   <header>
     <div><div class="label">Wall</div><h2 class="title">{wall.pics.length ? 'What keeps you going.' : 'Your wall is empty.'}</h2></div>
     <div class="actions">
@@ -155,15 +156,15 @@
   {/if}
 </div>
 {#if admire != null}<Admire pics={shown} start={admire} onclose={() => (admire = null)} />{/if}
-{#if mode}<WallMode onclose={() => (mode = false)} />{/if}
+{#if mode}<WallMode onclose={onclose} onedit={() => { mode = false; arrange = true; }} />{/if}
 
 <style>
   .wallroom { position: fixed; inset: 0; z-index: 30; background: radial-gradient(120% 90% at 50% 40%, #16130f, #050504); overflow: hidden; --rx: 0deg; --ry: 0deg; perspective: 1400px; }
   header { position: absolute; left: max(4vw, 20px); right: max(4vw, 20px); top: max(3vh, 16px); display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; z-index: 3; flex-wrap: wrap; }
   .title { margin: 2px 0 0; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
-  .btn { position: relative; display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-sm); border: 1px solid var(--line); background: rgba(13,12,11,.7); color: var(--text-secondary); font-size: 13px; cursor: pointer; }
-  .btn.add { border-color: var(--id); color: var(--text); }
+  .btn { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-full); border: 1px solid var(--hair); background: rgba(13,12,11,.5); color: var(--text-secondary); font: 500 var(--t-14) var(--body); cursor: pointer; }
+  .btn.add { border-color: var(--sky); color: var(--text-bright); }
   .btn.film { color: var(--text); }
   .btn input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .btn:focus-within { outline: 2px solid var(--text); outline-offset: 3px; }
@@ -188,7 +189,7 @@
   @media (hover: hover) {
     .card:hover { filter: brightness(1.02); transform: translate(-50%, -50%) translateZ(calc(var(--z) + 110px)) rotate(0deg); transition-duration: 360ms, 420ms, 420ms; z-index: 3; }
     .btn { transition: border-color var(--hover-t) var(--ease-attack), color var(--hover-t) var(--ease-attack); }
-    .btn:hover { border-color: var(--id); color: var(--text); }
+    .btn:hover { border-color: var(--sky); color: var(--text-bright); }
   }
   .card:active { transform: translate(-50%, -50%) translateZ(calc(var(--z) + 40px)) scale(.98); }
 

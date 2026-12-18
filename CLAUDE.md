@@ -8,7 +8,7 @@
 - Hero: the faceless silhouette in `src/lib/scene/hero.ts` (spring physics, locked feet, cloth and outfits) drawn by our own 2D renderer; the older stickman engine in `src/lib/hero` still plays the Wall film.
 - Logging a task or meal takes under 10 seconds and is never blocked by an animation. Ticks are optimistic (UI first, write behind).
 - Motion: envelope tokens in `src/app.css` (attack, decay, release; named easings). No stock ease-in-out. Every cinematic is skippable; respect `prefers-reduced-motion`.
-- Copy: short, plain, honest. Verdict words are only "Won.", "Back.", "Logged."; the only other set lines are "One left." (the last must) and "Not twice." (the day after a miss), approved 16 Dec.
+- Copy: short, plain, honest. Verdict words are only "Won.", "Back.", "Logged."; the only other set lines are "One left." (the last must) and "Not twice." (the day after a miss), approved 16 Dec. His won-day lines to the camera (the subtitles) live in `src/lib/lines.ts`, asked for 18 Dec: keep them short and nonchalant, no exclamation marks.
 - Data is local-first. Song files and vault media never leave the device unencrypted.
 - Sync (opt-in): server in `sync/` (Cloudflare Worker, SQLite Durable Objects), client in `src/lib/sync/`. The server never sees the passphrase or plain data. Keep its safety checks: the first sync merges, pushes only land on the version last seen, a mass deletion stops and asks, a new empty vault is confirmed (typo check), and a restore resets sync's bookkeeping.
 - Laptop (Windows, Tauri) first; keep everything Android-ready (no desktop-only APIs in `src/` without a fallback).

@@ -11,6 +11,8 @@ import type { WorldState } from '../measures';
 import type { DayLook } from './director';
 
 export interface StageOptions {
+  /** his line goes on (true) and off (false) screen, kept to his own clock so it matches his mouth and hand */
+  speaking?: (on: boolean) => void;
   music?: () => AudioFrame;
   reduce?: boolean;
   /** the won-day slow-down for the song (0..1 each frame) and the snap back on the beat */
@@ -35,11 +37,13 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
   const kneel = () => { if ((hard || away) && none && !knelt && phase === 'day') { knelt = true; m.fall(true); } };
   hv.onBurst = () => { if (cine && !cine.snapped) { cine.snapped = true; opts.snap?.(); } };
 
+  let spoke = false;
   const onFrame = (dt: number) => {
     clock += dt;
     hv.music = opts.music?.() ?? null;
     const k = m.cel.tape; if (k > 0.001 || tapeOn) { opts.tape?.(k); tapeOn = k > 0.001; }
     scene.hold = !!cine;
+    if (m.speaking !== spoke) { spoke = m.speaking; opts.speaking?.(spoke); }
     if (cine && !m.power && clock > 0.5) { const end = cine.onEnd; cine = null; end?.(); }
     if (scene.mood !== skyOf) { skyOf = scene.mood; const [c, d] = skyOf === 'night' || skyOf === 'blue' ? ['#9fb4e6', 'rgba(159,180,230,.3)'] : skyOf === 'overcast' ? ['#c9c4cc', 'rgba(201,196,204,.28)'] : skyOf === 'dawn' ? ['#f4b0a4', 'rgba(244,176,164,.3)'] : ['#e8a45c', 'rgba(232,164,92,.32)']; document.documentElement.style.setProperty('--sky', c); document.documentElement.style.setProperty('--sky-dim', d); }
     if (!readyDone) { readyDone = true; queueMicrotask(() => ready?.()); }
@@ -71,17 +75,19 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
      * The won-day moment. Returns when (seconds from now) the snap lands: on the song's beat when the app has one
      * (`landing`, moved on whole beats until there's room for the slow walk before it), else a default.
      */
-    cinematic(script: { big?: boolean; climax?: number }, landing: number | null, period: number | null, onEnd?: () => void): number | undefined {
+    cinematic(script: { big?: boolean; climax?: number; line?: string; shot?: 0 | 1 | 2 }, landing: number | null, period: number | null, onEnd?: () => void): number | undefined {
       if (phase !== 'day') { onEnd?.(); return undefined; }
       let at = landing ?? M_SNAP; if (at < 2.6) at = period ? at + Math.ceil((2.6 - at) / period) * period : 2.6;
       cine = { at, onEnd, snapped: false }; clock = 0;
-      m.celebrate('day', { snap: at, full: !!script.big });
+      // his line sets how long he talks: about a third of a second a word, never rushed, never long
+      const line = script.line ?? '', words = line ? line.split(/\s+/).length : 0;
+      m.celebrate('day', { snap: at, full: !!script.big, shot: script.shot ?? 0, talk: words ? Math.min(4.2, Math.max(2.2, 1.1 + words * 0.36)) : 2.2 });
       if (!m.power) { const end = onEnd; cine = null; setTimeout(() => end?.(), 1200); }
       return at;
     },
     get playing() { return cine != null; },
-    /** the frame kept for the reel: just after the snap, while he's still facing us */
-    get lingerAt() { return cine ? cine.at + 0.4 : null; },
+    /** the frame kept for the reel: the talk, while he points at us with his line on screen */
+    get lingerAt() { return cine ? cine.at + 1.25 : null; },
     focus(on: boolean) { m.focus(on); },
     grade(_k: 'gold' | 'dawn' | null) { /* the day's grade arrives with the real sky */ },
     /** Day One: he goes down on one knee, and rises */
