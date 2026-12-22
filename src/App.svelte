@@ -455,7 +455,7 @@
   /** the fitting room: trying something on shrinks the shop to a bar and brings the camera in on him */
   const fitting = $derived(tab === 'shop' && !!econ.trying);
   /** You shows him close: the same framing as the fitting room, under the screen's clear top */
-  $effect(() => { const f = fitting || loadout || (section === 'you' && !detail && !phone); if (world && 'fit' in world) world.fit(f); });
+  $effect(() => { const f = fitting || loadout || (section === 'you' && !detail && !phone); if (world && 'fit' in world) world.fit(f, fitting && phone ? 0.74 : 0.42); });
   /*
    * Swiping between sections: the screens follow the finger (rubber at the ends) and settle on release by distance and
    * speed. Only a clearly sideways move takes over; anything vertical stays with the sheet or the scroll.
@@ -644,12 +644,12 @@
   });
 </script>
 
-<div bind:this={host} class="world" class:on={worldReady && !showSelect} class:lift={stick && phone && !cine} class:fitlift={phone && (fitting || loadout)} aria-hidden="true"></div>
+<div bind:this={host} class="world" class:on={worldReady && !showSelect} class:lift={stick && phone && !cine} class:fitlift={phone && loadout} class:trylift={phone && fitting} aria-hidden="true"></div>
 <!-- where he stands: the tour's first light points here -->
 <div class="stagebox" aria-hidden="true"></div>
 <div class="scrim" class:on={worldReady && !showSelect && !cine}></div>
 
-<div class="root" class:cinema={!!cine} class:loadout class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
+<div class="root" class:cinema={!!cine} class:loadout class:fitting class:focusing={!!app.focus} class:backing={!!back} style:--id={app.colour}>
   {#if !app.ready}
     <p class="loading">Lighting the set…</p>
   {:else if restoreOffer}
@@ -906,8 +906,10 @@
   .root.loadout > :global(.pager), .root.loadout > :global(.tabbar), .root.loadout > :global(.topnav), .root.loadout > :global(.head) { opacity: 0; pointer-events: none; transition: opacity 260ms var(--ease-attack); }
   /* the 2D world on a phone: lifted so he stands on the deck's edge, always in view; the won-day moment brings it back down to full screen */
   .world { transition: opacity 1600ms var(--ease-release), transform 900ms var(--ease-release); }
-  .world.lift { transform: translateY(-42dvh); }
-  .world.lift.fitlift { transform: translateY(-26dvh); }   /* zoomed in on him (fitting room, loadout): his feet stay above the deck */
+  .world.lift { transform: translateY(-46.5dvh); }
+  .world.lift.trylift { transform: translateY(-11dvh); }   /* the fitting room: the whole of him, above the item's bar */
+  .root.fitting > :global(.pager.phone), .root.fitting > :global(.tabbar) { opacity: 0; pointer-events: none; transition: opacity 260ms var(--ease-attack); }
+  .world.lift.fitlift { transform: translateY(-18dvh); }   /* zoomed in on him (fitting room, loadout): his feet stay above the deck */
   /* what he says: a line of plain text on the stage, near him, gone after a few seconds; no bubble */
   .says { position: fixed; z-index: 6; left: max(4vw, 24px); top: 9vh; max-width: min(440px, 40vw); margin: 0; font: 500 var(--t-16)/1.4 var(--body); color: var(--text-bright); text-shadow: 0 1px 10px rgba(0,0,0,.7); pointer-events: none; }
   .says::before { content: ''; display: block; width: 16px; height: 2px; margin-bottom: var(--space-2); background: var(--sky); }

@@ -7,6 +7,7 @@
   import { app } from '../state.svelte';
   import { CATALOG, TIERS, TIER_COLOR, PRICE, CRAFT, COST, ODDS, VOID_SLOT, PITY, SLOTS, AURA_ITEMS, auraReady, type Item, type Pack } from '../econ/econ';
   import { sounds } from '../audio/sounds.svelte';
+  import ItemPic from './ItemPic.svelte';
   let { onopen, onopenmany }: { onopen: (pack: Pack, key?: string) => void; onopenmany?: (pack: 'daily' | 'chest', n: number) => void } = $props();
   let view = $state<'shop' | 'book'>('shop'), odds = $state<Pack | null>(null), slot = $state<string>('all'), busy = $state(false);
   const w = $derived(econ.wallet);
@@ -37,7 +38,9 @@
       <div class="fi"><button class="nav" aria-label="Previous item" onclick={() => step(-1)}>‹</button><div class="nm"><strong>{it.name}</strong><p>{it.lore}</p></div><button class="nav" aria-label="Next item" onclick={() => step(1)}>›</button></div>
       <div class="fa">
         {#if w.owned.has(it.id)}<button class="buy" onclick={() => { void econ.wear(it.slot, wearing(it) ? null : it.id); econ.trying = null; }}>{wearing(it) ? 'Take it off' : 'Wear it'}</button>
-        {:else}<button class="buy" disabled={busy || w.grit < PRICE[it.tier]} onclick={() => buy(it)}>Buy · {PRICE[it.tier]} Grit</button><span class="have">You have {w.grit.toLocaleString()}</span>{/if}
+        {:else if econ.today.some((t) => t.id === it.id)}<button class="buy" disabled={busy || w.grit < PRICE[it.tier]} onclick={() => buy(it)}>Buy · {PRICE[it.tier]} Grit</button><span class="have">You have {w.grit.toLocaleString()}</span>
+        {:else if it.tier === 7}<span class="have">Earned, never bought: 365 days won and 10 Embers.</span>
+        {:else}<button class="buy" disabled={busy || w.shards < CRAFT[it.tier]} onclick={() => craft(it)}>Craft · {CRAFT[it.tier].toLocaleString()} Shards</button><span class="have">Or from packs{it.tier <= 4 ? ' and the daily four' : ''}. You have {w.shards.toLocaleString()} Shards.</span>{/if}
       </div>
     </div>
   {:else}
@@ -61,6 +64,7 @@
       <div class="cards">
         {#each econ.today as it (it.id)}
           <div class="card" style:--tc={TIER_COLOR[it.tier]} class:trying={tryingId() === it.id}>
+            <button class="see" aria-label={'See the ' + it.name + ' on him'} onclick={() => tryOn(it)}><ItemPic item={it} size={76} /></button>
             <span class="tier">{TIERS[it.tier]} · {SLOTS.find((s) => s.k === it.slot)?.name}</span><strong>{it.name}</strong><p>{it.lore}</p>
             <div class="acts">
               {#if w.owned.has(it.id)}<span class="own">Owned</span>
@@ -91,7 +95,7 @@
 
     <section class="chase" style:--tc={TIER_COLOR[7]}>
       <p class="label">What you're chasing</p>
-      <div class="aura"><i class="sil" aria-hidden="true"></i>
+      <div class="aura"><button class="see" aria-label={'See ' + auraItem.name + ' on him'} onclick={() => tryOn(auraItem)}><ItemPic item={auraItem} size={104} /></button>
         <div><strong>{auraItem.name}</strong><small>AURA · {auraItem.lore}</small>
           <div class="bar"><b style:width={Math.min(100, (app.wonTotal / 365) * 100) + '%'}></b></div><small>{Math.min(app.wonTotal, 365)} of 365 days won</small>
           <div class="bar"><b style:width={Math.min(100, (w.embers / 10) * 100) + '%'}></b></div><small>{Math.min(w.embers, 10)} of 10 Embers</small>
@@ -110,7 +114,8 @@
       {#each shown as it (it.id)}
         {@const has = w.owned.has(it.id)}
         <div class="item" class:has style:--tc={TIER_COLOR[it.tier]}>
-          <span class="tier">{TIERS[it.tier]}</span><strong>{has ? it.name : '???'}</strong>
+          <button class="see" aria-label={'See the ' + it.name + ' on him'} onclick={() => tryOn(it)}><ItemPic item={it} size={132} dim={!has} /></button>
+          <span class="tier">{TIERS[it.tier]}</span><strong>{it.name}</strong>
           {#if has}<p>{it.lore}</p><button class:on={wearing(it)} onclick={() => econ.wear(it.slot, wearing(it) ? null : it.id)}>{wearing(it) ? 'Wearing' : 'Wear'}</button>
           {:else if it.tier === 7}<p>365 days won and 10 Embers.</p>
           {:else}<p>{SLOTS.find((s) => s.k === it.slot)?.name} · from packs{it.tier <= 4 ? ' or the rotation' : ''}</p><button disabled={busy || w.shards < CRAFT[it.tier]} onclick={() => craft(it)}>Craft · {CRAFT[it.tier].toLocaleString()} shards</button>{/if}
@@ -155,9 +160,10 @@
   .row span { display: flex; flex-direction: column; font: 600 var(--t-16) var(--display); color: var(--text-bright); } .row small { font: 400 var(--t-12) var(--body); color: var(--text-muted); }
   .row em { font-style: normal; display: inline-grid; place-items: center; min-height: 40px; min-width: 72px; padding: 0 var(--space-3); border-radius: var(--radius-full); background: var(--sky); color: #140d08; font: 600 var(--t-14) var(--display); }
   .cards { display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
-  .card { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto; column-gap: var(--space-3); padding: var(--space-3) 2px var(--space-3) var(--space-3); border-bottom: 1px solid var(--hair); box-shadow: inset 2px 0 0 var(--tc); }
-  .card .tier { grid-column: 1; } .card strong { grid-column: 1; } .card p { grid-column: 1; }
-  .card .acts { grid-column: 2; grid-row: 1 / 4; align-self: center; margin: 0; flex-direction: column; align-items: stretch; }
+  .see { padding: 0 !important; border: 0 !important; background: none; cursor: pointer; border-radius: 6px !important; min-height: 0 !important; display: block; } .see:active { transform: scale(.97); }
+  .card { display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto auto; column-gap: var(--space-3); padding: var(--space-3) 2px var(--space-3) var(--space-3); border-bottom: 1px solid var(--hair); box-shadow: inset 2px 0 0 var(--tc); }
+  .card .see { grid-column: 1; grid-row: 1 / 4; align-self: center; } .card .tier { grid-column: 2; align-self: end; } .card strong { grid-column: 2; } .card p { grid-column: 2; }
+  .card .acts { grid-column: 3; grid-row: 1 / 4; align-self: center; margin: 0; flex-direction: column; align-items: stretch; }
   .card.trying { background: color-mix(in srgb, var(--tc) 8%, transparent); }
   .item { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) 2px; border-top: 2px solid var(--tc); }
   .tier { font-size: var(--t-12); letter-spacing: .1em; text-transform: uppercase; color: var(--tc); }
@@ -178,18 +184,14 @@
   .aura { display: flex; gap: var(--space-4); padding: var(--space-3) 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); position: relative; overflow: hidden; }
   .aura > div { flex: 1; display: flex; flex-direction: column; gap: var(--space-1); } .aura small { font-size: var(--t-12); color: var(--text-muted); }
   .aura .buy { margin-top: var(--space-2); min-height: 48px; border-radius: var(--radius-full); border: 1px solid var(--hair); background: none; color: var(--text-secondary); font: 600 var(--t-14) var(--display); }
-  .sil { width: 56px; flex: none; border-radius: 4px; background: conic-gradient(from var(--a, 0deg), #ff5a5a, #ffd25a, #5affb0, #5ab4ff, #c45aff, #ff5a5a); filter: blur(10px) saturate(.8); opacity: .55; animation: spin 8s linear infinite; }
-  @property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
-  @keyframes spin { to { --a: 360deg; } }
   .bar { height: 4px; border-radius: 2px; background: var(--hair); overflow: hidden; margin-top: var(--space-1); } .bar b { display: block; height: 100%; background: linear-gradient(90deg, #ffd25a, #c45aff); }
   .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .chips button { min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--hair); background: none; color: var(--text-muted); cursor: pointer; font-size: var(--t-14); }
   .chips button[aria-checked='true'] { color: var(--text-bright); border-color: var(--sky); }
   .book { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-2) var(--space-4); }
-  .item:not(.has) strong { color: var(--text-muted); letter-spacing: .2em; } .item:not(.has) { opacity: .7; }
+  .item:not(.has) strong { color: var(--text-muted); } .item .see { align-self: flex-start; margin: 0 0 var(--space-1); }
   .item button { align-self: flex-start; margin-top: var(--space-1); }
   .item button.on { border-color: var(--tc); color: var(--text-bright); }
   @media (hover: hover) { .acts button:not(:disabled):hover, .item button:not(:disabled):hover, .pack button:not(:disabled):hover, .chips button:hover { border-color: var(--sky); color: var(--text-bright); } }
   .acts button:active, .row:active, .pack button:active { transform: scale(.97); transition-duration: 80ms; }
-  @media (prefers-reduced-motion: reduce) { .sil { animation: none; } }
 </style>

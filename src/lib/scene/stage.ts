@@ -92,10 +92,11 @@ export function createStage(host: HTMLElement, opts: StageOptions = {}) {
     /** what he wears from the shop (an item being tried on included), drawn on him as cloth and light */
     setLook(l: Partial<Record<string, { id: string; color: string } | undefined>>) {
       const c = (k: string) => l[k]?.color;
-      hv.look = { band: c('band'), hood: c('hood'), scarf: c('scarf'), coat: c('coat'), wraps: c('wraps'), shoes: c('shoes'), aura: c('aura'), trail: c('trail'), prop: l.prop?.id };
+      hv.look = { band: c('band'), hood: c('hood'), scarf: c('scarf'), coat: c('coat'), wraps: c('wraps'), shoes: c('shoes'), aura: c('aura'), trail: c('trail'), prop: l.prop?.id,
+        worn: { band: l.band, hood: l.hood, scarf: l.scarf, coat: l.coat, wraps: l.wraps } };
     },
     /** the fitting room: the camera comes in on him while something is being tried on */
-    fit(on: boolean) { hv.fit = on; },
+    fit(on: boolean, zoom = 0.42) { hv.fit = on; hv.fitZoom = zoom; },
     /** wear an unlocked piece (0 none, 1 on) */
     wraps(on: boolean) { hv.wraps = on ? 1 : 0; },
     seal() { hv.glowPulse = Math.max(hv.glowPulse, 0.6); },

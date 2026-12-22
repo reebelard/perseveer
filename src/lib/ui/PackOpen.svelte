@@ -9,6 +9,7 @@
   import { econ } from '../econ/store.svelte';
   import { tierSound } from '../econ/sound';
   import { reduced } from '../motion';
+  import ItemPic from './ItemPic.svelte';
   let { result, onclose }: { result: { got: Got[]; embers: number; pack: Pack }; onclose: () => void } = $props();
   // what came out is fixed for this reveal (the parent clears it when the reveal closes)
   const res = untrack(() => result), items = [...res.got].sort((a, b) => (byId.get(a.id)?.tier ?? 0) - (byId.get(b.id)?.tier ?? 0));
@@ -45,6 +46,7 @@
       {#each items.slice(0, shown) as g, i (i)}
         {@const it = byId.get(g.id)!}
         <div class="card" style:--tc={TIER_COLOR[it.tier]}>
+          <ItemPic item={it} size={items.length > 4 ? 72 : 112} />
           <span class="tier">{TIERS[it.tier]}{g.dup ? ' · duplicate' : ''}</span><strong>{it.name}</strong><p>{it.lore}</p>
           {#if g.dup}<small>+{g.shards} Shards</small>{:else}<button onclick={(e) => { e.stopPropagation(); wear(it.id); }}>Wear it</button>{/if}
         </div>
